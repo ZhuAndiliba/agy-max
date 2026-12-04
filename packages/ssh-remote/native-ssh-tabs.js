@@ -96,8 +96,7 @@
           align-items: center;
           gap: 2px;
           min-width: 0;
-          /* Windows/Linux: leave room for the native caption buttons via the window-controls-overlay area. */
-          padding: 0 calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + 8px) 0 8px;
+          padding: 0 8px;
           background: linear-gradient(var(--secondary), var(--secondary)), var(--background);
           border-bottom: 1px solid var(--border);
           color: var(--foreground);
@@ -106,6 +105,9 @@
           user-select: none;
         }
         .agy-ssh-strip[data-mac="true"] { padding-left: 84px; }
+        /* Windows/Linux: the strip is a drag region, so it must end before the native caption buttons or it eats their clicks (#98).
+           Antigravity 2.37 leaves env(titlebar-area-*) unset, so fall back to three 46px Windows caption buttons. */
+        .agy-ssh-strip:not([data-mac="true"]) { right: max(138px, calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw))); }
         .agy-ssh-strip button { -webkit-app-region: no-drag; app-region: no-drag; }
         .agy-ssh-tab-scroll {
           display: flex;
