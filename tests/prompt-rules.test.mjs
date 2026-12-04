@@ -20,10 +20,11 @@ test('prompt toggles are written as always-on plugin rule files and removed when
   assert.match(readFileSync(io, 'utf8'), /Reduce unnecessary model round trips/);
   assert.equal(existsSync(coding), false);
 
-  syncRuntimeModuleIntegrations({ installedPluginDir: dir, promptRules: { pragmaticCoding: true } });
+  syncRuntimeModuleIntegrations({ installedPluginDir: dir, promptRules: { pragmaticCoding: true, replySuggestions: true } });
   assert.equal(existsSync(stage), false);
   assert.equal(existsSync(io), false);
   assert.match(readFileSync(coding, 'utf8'), /surgical, high-signal engineering/);
+  assert.match(readFileSync(join(dir, 'rules', 'agy-max-reply-suggestions.md'), 'utf8'), /^---\ntrigger: always_on\n---\n\n[\s\S]*two to five[\s\S]*\[next-button:TEXT\]/);
   assert.equal(readFileSync(join(dir, 'rules', 'AGENTS.md'), 'utf8'), '# keep me');
 
   // A dev install that symlinks rules/ to the checkout must never get generated files.
