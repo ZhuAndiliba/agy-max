@@ -15,6 +15,12 @@ test('ssh-remote package is installed by default and owns native-ssh-tabs.js', (
   assert.deepEqual(SSH_REMOTE_KEYS, ['sshServerTabs', 'sshCommandPaste']);
 });
 
+test('server strip ends before the Windows caption buttons instead of padding over them (#98)', () => {
+  const source = readFileSync(join(import.meta.dirname, 'native-ssh-tabs.js'), 'utf8');
+  assert.match(source, /\.agy-ssh-strip:not\(\[data-mac="true"\]\) \{ right: max\(138px,/);
+  assert.doesNotMatch(source, /padding: 0 calc\(100vw - env\(titlebar-area/);
+});
+
 test('add-server form requests skip the paste switch, and an unsafe jump host is refused before ssh runs', async () => {
   const { mkdtempSync, rmSync } = await import('node:fs');
   const { tmpdir } = await import('node:os');
