@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ALL_MODULE_IDS } from '../packages/core/catalog.mjs';
@@ -20,7 +20,7 @@ export function buildAllModuleSeeds(rootDir = resolve(dirname(fileURLToPath(impo
   return manifest;
 }
 
-const isMain = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+const isMain = process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {
   const built = buildAllModuleSeeds();
   console.log(JSON.stringify({ count: built.length, seeds: built }));

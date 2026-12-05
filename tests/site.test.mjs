@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -22,10 +23,13 @@ function extractLocalRefs(html) {
   return refs;
 }
 
-test('buildSite generates bilingual pages with valid relative assets', () => {
-  const outDir = mkdtempSync(join(tmpdir(), 'agy-max-site-'));
+test('buildSite CLI generates bilingual pages with valid assets through a linked checkout', () => {
+  const temp = mkdtempSync(join(tmpdir(), 'agy-max-site-'));
+  const checkout = join(temp, 'checkout');
+  const outDir = join(temp, 'site');
   try {
-    const result = buildSite({ root, outDir });
+    symlinkSync(root, checkout, process.platform === 'win32' ? 'junction' : 'dir');
+    const result = JSON.parse(execFileSync(process.execPath, [join(checkout, 'scripts/build-site.mjs'), outDir], { encoding: 'utf8' }));
     assert.equal(result.images, 18);
     assert.equal(existsSync(join(outDir, '.nojekyll')), true);
 
@@ -36,7 +40,7 @@ test('buildSite generates bilingual pages with valid relative assets', () => {
       assert.equal(html.match(/class="release-ver mono">([^<]+)/)?.[1], `v${result.version}`, `${relPage}: newest changelog entry`);
       assert.equal(html.includes('·'), false, `${relPage} must not contain middle dot separators`);
 
-      assert.ok(html.includes(relPage === 'index.html' ? './assets/images/en/hero-workspace.png' : '../assets/images/hero-workspace.png'));
+      assert.ok(html.includes(relPage === 'index.html' ? './assets/images/en/usage-overview.png' : '../assets/images/usage-overview.png'));
       for (const ref of extractLocalRefs(html)) {
         const resolved = resolve(dirname(pagePath), ref);
         const target = ref.endsWith('/') ? join(resolved, 'index.html') : resolved;
@@ -44,7 +48,7 @@ test('buildSite generates bilingual pages with valid relative assets', () => {
       }
     }
   } finally {
-    rmSync(outDir, { recursive: true, force: true });
+    rmSync(temp, { recursive: true, force: true });
   }
 });
 

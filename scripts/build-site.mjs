@@ -65,7 +65,7 @@ export function buildSite({ root, outDir }) {
   };
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
   const outDir = resolve(process.argv[2] || join(root, 'dist', 'site'));
   console.log(JSON.stringify(buildSite({ root, outDir })));

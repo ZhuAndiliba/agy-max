@@ -680,6 +680,14 @@ test('curated dual-mode themes, custom HD wallpaper engine, accentTone, userBubb
   assert.ok(styleTag.textContent.includes('--content:transparent!important'));
   assert.ok(styleTag.textContent.includes('object-fit:contain'));
   assert.ok(styleTag.textContent.includes(':has([data-testid="conversation-view"]'));
+  for (const portrait of [false, null]) {
+    m.context.__agyOpticsHelpers.setLiveWallpaper({ dataUrl: sampleWp, portrait, tone: 'dark' });
+    for (const fit of ['auto', 'contain', 'cover']) {
+      optics.sync({ enabled: true, themePalette: 'custom', wallpaperFit: fit, wallpaperPosY: 77 });
+      const imageCss = styleTag.textContent.match(/\[data-agy-optics-wp-img="1"\]\{([^}]+)\}/)[1];
+      assert.ok(imageCss.includes(fit === 'cover' ? 'object-fit:cover;object-position:center 77%' : 'object-fit:contain;object-position:center 50%'));
+    }
+  }
   m.context.__agyOpticsHelpers.setLiveWallpaper(null);
   assert.equal(m.document.body.querySelector('[data-agy-optics-el="wallpaper"]'), null);
 

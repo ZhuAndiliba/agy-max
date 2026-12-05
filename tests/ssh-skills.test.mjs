@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile, spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -48,16 +48,40 @@ test('skill sync: the server digest matches, chosen skills are replaced whole, o
     makeSkill(join(serverSkills, 'alpha'), { 'SKILL.md': 'old', 'stale.txt': 'x' });
     makeSkill(join(serverSkills, 'zeta'), { 'SKILL.md': 'server only' });
     // "ssh" runs the remote command here, in the server's home.
-    const asServer = opts => ({ ...opts, env: { ...process.env, HOME: serverHome } });
+    const bin = join(root, 'bin');
+    mkdirSync(bin);
+    makeSkill(join(serverSkills, 'beta'), { 'SKILL.md': 'original beta' });
+    const asServer = opts => ({ ...opts, env: { ...process.env, HOME: serverHome, PATH: bin + ':' + process.env.PATH } });
+    let failArchive = false;
     const sync = createSkillSync({
       sshArgsFor: () => ['--', 'gpu'],
       home,
       execute: (cmd, args, opts) => promisify(execFile)('sh', ['-s'], asServer(opts)),
-      spawnProcess: (cmd, args, opts) => (cmd === 'tar' ? spawn(cmd, args, opts) : spawn('sh', ['-c', args.at(-1)], asServer(opts)))
+      spawnProcess: (cmd, args, opts) => {
+        if (cmd !== 'tar') return spawn('sh', ['-c', args.at(-1)], asServer(opts));
+        return failArchive ? spawn('sh', ['-c', 'printf incomplete; exit 1'], opts) : spawn(cmd, args, opts);
+      }
     });
     let status = await sync.status('gpu');
-    assert.deepEqual(status.skills.map(skill => [skill.name, skill.state]), [['alpha', 'different'], ['beta', 'missing']]);
-    assert.equal(status.remoteCount, 2);
+    assert.deepEqual(status.skills.map(skill => [skill.name, skill.state]), [['alpha', 'different'], ['beta', 'different']]);
+    assert.equal(status.remoteCount, 3);
+
+    const assertOriginals = () => {
+      assert.deepEqual(readdirSync(serverSkills).sort(), ['alpha', 'beta', 'zeta']);
+      assert.equal(readFileSync(join(serverSkills, 'alpha', 'SKILL.md'), 'utf8'), 'old');
+      assert.equal(readFileSync(join(serverSkills, 'alpha', 'stale.txt'), 'utf8'), 'x');
+      assert.equal(readFileSync(join(serverSkills, 'beta', 'SKILL.md'), 'utf8'), 'original beta');
+    };
+    failArchive = true;
+    await assert.rejects(sync.sync('gpu', ['alpha', 'beta']));
+    assertOriginals();
+    failArchive = false;
+
+    // Fail the final promotion after alpha was replaced and beta's original was backed up.
+    writeFileSync(join(bin, 'mv'), '#!/bin/sh\ncase "$2" in */new/beta) exit 1 ;; esac\nexec /bin/mv "$@"\n', { mode: 0o755 });
+    await assert.rejects(sync.sync('gpu', ['alpha', 'beta']));
+    assertOriginals();
+    rmSync(join(bin, 'mv'));
 
     await sync.sync('gpu', ['alpha', 'beta', '../escape', 'unknown']);
     status = await sync.status('gpu');

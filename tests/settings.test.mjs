@@ -5,7 +5,21 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { nativeSource } from '../lib/native-host.mjs';
 import { createPriorityStore } from '../lib/priority.mjs';
-import { createSettingsStore, DEFAULT_SETTINGS } from '../lib/settings.mjs';
+import { createSettingsStore, DEFAULT_SETTINGS, importSanitizedSettings } from '../lib/settings.mjs';
+
+test('legacy theme choices survive upgrades, settings imports and module snapshot restores', t => {
+  const directory = mkdtempSync(join(tmpdir(), 'agy-settings-theme-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const file = join(directory, 'settings.json');
+  const store = createSettingsStore(directory);
+  for (const [legacy, current] of Object.entries({ obsidian: 'kanagawa', warm: 'vesper', codex: 'vesper', claude: 'vesper' })) {
+    writeFileSync(file, JSON.stringify({ themePalette: legacy }));
+    assert.equal(store.get().themePalette, current);
+    assert.equal(importSanitizedSettings({ themePalette: legacy }).themePalette, current);
+    assert.equal(store.set({ themePalette: legacy }).themePalette, current);
+    assert.equal(JSON.parse(readFileSync(file)).themePalette, current);
+  }
+});
 
 test('settings persist, merge safely, and reject unknown options without changing saved data', () => {
   const directory = mkdtempSync(join(tmpdir(), 'agy-settings-'));

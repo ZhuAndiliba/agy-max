@@ -282,10 +282,10 @@ test('delete failure restores the already removed tail in the original order and
 });
 
 test('a transient enqueue failure is retried once and a permanent one is reported with its text', async () => {
-  const transient = adapterHarness({ failSend: new Map([['text-m2', 1]]) });
+  const transient = adapterHarness({ failSend: new Map([['text-m3', 1]]) });
   const ok = await transient.adapter.reorderQueuedMessages(transient.card, { from: 3, to: 2, ids: ['m0', 'm1', 'm2', 'm3'] });
   assert.equal(ok.ok, true);
-  assert.deepEqual(sends(transient.log).sort(), ['text-m2', 'text-m2', 'text-m3']);
+  assert.deepEqual(sends(transient.log), ['text-m3', 'text-m3', 'text-m2']);
   const permanent = adapterHarness({ failSend: new Map([['text-m2', 5]]) });
   const bad = await permanent.adapter.reorderQueuedMessages(permanent.card, { from: 3, to: 2, ids: ['m0', 'm1', 'm2', 'm3'] });
   assert.equal(bad.ok, false);

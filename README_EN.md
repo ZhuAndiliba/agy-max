@@ -2,7 +2,7 @@
   <img src="assets/logo.svg" width="72" height="72" alt="Antigravity Max Logo" />
   <h1>Antigravity Max (<code>agy-max</code>)</h1>
   <p><strong>All-in-one flagship native workbench for Antigravity 2.0 — fully adapted for the latest Antigravity (2.35.1+)</strong></p>
-  <p>Modular (1 core + 9 modules, install only what you use) / Built-in <code>agy-fast</code> accelerator (toggleable anytime) / Native Side Panel File Tree / Codex-style workflow suite &amp; PowerSlider / Composer intent prediction / Dual-ring quota &amp; 53-week dashboard / Multilingual UI / Optional: curated &amp; custom HD wallpaper themes, multi-account switcher, no-TUN proxy</p>
+  <p>Modular (1 core + 8 modules, install only what you use) / Built-in <code>agy-fast</code> accelerator (toggleable anytime) / Native Side Panel File Tree / Codex-style workflow suite &amp; PowerSlider / Composer intent prediction / Dual-ring quota &amp; 53-week dashboard / Multilingual UI / Optional: curated &amp; custom HD wallpaper themes and no-TUN proxy</p>
   <!-- plugin-badges:start -->
   <p>
     <a href="https://github.com/wangbingnan136/agy-max/releases"><img src="https://img.shields.io/github/v/release/wangbingnan136/agy-max?label=Release&color=4f46e5" height="20" alt="Release" /></a>
@@ -28,8 +28,10 @@
   </p>
 </div>
 
+In v1.4.7 you can inspect a server, edit its files, sync selected skills and download the results from Antigravity. Back in chat, drag queued messages into order and turn a suggested next step into a draft. [Full v1.4.7 release notes](docs/releases/v1.4.7.md#english)
+
 <p align="center">
-  <img src="docs/images/en/hero-workspace.png" alt="Antigravity Max workspace" width="100%" />
+  <img src="docs/images/en/usage-overview.png" alt="Usage overview" width="100%" />
 </p>
 
 > **Vision &amp; Open-Source Credits**: `Antigravity Max` is independently maintained as an all-in-one batteries-included workbench for Antigravity 2.0. Its debugging attachment and telemetry foundation are derived from [WhiteBr1ck/agy-powertools](https://github.com/WhiteBr1ck/agy-powertools) (MIT), its optical themes and workbench UX draw inspiration from [RMvdesi/obsidian-prism](https://github.com/RMvdesi/obsidian-prism), and it ships with [INK-Q/agy-fast](https://github.com/INK-Q/agy-fast) (MIT) enabled out of the box with a one-click toggle to turn it off anytime. See [Credits &amp; Open-Source Origins](#credits--open-source-origins) below.
@@ -43,9 +45,7 @@ A common question is whether installing this plugin could get a Google account b
 - **No API reverse proxy, relay, or account pooling**: `Antigravity Max` runs purely on your own machine to enhance the official desktop client UI and workflow. It never exports your Google session, tokens, or quota to expose an API, relay traffic to external tools, share accounts, or bypass rate limits.
 - **Official client communication stays untouched**: All model requests continue to go straight from the official Antigravity client to Google's official servers. The plugin does not tamper with authentication protocols or model transport headers.
 - **Data handling**: Usage statistics, full-text search and the file tree run locally. Composer intent prediction is off by default. If enabled, a summary of up to two recent conversation turns is sent to the AI provider you select.
-- **Clarifying two optional modules** (both **not installed by default**):
-  - **Standalone Proxy (No-TUN)**: Simply routes your local Antigravity client through your own local HTTP/SOCKS5 network proxy (just like a system proxy or Clash/Shadowrocket)—it is **not** an API reverse proxy.
-  - **Multi-Account Switcher**: Uses your OS native Keychain / Credential Manager to back up and switch between your own accounts **locally**; credentials never leave your machine.
+- **Standalone Proxy (No-TUN)**: Simply routes your local Antigravity client through your own local HTTP/SOCKS5 network proxy (just like a system proxy or Clash/Shadowrocket)—it is **not** an API reverse proxy.
 - **100% MIT open source**: Every line of code is auditable in this repository, and uninstalling restores the stock client cleanly.
 
 ---
@@ -68,74 +68,29 @@ On top of these foundations, `Antigravity Max` adds an **under-card Git &amp; te
 
 ## Screenshots
 
+Screens from the v1.4.7 components with sample hosts, files and usage data.
+
 <table>
-  <tr>
-    <th width="50%">Under-Card Status Strip &amp; Context Telemetry</th>
-    <th width="50%">Overview Task Progress &amp; Quota</th>
-  </tr>
-  <tr>
-    <td>
-      <img src="docs/images/en/card-composer.png" alt="Context window and speed stats" width="100%" />
-      <p>Check the Git status pill, context usage ring (or liquid vial), cache reuse, and generation speed in the clean under-card composer strip.</p>
-    </td>
-    <td>
-      <img src="docs/images/en/card-overview-panel.png" alt="Overview task progress and quota" width="100%" />
-      <p>Track live execution steps, per-step durations, and remaining model quotas in the right Overview panel; click headers to collapse.</p>
-    </td>
-  </tr>
-  <tr>
-    <th>Usage Overview (Light)</th>
-    <th>Usage Overview (Dark)</th>
-  </tr>
-  <tr>
-    <td>
-      <img src="docs/images/en/card-dashboard-light.png" alt="Usage overview in light theme" width="100%" />
-      <p>Defaults to the current weekly quota cycle, displaying request counts, tokens, cache hit rate, estimated cost, a 53-week heatmap, and model health.</p>
-    </td>
-    <td>
-      <img src="docs/images/en/card-dashboard-dark.png" alt="Usage overview in dark theme" width="100%" />
-      <p>Follows light and dark themes, comparing token share, cost share, cache hit rate, and generation speed across models.</p>
-    </td>
-  </tr>
-  <tr>
-    <th>Requests &amp; Cache Anomalies</th>
-    <th>Multi-Account &amp; Quota Manager (Optional module)</th>
-  </tr>
-  <tr>
-    <td>
-      <img src="docs/images/en/card-requests.png" alt="Request events and cache anomalies" width="100%" />
-      <p>Filter requests by account, model, conversation, and status, and flag short-interval cache drops while ignoring cold starts and compactions.</p>
-    </td>
-    <td>
-      <img src="docs/images/en/card-accounts.png" alt="Multi-account switching and quota management" width="100%" />
-      <p>With the Multi-Account Switcher module installed, store and switch multiple Google accounts locally via OS native keyrings, with 5-hour and weekly quota views in one place.</p>
-    </td>
-  </tr>
-  <tr>
-    <th>Multilingual &amp; Theme Settings</th>
-    <th>No-TUN Proxy (Optional module)</th>
-  </tr>
-  <tr>
-    <td>
-      <img src="docs/images/en/card-settings.png" alt="Language and display settings" width="100%" />
-      <p>Switch display languages live and configure modules in companion drawers; with the Themes module installed, switch between 4 curated light/dark themes or upload any HD image to generate a frosted-glass theme.</p>
-    </td>
-    <td>
-      <img src="docs/images/en/card-proxy.png" alt="No-TUN application proxy settings" width="100%" />
-      <p>With the Standalone Proxy module installed, route only Antigravity through HTTP or SOCKS5 with built-in connectivity checks and Force HTTP/1.1.</p>
-    </td>
-  </tr>
+  <tr><th>Server manager</th><th>Select skills to sync</th></tr>
+  <tr><td><img src="docs/images/en/server-manager.png" alt="Server manager" width="100%" /><p>Check GPU, free memory, disk space and recent conversations before choosing a server.</p></td><td><img src="docs/images/en/skill-sync.png" alt="Select skills to sync" width="100%" /><p>Compare local and remote skills by content. Select missing skills in one click and review before copying.</p></td></tr>
+  <tr><th>Add an SSH server</th><th>Browse remote files</th></tr>
+  <tr><td><img src="docs/images/en/add-server.png" alt="Add an SSH server" width="100%" /><p>Set the host, port, user, sign-in method and optional jump host in one form.</p></td><td><img src="docs/images/en/remote-tree.png" alt="Browse remote files" width="100%" /><p>Expand a project directory in the SSH window. Open folders refresh while the File Tree is visible.</p></td></tr>
+  <tr><th>Preview remote source</th><th>Module settings</th></tr>
+  <tr><td><img src="docs/images/en/remote-preview.png" alt="Preview remote source" width="100%" /><p>Open a file to preview it. The toolbar offers editing, attaching it to a chat and downloading it.</p></td><td><img src="docs/images/en/module-settings.png" alt="Module settings" width="100%" /><p>Six modules start enabled. Select a card for its settings, or install Themes and the standalone proxy when needed.</p></td></tr>
+  <tr><th>Theme gallery</th><th>Follow-up suggestions</th></tr>
+  <tr><td><img src="docs/images/en/theme-gallery.png" alt="Theme gallery" width="100%" /><p>Choose the native look, four light/dark palettes or a custom wallpaper. Auto fit keeps the entire photo visible on ultrawide screens.</p></td><td><img src="docs/images/en/reply-suggestions.png" alt="Follow-up suggestions" width="100%" /><p>Click a suggestion to fill the composer. Other choices stay visible while you edit the draft.</p></td></tr>
 </table>
+
 
 ---
 
 ## Features
 
-Six modules are installed by default. The three optional modules are Themes, Multi-Account Switcher and Standalone Proxy. Manage them under **Antigravity Max → Settings**.
+Six modules are installed by default. The two optional modules are Themes and Standalone Proxy. Manage them under **Antigravity Max → Settings**.
 
 ### Core
 
-- **Modular (1 core + 9 modules)**: All modules share one lightweight core and a single debugging connection. Installs download from the GitHub release with SHA-256 verification and fall back to the offline copy bundled in the package; uninstalling either keeps a module's settings (restored when you reinstall) or purges them, and purging also deletes that module's saved account credentials, SSH passwords, and AI provider API keys from the OS keychain. Upgrading from v1.4.x keeps the optional modules you were using. Developers can drop a standalone package into `~/.gemini/config/plugins/agy-<module>` to mount it first in Dev-Local mode.
+- **Modular (1 core + 8 modules)**: All modules share one lightweight core and a single debugging connection. Installs download from the GitHub release with SHA-256 verification and fall back to the offline copy bundled in the package; uninstalling either keeps a module's settings (restored when you reinstall) or purges them, and purging also deletes that module's SSH passwords and AI provider API keys from the OS keychain. Upgrading from v1.4.x keeps the optional modules you were using. Developers can drop a standalone package into `~/.gemini/config/plugins/agy-<module>` to mount it first in Dev-Local mode.
 - **Fully adapted for the latest Antigravity (`2.35.1+`)**: Seamlessly aligned with the newest client sidebar pinning internals, router transition lifecycle, and native `sidePanelV2` architecture with zero cold-start white-screen issues; includes Windows + WSL2 (NAT / Mirrored) compatibility support.
 - **Built-in `agy-fast` accelerator (on by default, toggleable anytime)**: Automatically deploys and enables bundled `agy-fast` (batched search, symbol outlines, atomic multi-file edits, concurrent checks, and startup snapshots) with zero extra setup; turn it off anytime in `Settings -> Conversation enhancements -> Built-in agy-fast accelerator` while preserving any custom `*.local.md` rules.
 - **One-click in-app updates**: Check for updates, read the release notes, and auto-update from `Settings -> Updates` (falling back to the Releases Atom feed when the GitHub API rate-limits); packages are SHA-256 verified and roll back automatically if startup fails.
@@ -147,20 +102,19 @@ Six modules are installed by default. The three optional modules are Themes, Mul
 - **Workspace & Navigation: Codex-style workflow suite**: Millisecond full-text search across local and SSH transcripts (`Cmd+Opt+F` / `Ctrl+Alt+F` jumping straight to matched turns with one-click code/command copy), an active-sessions bell next to the titlebar conversation picker with a persisted sidebar `Priority` running/unread list, one-click archived chats manager, project pinning, and a non-locking composer Git status &amp; read-only Unified Diff pill (`+X / -Y`).
 - **Workspace & Navigation: native Side Panel File Tree and external editor jump**: Integrates a **File Tree** entry and persistent tab right inside Antigravity's native right Side Panel (filter project files, preview code / images / `.ipynb` notebooks, edit text files in place and save with `Cmd+S`, or pick and mount recent folders when no workspace is linked); right-click file links or File Tree rows to attach to chat, jump to exact `line:col` anchors in `Cursor` / `VS Code` / `Windsurf` / `Zed` / `Kiro` (falling back to the system text editor when none is installed), reveal in folder, or copy paths (including Windows LAN NAS / SMB shares).
 - **Localization & Marketplace i18n**: Localizes panels, common menus, system context menus, slash command descriptions, permission dialogs, model descriptions, settings, and Swarm iframes in six languages (Simplified Chinese, Traditional Chinese, Cantonese, English, Japanese and Korean), and translates English marketplace descriptions with a local cache, while leaving chat messages and code blocks untouched.
-- **Memory Booster & Guard**: A liquid memory orb on the right edge of the window can be dragged and snaps to the edge, or it can become a pill in the status bar under the composer. It shows how much memory the Antigravity processes use. One click clears idle conversation caches, removes verified orphan processes and checkpoints idle database WAL files without interrupting running tasks. The **Memory** tab lists the largest processes. When the language server (`language_server`) grows too large, Deep Restart restarts it once every conversation and background task is idle, with a 10-minute cooldown.
+- **Memory Booster & Guard**: A liquid memory orb on the right edge of the window can be dragged and snaps to the edge, or it can become a pill in the status bar under the composer. It shows how much memory the Antigravity processes use. One click collects unused JavaScript objects in connected windows, removes verified orphan processes and checkpoints idle database WAL files without interrupting running tasks. The **Memory** tab lists the largest processes. When the language server (`language_server`) grows too large, Deep Restart restarts it once every conversation and background task is idle, with a 10-minute cooldown.
 - **Top-Bar SSH Server Tabs**: The server bar at the top of the window lists the local machine and each SSH server. Click a tab to switch to that native remote window at the same position and size; closing a tab keeps its remote service running. Use **+ SSH** to pick a host from `~/.ssh/config`, or paste an `ssh` command to connect and pin it. A password in the pasted command is used once to install a public key and is never stored. If a server cannot reach Google, it uses the desktop connection through an SSH tunnel, so keep the desktop online while it does. Supported Linux hosts without Node.js 22.13+ get a user-local copy, and Max and its settings are synced. A badge on the tab shows when the remote account or version differs from the desktop.
 
 ### Optional modules (not installed by default)
 
 - **Themes: curated palettes &amp; custom HD wallpaper**: Four light/dark adaptive themes (`Aurora Glass`, `Vesper Gold`, `Kanagawa Wave`, `Everforest Mist`) with ambient horizon lighting, frosted message bubbles, recessed code blocks, and a glowing composer, plus local HD image upload (PNG / JPG / WebP) with automatic palette extraction, visibility, and backdrop blur sliders (see [docs/PRISM_COMPATIBILITY.md](docs/PRISM_COMPATIBILITY.md)).
-- **Multi-Account Switcher**: OS keyring isolation of multiple Google accounts across Windows, macOS, Linux, and WSL2, with a sidebar quick switcher and ownership checks.
 - **Standalone Proxy (No-TUN)**: Per-app HTTP/SOCKS5 proxy injection without a global TUN, with connectivity testing and optional `GODEBUG=http2client=0` to ease idle disconnects.
 
 ---
 
 ## Installation
 
-> Requirements &amp; platform support: Fully adapted for the latest Antigravity (`2.35.1+`, installed and started at least once). **Because I use macOS as my daily driver, this project is developed and tested primarily on macOS; compatibility scripts and code for Windows, Linux, and WSL2 are included in the repository but have not been strictly tested yet, so they should hopefully work too (issues and PRs are welcome).** Uses local Node.js `>= 22.13` or falls back to Antigravity's bundled `agy-node`. No `npm install` or admin privileges needed. Existing `agy-powertools` setups are migrated seamlessly, and pre-existing standalone `agy-fast` setups are preserved safely.
+> Requirements &amp; platform support: Fully adapted for the latest Antigravity (`2.35.1+`, installed and started at least once). Release CI runs the tests and package build on macOS, Linux and Windows, including PowerShell install and uninstall on Windows. Desktop UI testing is primarily on macOS. Uses local Node.js `>= 22.13` or falls back to Antigravity's bundled `agy-node`. No `npm install` or admin privileges needed. Existing `agy-powertools` setups are migrated seamlessly, and pre-existing standalone `agy-fast` setups are preserved safely.
 
 ### Option 1: One-line prompt for your Agent (recommended)
 
@@ -174,34 +128,34 @@ See [Agent installation guide](docs/INSTALL_AGENT.md) for details.
 
 ### Upgrading from v1.4.4 or earlier: one-line prompt
 
-To upgrade from v1.4.4 or earlier to v1.4.6, download the release ZIP, extract it and install over your current copy once. Older updaters cannot validate the bundled document component. Users on v1.4.5 can use the in-app update. You can paste the following prompt into your agent.
+To upgrade from v1.4.4 or earlier to v1.4.7, download the release ZIP, extract it and install over your current copy once. Older updaters cannot validate the bundled document component. Users on v1.4.5 and v1.4.6 can use the in-app update. You can paste the following prompt into your agent.
 
 ```text
-Please upgrade Antigravity Max to the latest version (https://github.com/wangbingnan136/agy-max): download the latest ZIP from Releases and extract it, read docs/INSTALL_AGENT.md in the repository first, then install over the existing copy with the unified installer. Do NOT uninstall first. Keep my existing chats, settings, accounts and module choices, and don't close my active window. When done, verify the installed version matches the latest Release, then remind me to fully quit and reopen Antigravity.
+Please upgrade Antigravity Max to the latest version (https://github.com/wangbingnan136/agy-max): download the latest ZIP from Releases and extract it, read docs/INSTALL_AGENT.md in the repository first, then install over the existing copy with the unified installer. Do NOT uninstall first. Keep my existing chats, settings, existing account records and module choices, and don't close my active window. When done, verify the installed version matches the latest Release, then remind me to fully quit and reopen Antigravity.
 ```
 
-**Install over the existing copy. Do not uninstall first.** Uninstalling deletes your settings, so the new version can no longer tell you are an existing user and won't reinstall the optional modules you used (such as Multi-Account). After this one upgrade, later versions update in-app with one click.
+**Install over the existing copy. Do not uninstall first.** Uninstalling deletes your settings, so the new version can no longer tell you are an existing user and won't reinstall the optional modules you used (such as Themes). After this one upgrade, later versions update in-app with one click.
 
 ### Option 2: Command line
 
 Download and extract the latest ZIP from [Releases](https://github.com/wangbingnan136/agy-max/releases) (or clone this repository), then run:
 
 ```sh
-# macOS (tested) / Linux / WSL2 (not strictly tested)
+# macOS / Linux / WSL2
 sh ./install.sh
 ```
 
 ```powershell
-# Windows PowerShell (not strictly tested)
+# Windows PowerShell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
-Restart Antigravity once you finish your current task, open the right Side Panel, and pick **Antigravity Max** under **Plugins**. A fresh install starts with six modules. Install Themes, Multi-Account or Proxy from the **Settings** module list when you need them. On macOS, `~/Applications/Antigravity (Max).app` is generated with the native icon so you can drag it into your Dock.
+Restart Antigravity once you finish your current task, open the right Side Panel, and pick **Antigravity Max** under **Plugins**. A fresh install starts with six modules. Install Themes or Proxy from the **Settings** module list when you need them. On macOS, `~/Applications/Antigravity (Max).app` is generated with the native icon so you can drag it into your Dock.
 
 ### Updates and uninstall
 
 - **In-app updates**: Go to **Antigravity Max -> Settings -> Updates** and click **Check for updates** or **Auto update**. Packages are SHA-256 verified and roll back automatically if startup fails.
-- **Existing installations**: To upgrade from v1.4.4 or earlier to v1.4.6, download the release ZIP, extract it and install over your current copy once. Older updaters cannot validate the bundled document component. Users on v1.4.5 can use the in-app update. Keeping the existing installation preserves settings and module choices.
+- **Existing installations**: To upgrade from v1.4.4 or earlier to v1.4.7, download the release ZIP, extract it and install over your current copy once. Older updaters cannot validate the bundled document component. Users on v1.4.5 and v1.4.6 can use the in-app update. Keeping the existing installation preserves settings and module choices.
 - **Installing or removing modules**: Open **Antigravity Max -> Modules** and install or uninstall a module. Uninstalling keeps its settings by default; ticking "Also delete" removes the module's local settings and its credentials in the OS keychain, which cannot be undone.
 - **Uninstall**: Even without the downloaded source folder, you can run the uninstaller directly from the installed plugin directory — on Windows PowerShell run `Set-Location $HOME; powershell -NoProfile -ExecutionPolicy Bypass -File "$HOME\.gemini\config\plugins\agy-max\uninstall.ps1"`, or on macOS / Linux / WSL2 run `cd "$HOME" && sh "$HOME/.gemini/config/plugins/agy-max/uninstall.sh"` (or `./uninstall.ps1` / `sh ./uninstall.sh` from a checkout), then fully quit and reopen Antigravity. Append `--keep-settings` to keep your preferences; otherwise plugin data, launcher flags, and saved OS-keychain credentials are removed while native chats, the Antigravity app binary, and standalone plugins remain untouched. See [docs/UNINSTALL.md](docs/UNINSTALL.md) for a copy-paste Agent uninstall prompt and verification checklist.
 
@@ -230,6 +184,17 @@ Every setting applies live in **Antigravity Max -> Settings** and saves automati
 ---
 
 ## Changelog
+
+### v1.4.7
+
+- **Server management** Open Servers in the local strip to inspect GPU, memory, disks and recent conversations. The add-server form supports jump hosts and multiple sign-in methods. Connection progress and errors appear directly in the strip.
+- **Remote files and skills** Browse, search and edit server files in the SSH window. Download a file or a folder as a ZIP and cancel in progress. Sync selected local skills from a server tab after reviewing content differences.
+- **Queued messages and follow-ups** Drag pending messages into order. Retries preserve that order. Click a suggested next step to start an editable draft. Long pastes in /goal remain references, and the move-to-project submenu works again.
+- **Themes and workspace** Settings pairs each module card with its own drawer. Themes offers four light/dark palettes and colors sampled from a photo. Auto fit shows the whole picture. Fill screen enables cropping and vertical adjustment.
+- **Quota and memory** Overview brings requests, errors, quotas and pricing together. Weekly USD estimates identify calibrated groups and prior-cycle references. SSH hosts keep separate histories. Memory boost reports changes below 30 MiB as normal fluctuation.
+- **Upgrade changes** Account switching and thinking/activity translation have been removed. Existing account records survive an in-place upgrade and composer prediction remains available. Update in-app from v1.4.5 or v1.4.6. Use the release ZIP for earlier versions.
+
+[Full v1.4.7 release notes](docs/releases/v1.4.7.md#english)
 
 ### v1.4.6
 

@@ -2,7 +2,7 @@
   <img src="assets/logo.svg" width="72" height="72" alt="Antigravity Max Logo" />
   <h1>Antigravity Max (<code>agy-max</code>)</h1>
   <p><strong>Antigravity 2.0 满血原生全能工作台增强插件（已全面适配最新版 Antigravity 2.35.1+）</strong></p>
-  <p>按需模块化（1 核心 + 9 模块，装你要的） / 默认内置 <code>agy-fast</code> 加速引擎（可随时关闭） / 原生辅助侧栏文件结构 / 类 Codex 全套工作流与 PowerSlider / 输入框意图预测 / 双环额度与 53 周看板 / 多语言汉化 / 可选：高定与自定义壁纸主题、多账号切换、免 TUN 代理</p>
+  <p>按需模块化（1 核心 + 8 模块，装你要的） / 默认内置 <code>agy-fast</code> 加速引擎（可随时关闭） / 原生辅助侧栏文件结构 / 类 Codex 全套工作流与 PowerSlider / 输入框意图预测 / 双环额度与 53 周看板 / 多语言汉化 / 可选：高定与自定义壁纸主题和免 TUN 代理</p>
   <!-- plugin-badges:start -->
   <p>
     <a href="https://github.com/wangbingnan136/agy-max/releases"><img src="https://img.shields.io/github/v/release/wangbingnan136/agy-max?label=Release&color=4f46e5" height="20" alt="Release" /></a>
@@ -28,8 +28,10 @@
   </p>
 </div>
 
+v1.4.7 可以在 Antigravity 里查看服务器资源、修改远端文件、同步选中的 Skill，再把结果下载回来。回到对话里，可以拖动待发消息，点一下后续建议就能开始写下一条。 [完整 v1.4.7 发布说明](docs/releases/v1.4.7.md#中文)
+
 <p align="center">
-  <img src="docs/images/hero-workspace.png" alt="Antigravity Max 使用界面" width="100%" />
+  <img src="docs/images/usage-overview.png" alt="用量概览" width="100%" />
 </p>
 
 > **设计定位与开源来源说明**：`Antigravity Max` 面向追求「开箱即满血」体验的重度开发者独立维护。本项目底层调试挂载与遥测底座衍生自 [WhiteBr1ck/agy-powertools](https://github.com/WhiteBr1ck/agy-powertools)（MIT），光学主题与工作台交互设计借鉴自 [RMvdesi/obsidian-prism](https://github.com/RMvdesi/obsidian-prism)，并默认内置集成了 [INK-Q/agy-fast](https://github.com/INK-Q/agy-fast)（MIT，可在设置页一键关闭）。完整归属见下方 [开源来源与致谢](#开源来源与致谢)。
@@ -43,9 +45,7 @@
 - **不做 API 反代 / 中转 / 账号池**：`Antigravity Max` 只在你的本机运行，用来增强官方客户端的界面和开发效率。它不会提取你的 Google 登录态、Token 或额度去对外架设 API、转发给第三方工具，也不做任何绕过限额或共享账号的行为。
 - **不改写发往 Google 的鉴权与协议**：模型对话仍完全由 Antigravity 官方客户端直接连接 Google 官方服务器；本插件不篡改官方登录校验与模型通信协议，也不触碰 Google 的风控与封号规则。
 - **数据处理**：用量统计、全文搜索和文件树在本机运行。输入框意图预测默认关闭；主动启用后，最近最多两轮对话的摘要会发送给你选定的 AI 供应商。
-- **两个容易被误解的可选模块说明**（均**默认不安装**，按需自选）：
-  - **免 TUN 独立代理**：只是让本机 Antigravity 走你自己填写的本地 HTTP/SOCKS5 网络代理（和开系统代理 / Clash / Shadowrocket 一样），**不是 API 反代**。
-  - **多账号切换**：只是调用操作系统自带的钥匙串 / 凭据管理器，在**本机**备份和切换你自己登录的账号，凭据不会离开你的电脑。
+- **免 TUN 独立代理**：只是让本机 Antigravity 走你自己填写的本地 HTTP/SOCKS5 网络代理（和开系统代理 / Clash / Shadowrocket 一样），**不是 API 反代**。
 - **100% MIT 开源可审计**：全部源码公开在当前仓库，卸载即可彻底还原官方客户端体验。
 
 ---
@@ -68,74 +68,29 @@
 
 ## 界面预览
 
+以下为 v1.4.7 组件实拍，服务器、文件和用量使用演示数据。
+
 <table>
-  <tr>
-    <th width="50%">输入框下置状态条与上下文监控</th>
-    <th width="50%">右侧任务进度与当前额度</th>
-  </tr>
-  <tr>
-    <td>
-      <img src="docs/images/card-composer.png" alt="上下文窗口与生成速度" width="100%" />
-      <p>在输入框下置状态条集中查看 Git 状态胶囊、上下文占用圆环（或水波试管）、缓存复用与实时生成速度。</p>
-    </td>
-    <td>
-      <img src="docs/images/card-overview-panel.png" alt="右侧任务进度与当前额度" width="100%" />
-      <p>在右侧概览查看当前运行阶段、每步耗时和各模型组剩余额度，点击标题可折叠收起。</p>
-    </td>
-  </tr>
-  <tr>
-    <th>用量概览（浅色）</th>
-    <th>用量概览（深色）</th>
-  </tr>
-  <tr>
-    <td>
-      <img src="docs/images/card-dashboard-light.png" alt="用量概览浅色主题" width="100%" />
-      <p>默认按本轮周限额周期统计请求次数、Token、缓存命中率、参考费用、53 周热力图和模型健康状态。</p>
-    </td>
-    <td>
-      <img src="docs/images/card-dashboard-dark.png" alt="用量概览深色主题" width="100%" />
-      <p>随客户端切换浅色和深色主题，对比各模型的 Token 与费用占比、缓存命中率和平均速度。</p>
-    </td>
-  </tr>
-  <tr>
-    <th>请求记录与缓存异常</th>
-    <th>多账号切换与额度（可选模块）</th>
-  </tr>
-  <tr>
-    <td>
-      <img src="docs/images/card-requests.png" alt="请求记录与缓存异常" width="100%" />
-      <p>按账号、模型、会话和状态筛选单次请求，标出短间隔内异常掉缓存的记录，排除冷启动与上下文压缩误报。</p>
-    </td>
-    <td>
-      <img src="docs/images/card-accounts.png" alt="多账号切换与额度管理" width="100%" />
-      <p>安装「多账号切换」模块后，通过系统凭据管理器本地保存和切换多个 Google 账号，集中查看 5 小时和周限额。</p>
-    </td>
-  </tr>
-  <tr>
-    <th>多语言与主题设置</th>
-    <th>免 TUN 独立代理（可选模块）</th>
-  </tr>
-  <tr>
-    <td>
-      <img src="docs/images/card-settings.png" alt="多语言与显示设置" width="100%" />
-      <p>支持简/繁/粤/英/日/韩多语言切换，设置按模块抽屉展示；安装「主题」模块后可用 4 款深浅双模高定主题与自定义高清壁纸智能取色。</p>
-    </td>
-    <td>
-      <img src="docs/images/card-proxy.png" alt="免 TUN 独立代理设置" width="100%" />
-      <p>安装「免 TUN 独立代理」模块后，单独为 Antigravity 配置 HTTP 或 SOCKS5 代理，内置连通性测试与强制 HTTP/1.1。</p>
-    </td>
-  </tr>
+  <tr><th>服务器管理</th><th>选择要同步的 Skill</th></tr>
+  <tr><td><img src="docs/images/server-manager.png" alt="服务器管理" width="100%" /><p>在本机顶栏查看 GPU、可用内存、磁盘和最近对话，再决定连接哪台服务器。</p></td><td><img src="docs/images/skill-sync.png" alt="选择要同步的 Skill" width="100%" /><p>按内容区分缺少、相同和不同。一键选中远端缺少的 Skill，确认后开始同步。</p></td></tr>
+  <tr><th>新增 SSH 服务器</th><th>浏览远端文件</th></tr>
+  <tr><td><img src="docs/images/add-server.png" alt="新增 SSH 服务器" width="100%" /><p>填写地址、端口和用户，选择登录方式。需要经过跳板机时可在同一张表单里指定。</p></td><td><img src="docs/images/remote-tree.png" alt="浏览远端文件" width="100%" /><p>在 SSH 窗口的文件结构中展开项目目录。已展开的目录在面板可见时自动刷新。</p></td></tr>
+  <tr><th>预览远端源码</th><th>模块设置</th></tr>
+  <tr><td><img src="docs/images/remote-preview.png" alt="预览远端源码" width="100%" /><p>点文件即可预览，工具栏支持编辑、附加到对话和下载。</p></td><td><img src="docs/images/module-settings.png" alt="模块设置" width="100%" /><p>六个模块默认启用。点模块卡片查看设置，主题和独立代理可以另外安装。</p></td></tr>
+  <tr><th>主题图库</th><th>对话后续建议</th></tr>
+  <tr><td><img src="docs/images/theme-gallery.png" alt="主题图库" width="100%" /><p>可选原生外观、四款深浅主题或自定义壁纸。超宽屏默认显示整张照片。</p></td><td><img src="docs/images/reply-suggestions.png" alt="对话后续建议" width="100%" /><p>点一下建议会把文字放进草稿。其余建议继续显示，可以编辑后再发送。</p></td></tr>
 </table>
+
 
 ---
 
 ## 主要功能
 
-默认安装 6 个模块。主题、多账号切换、免 TUN 独立代理这 3 个模块可在 **Antigravity Max → 设置** 页按需安装或卸载。
+默认安装 6 个模块。主题和免 TUN 独立代理这 2 个模块可在 **Antigravity Max → 设置** 页按需安装或卸载。
 
 ### 通用底座
 
-- **按需模块化（1 个核心 + 9 个模块）**：所有模块共用一个轻量核心和一条调试连接。安装时优先从 GitHub Release 下载并做 SHA-256 校验，断网时自动改用安装包里自带的离线副本；卸载时可选保留配置（下次装回自动恢复）或彻底清除，彻底清除会一并删掉系统钥匙串里该模块保存的账号凭据、SSH 密码与 AI 供应商密钥。从 v1.4.x 升级会自动保留你正在用的可选模块。开发者把独立子包放到 `~/.gemini/config/plugins/agy-<模块名>` 即可优先以本地开发模式挂载。
+- **按需模块化（1 个核心 + 8 个模块）**：所有模块共用一个轻量核心和一条调试连接。安装时优先从 GitHub Release 下载并做 SHA-256 校验，断网时自动改用安装包里自带的离线副本；卸载时可选保留配置（下次装回自动恢复）或彻底清除，彻底清除会一并删掉系统钥匙串里该模块保存的SSH 密码与 AI 供应商密钥。从 v1.4.x 升级会自动保留你正在用的可选模块。开发者把独立子包放到 `~/.gemini/config/plugins/agy-<模块名>` 即可优先以本地开发模式挂载。
 - **全面适配最新版 Antigravity（`2.35.1+`）**：深度适配最新客户端的侧栏项目置顶、路由加载时序与右侧原生辅助侧栏（`sidePanelV2`）架构，消除新版客户端冷启动白屏与组件挂载异常；带 Windows + WSL2（NAT / Mirrored）兼容代码。
 - **默认内置 `agy-fast` 极速引擎（可随时关闭）**：无需单独安装，装好 `Antigravity Max` 即自动部署并启用内置 `agy-fast`（提供并发批量搜索、符号大纲、多文件原子修改与启动快照）；不想使用时可在「设置 -> 会话增强 -> 内置 agy-fast 加速引擎」一键关闭，保留用户自定义 `*.local.md` 规则不丢失。
 - **应用内一键更新**：「设置 -> 版本更新」里检查更新、阅读发布说明并一键自动更新（GitHub API 限流时自动回退 Release Atom 源），安装包经 SHA-256 校验，启动失败自动回滚旧版。
@@ -147,20 +102,19 @@
 - **工作区与会话导航：类 Codex 旗舰工作流**：毫秒级本地与 SSH 历史会话全文搜索（`⌘+⌥+F` / `Ctrl+Alt+F` 直达匹配轮次并一键复制代码或命令）、顶部搜索会话按钮右侧运行中会话铃铛与带时间窗持久化的侧栏「优先事项」视图、已归档会话一键批量管理、项目置顶、输入框底栏无锁 Git 状态与只读 Unified Diff 胶囊（`+X / -Y`）。
 - **工作区与会话导航：原生辅助侧栏「文件结构」与外部编辑器行列直达**：在客户端右侧原生辅助侧栏集成「**文件结构**」标签页（支持实时筛选、逐层目录树、代码 / 图片 / `.ipynb` 预览，文本文件可直接原地编辑并 `⌘S` 保存，未绑定工作区的对话也可直接选择文件夹或挂载最近项目）；右键消息文件链接或文件树可一键引用到输入框、在 `Cursor` / `VS Code` / `Windsurf` / `Zed` / `Kiro` 中打开并直达指定行列（都没装时自动用系统自带文本编辑器打开）、定位文件夹或复制路径（支持 Windows 局域网 NAS / SMB）。
 - **多语言与市场汉化**：覆盖侧栏、常用菜单、系统右键菜单、斜杠命令说明、权限弹窗、模型说明、设置页与 Swarm 面板的简/繁/粤/英/日/韩六语界面，插件市场英文介绍自动翻译并本地缓存，不改动聊天正文与代码块。
-- **内存加速与守护**：窗口右侧的液态内存球可拖动、会贴边，也能改成输入框下方状态栏里的胶囊，显示 Antigravity 各进程的实际内存占用。点一下即可清理闲置会话缓存、回收确认无主的残留进程并归并闲置数据库的 WAL 文件，不打断正在运行的任务。**内存优化** 页列出占用最高的进程；语言服务（`language_server`）膨胀时可用「深度回血」平滑重启，执行前会等所有会话和后台任务空闲，并有 10 分钟冷却。
+- **内存加速与守护**：窗口右侧的液态内存球可拖动、会贴边，也能改成输入框下方状态栏里的胶囊，显示 Antigravity 各进程的实际内存占用。点一下即可回收各窗口中不再使用的 JavaScript 对象、回收确认无主的残留进程并归并闲置数据库的 WAL 文件，不打断正在运行的任务。**内存优化** 页列出占用最高的进程；语言服务（`language_server`）膨胀时可用「深度回血」平滑重启，执行前会等所有会话和后台任务空闲，并有 10 分钟冷却。
 - **顶栏服务器标签页**：窗口最上方的服务器栏列出本机和各台 SSH 服务器，点一下切到对应的原生远端窗口，位置和大小保持不变；关闭标签后远端服务继续运行。点击 **+ SSH** 选择 `~/.ssh/config` 里的主机，或粘贴一条 `ssh` 命令连接并固定；命令里带的密码只用一次来安装公钥，不会保存。服务器连不上 Google 时（常见于国内云主机），通过 SSH 隧道借本机网络，期间需保持本机在线。支持的 Linux 主机缺少 Node.js 22.13+ 时会装一份用户专用的，并把 Max 和设置同步过去。远端登录的账号或版本与本机不一致时，标签上会有提示。
 
 ### 可选模块（默认不安装）
 
 - **主题：高定主题与自定义高清壁纸**：内置极光琉璃、黑金暮影、神奈川浪、苍松雾林 4 套深浅双模高定主题（含顶栏双色漫射天光、磨砂提问气泡、内凹代码块与微光悬浮输入框），并支持本地上传高清图片（PNG / JPG / WebP）离线保存、自动吸取画面光影主色，以及自由调节壁纸显影度与背景柔焦度（详见 [docs/PRISM_COMPATIBILITY.md](docs/PRISM_COMPATIBILITY.md)）。
-- **多账号切换**：基于系统钥匙串 / 凭据管理器隔离多个 Google 账号，侧栏快捷切号，并有防串号校验。
 - **免 TUN 独立代理**：无需全局 TUN 即可单独为 Antigravity 注入 HTTP/SOCKS5 代理，内置连通性测试，并可选开启 `GODEBUG=http2client=0` 缓解空闲断连。
 
 ---
 
 ## 安装与卸载
 
-> 环境与平台说明：已全面适配最新版 Antigravity（`2.35.1+`），请先安装并启动过一次客户端。**因为作者日常主要在 macOS 上使用和开发，目前仅在 macOS 上完整跑通并实测；Windows、Linux 和 WSL2 的脚本与兼容代码都保留在仓库里，但暂时还没有做严格测试，正常情况下应该也能用（遇到问题欢迎反馈或提 PR）。** 优先使用本机 Node.js `>= 22.13`，没有时自动使用客户端自带的 `agy-node`，无需 `npm install` 或管理员权限。若已装有 `agy-powertools`，安装时会自动停用旧版并无损迁移设置与多账号配置；若本机已有用户自行安装的 `agy-fast`，也会智能兼容不破坏原有自定义规则。
+> 环境与平台说明：已全面适配最新版 Antigravity（`2.35.1+`），请先安装并启动过一次客户端。发版 CI 在 macOS、Linux 和 Windows 上测试并构建，Windows 另测 PowerShell 安装与卸载。桌面界面以 macOS 实测为主。 优先使用本机 Node.js `>= 22.13`，没有时自动使用客户端自带的 `agy-node`，无需 `npm install` 或管理员权限。若已装有 `agy-powertools`，安装时会自动停用旧版并无损迁移设置与多账号配置；若本机已有用户自行安装的 `agy-fast`，也会智能兼容不破坏原有自定义规则。
 
 ### 方式一：一句话发给 Agent 自动安装（最推荐）
 
@@ -174,34 +128,34 @@
 
 ### 老用户升级：一句话发给 Agent（v1.4.4 及更早版本）
 
-从 v1.4.4 或更早版本升级到 v1.4.6，请从 Releases 下载 ZIP，解压后直接覆盖安装一次。1.4.5 用户可直接在应用内一键更新。可将下面的升级指令发给 Agent。
+从 v1.4.4 或更早版本升级到 v1.4.7，请从 Releases 下载 ZIP，解压后直接覆盖安装一次。1.4.5 和 1.4.6 用户可直接在应用内一键更新。可将下面的升级指令发给 Agent。
 
 ```text
-请帮我把 Antigravity Max 升级到最新版（https://github.com/wangbingnan136/agy-max）：从 Releases 下载最新版 ZIP 并解压，先阅读仓库里的 docs/INSTALL_AGENT.md，然后用统一安装脚本直接覆盖安装。千万不要先卸载。保留现有聊天记录、设置、多账号和已选模块，不要强关当前窗口。装完核对已安装版本和 Release 最新版本号一致，再提醒我完全退出并重启 Antigravity。
+请帮我把 Antigravity Max 升级到最新版（https://github.com/wangbingnan136/agy-max）：从 Releases 下载最新版 ZIP 并解压，先阅读仓库里的 docs/INSTALL_AGENT.md，然后用统一安装脚本直接覆盖安装。千万不要先卸载。保留现有聊天记录、设置、已有账号记录和已选模块，不要强关当前窗口。装完核对已安装版本和 Release 最新版本号一致，再提醒我完全退出并重启 Antigravity。
 ```
 
-**直接覆盖安装，千万不要先卸载。** 先卸载会删掉个人设置，新版就认不出你是老用户，之前用过的多账号等可选模块不会自动装回。升级这一次之后，后续版本都能在应用内一键更新。
+**直接覆盖安装，千万不要先卸载。** 先卸载会删掉个人设置，新版就认不出你是老用户，之前用过的主题或代理模块不会自动装回。升级这一次之后，后续版本都能在应用内一键更新。
 
 ### 方式二：命令行安装
 
 从 [Releases](https://github.com/wangbingnan136/agy-max/releases) 下载最新 ZIP 解压（或克隆本仓库），在项目目录运行：
 
 ```sh
-# macOS（主力实测） / Linux / WSL2（未做严格测试）
+# macOS / Linux / WSL2
 sh ./install.sh
 ```
 
 ```powershell
-# Windows PowerShell（未做严格测试）
+# Windows PowerShell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
-覆盖安装会保留已有设置，不会强制关闭客户端。完成当前任务后重启 Antigravity，打开右侧辅助侧栏，在 **插件** 里选择 **Antigravity Max** 即可使用。首次安装默认启用 6 个模块，主题、多账号和代理可到 **设置** 页模块列表按需安装。macOS 会自动在 `~/Applications/Antigravity (Max).app` 生成带原版图标的启动器，拖入 Dock 替代原图标即可。
+覆盖安装会保留已有设置，不会强制关闭客户端。完成当前任务后重启 Antigravity，打开右侧辅助侧栏，在 **插件** 里选择 **Antigravity Max** 即可使用。首次安装默认启用 6 个模块，主题和代理可到 **设置** 页模块列表按需安装。macOS 会自动在 `~/Applications/Antigravity (Max).app` 生成带原版图标的启动器，拖入 Dock 替代原图标即可。
 
 ### 更新与卸载
 
 - **应用内更新**：打开 **Antigravity Max -> 设置 -> 版本更新**，点击 **检查更新** 或 **自动更新** 即可自动完成 SHA-256 校验与替换，启动失败会自动回滚旧版。
-- **老用户升级**：从 v1.4.4 或更早版本升级到 v1.4.6，请从 Releases 下载 ZIP，解压后直接覆盖安装一次。1.4.5 用户可直接在应用内一键更新。保留现有安装即可保留设置与模块选择。
+- **老用户升级**：从 v1.4.4 或更早版本升级到 v1.4.7，请从 Releases 下载 ZIP，解压后直接覆盖安装一次。1.4.5 和 1.4.6 用户可直接在应用内一键更新。保留现有安装即可保留设置与模块选择。
 - **安装或卸载模块**：打开 **Antigravity Max -> 模块**，点击对应模块的安装或卸载。卸载时默认保留配置，勾选「同时清除」会删除该模块的本地配置与系统钥匙串里的凭据，不可恢复。
 - **卸载**：无需保留源码包，直接运行本机已安装目录内的卸载脚本即可——Windows PowerShell 执行 `Set-Location $HOME; powershell -NoProfile -ExecutionPolicy Bypass -File "$HOME\.gemini\config\plugins\agy-max\uninstall.ps1"`，macOS / Linux / WSL2 执行 `cd "$HOME" && sh "$HOME/.gemini/config/plugins/agy-max/uninstall.sh"`（或在源码目录运行 `./uninstall.ps1` / `sh ./uninstall.sh`），卸载后完全退出并重开客户端。末尾加 `--keep-settings` 可保留个人配置；不加则一并清理插件数据、快捷方式参数与系统钥匙串中保存的凭据，同时完整保留原生聊天记录、客户端本体与独立安装的其他插件。包含一键复制给 AI 自动卸载与残留自查清单的完整说明见 [完整卸载与自查指南](docs/UNINSTALL.md)。
 
@@ -230,6 +184,17 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
 ---
 
 ## 更新日志
+
+### v1.4.7
+
+- **服务器管理与连接** 在本机顶栏点「服务器管理」查看各机的 GPU、内存、磁盘和最近对话。「+ SSH 服务器」支持地址、端口、登录方式和跳板机。连接时显示当前步骤，失败可查看原因并重试。
+- **远端文件与 Skill** SSH 窗口的文件树可浏览、搜索、编辑和保存。右键下载文件或将目录保存为 ZIP，传输可取消。服务器标签右键可同步本机 Skill，先对比和校验，再替换选中的同名副本。
+- **对话队列与后续建议** 拖动待发消息即可改顺序，临时重试也保持顺序。点击回答下方的后续建议会填入草稿，可先编辑再发送。长粘贴在 /goal 中保留为引用，会话右键移动菜单也已修复。
+- **主题与工作台** 设置改为模块卡片和配套抽屉。「主题」提供四套深浅配色，也可从照片取色。默认完整显示壁纸，选「铺满屏幕」可调上下裁切位置。透明主题下终端打开后收起加载指示。
+- **额度与内存** 概览合并请求、错误、额度和价格。周额度显示已校准组的美元估算，并标明上轮参考。SSH 主机分别记账。内存球清理已连接窗口的可回收对象，低于 30 MiB 的变化显示为正常波动。
+- **升级变化** 下线多账号切换以及思考与活动翻译，覆盖升级保留本机账号记录，输入框意图预测仍可使用。v1.4.5 和 v1.4.6 可一键更新，v1.4.4 及更早版本请用 ZIP 覆盖安装。
+
+[完整 v1.4.7 发布说明](docs/releases/v1.4.7.md#中文)
 
 ### v1.4.6
 
