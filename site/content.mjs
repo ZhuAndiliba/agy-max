@@ -14,7 +14,6 @@ export const SCREENSHOT_ASSETS = [
   { id: 'dash-light', file: 'card-dashboard-light.png' },
   { id: 'dash-dark', file: 'card-dashboard-dark.png' },
   { id: 'requests', file: 'card-requests.png' },
-  { id: 'accounts', file: 'card-accounts.png' },
   { id: 'settings', file: 'card-settings.png' },
   { id: 'proxy', file: 'card-proxy.png' }
 ];
@@ -24,7 +23,7 @@ export const SITE_CONTENT = {
     lang: 'zh-CN',
     title: 'Antigravity Max — Antigravity 2.0 满血原生全能工作台',
     description:
-      'Antigravity 2.0 满血原生全能工作台增强插件：1 个核心 + 9 个模块，默认内置 agy-fast 加速引擎、原生辅助侧栏文件结构与原地编辑、1:1 Codex PowerSlider、输入框意图预测、双环额度水波浮窗与本地 53 周用量看板；顶栏 SSH 标签和内存优化默认安装，高定与自定义壁纸主题、多账号切换和免 TUN 代理按需安装。',
+      'Antigravity 2.0 满血原生全能工作台增强插件：1 个核心 + 8 个模块，默认内置 agy-fast 加速引擎、原生辅助侧栏文件结构与原地编辑、1:1 Codex PowerSlider、输入框意图预测、双环额度水波浮窗与本地 53 周用量看板；顶栏 SSH 标签和内存优化默认安装，高定与自定义壁纸主题和免 TUN 代理按需安装。',
     brand: 'Antigravity Max',
     altLangLabel: 'EN',
     altLangHref: '../',
@@ -42,7 +41,7 @@ export const SITE_CONTENT = {
       badgeNote: '零侵入本地插件',
       titleLine1: 'Antigravity 2.0 满血原生工作台',
       titleLine2: '装上即全能',
-      lead: '1 个核心 + 9 个模块，默认安装 6 个：默认内置 agy-fast 加速引擎、右侧原生文件结构与原地编辑、1:1 Codex PowerSlider、输入框意图预测、双环额度水波浮窗与本地 53 周看板；顶栏 SSH 标签和内存优化默认安装，高定与自定义壁纸主题、多账号和免 TUN 代理按需安装。',
+      lead: '1 个核心 + 8 个模块，默认安装 6 个：默认内置 agy-fast 加速引擎、右侧原生文件结构与原地编辑、1:1 Codex PowerSlider、输入框意图预测、双环额度水波浮窗与本地 53 周看板；顶栏 SSH 标签和内存优化默认安装，高定与自定义壁纸主题和免 TUN 代理按需安装。',
       primaryCta: '复制一句话，让 Agent 自动装好',
       primaryCtaCopied: '已复制安装指令，直接发给 Agent',
       secondaryLink: '查看命令行与 ZIP 安装',
@@ -155,12 +154,6 @@ export const SITE_CONTENT = {
           caption: '按账号、模型、会话和状态筛选，自动标出短间隔异常掉缓存记录，排除冷启动与压缩误报。'
         },
         {
-          id: 'accounts',
-          tab: '多账号额度',
-          title: '系统凭据库多账号切换与额度管理',
-          caption: '可选模块「多账号切换」：通过系统原生钥匙串/凭据管理器隔离多个 Google 账号，集中查看 5 小时和周限额。'
-        },
-        {
           id: 'settings',
           tab: '多语言与主题',
           title: '六语界面与伴随式模块设置抽屉',
@@ -228,7 +221,7 @@ export const SITE_CONTENT = {
     },
     modules: {
       heading: '按需模块：装你要的功能',
-      subheading: '1 个轻量核心 + 9 个可热插拔模块。默认安装 6 个，另有 3 个可在「Antigravity Max -> 模块」页一键安装或卸载；没装的模块不加载、不占内存，也不显示多余设置。',
+      subheading: '1 个轻量核心 + 8 个可热插拔模块。默认安装 6 个，另有 2 个可在「Antigravity Max -> 设置」页一键安装或卸载；没装的模块不加载、不占内存，也不显示多余设置。',
       defaultTitle: '默认安装',
       defaultBadge: '默认',
       optionalTitle: '按需安装',
@@ -245,7 +238,7 @@ export const SITE_CONTENT = {
         },
         {
           title: '本地优先，敏感能力按需安装',
-          body: '会话遥测、全文检索与文件编辑全部在本机完成，不向任何第三方服务器上传聊天内容。多账号切换与免 TUN 代理是可选模块，不装就不加载；凭据由操作系统原生钥匙串托管，卸载时可连同钥匙串里的凭据一起清除。'
+          body: '会话遥测、全文检索与文件编辑全部在本机完成，不向任何第三方服务器上传聊天内容。主题与免 TUN 代理是可选模块，不装就不加载；凭据由操作系统原生钥匙串托管，卸载时可连同钥匙串里的凭据一起清除。'
         }
       ],
       tableTitle: '开源来源与致谢',
@@ -295,7 +288,7 @@ export const SITE_CONTENT = {
       copyBtn: '复制提示词',
       copiedBtn: '已复制',
       cliTitle: '方式二：命令行与 Release ZIP 安装',
-      cliDesc: '从 GitHub Releases 下载最新 ZIP 解压（或克隆仓库），在项目根目录运行对应脚本；覆盖安装会保留已有设置，应用内支持 SHA-256 校验更新与失败自动回滚。从 v1.4.4 或更早版本升级至 v1.4.6 时，请直接覆盖安装一次。',
+      cliDesc: '从 GitHub Releases 下载最新 ZIP 解压（或克隆仓库），在项目根目录运行对应脚本；覆盖安装会保留已有设置，应用内支持 SHA-256 校验更新与失败自动回滚。从 v1.4.4 或更早版本升级至 v1.4.7 时，请直接覆盖安装一次。',
       platforms: [
         {
           name: 'macOS',
@@ -332,8 +325,18 @@ export const SITE_CONTENT = {
       allReleasesLabel: '在 GitHub 查看全部版本',
       entries: [
         {
-          version: 'v1.4.6',
+          version: 'v1.4.7',
           tag: '最新',
+          title: '自定义壁纸、对话队列和 SSH 技能同步',
+          highlights: [
+            '壁纸默认完整显示，可选择铺满裁切。旧版色板自动迁移。',
+            'SSH 技能同步先暂存和校验文件。队列重试保留消息顺序，回复建议可在新一轮再次使用。',
+            '插件内多账号切换已下线，覆盖升级保留已有账号记录。'
+          ]
+        },
+        {
+          version: 'v1.4.6',
+          tag: '',
           title: '内存守护、SSH 服务器栏与按模型估算的缓存窗口',
           highlights: [
             '新增默认模块「内存加速与守护」：可拖动的内存球显示各进程的实际占用，点一下清理闲置会话缓存、残留进程和闲置数据库的 WAL 文件，不打断正在运行的任务；语言服务膨胀时可在全部空闲后重启。',
@@ -468,7 +471,7 @@ export const SITE_CONTENT = {
     lang: 'en',
     title: 'Antigravity Max — All-in-One Native Workbench for Antigravity 2.0',
     description:
-      'Flagship native workbench plugin for Antigravity 2.0: 1 core + 9 modules with the built-in agy-fast accelerator, native Side Panel File Tree with inline editing, 1:1 Codex PowerSlider, composer intent prediction, dual-ring wavy quota, and a local 53-week dashboard; native SSH tabs and memory tools ship by default. Curated & custom HD wallpaper themes, multi-account switching and the no-TUN proxy install on demand.',
+      'Flagship native workbench plugin for Antigravity 2.0: 1 core + 8 modules with the built-in agy-fast accelerator, native Side Panel File Tree with inline editing, 1:1 Codex PowerSlider, composer intent prediction, dual-ring wavy quota, and a local 53-week dashboard; native SSH tabs and memory tools ship by default. Curated & custom HD wallpaper themes and the no-TUN proxy install on demand.',
     brand: 'Antigravity Max',
     altLangLabel: '中文',
     altLangHref: './zh/',
@@ -486,7 +489,7 @@ export const SITE_CONTENT = {
       badgeNote: 'Non-invasive local plugin',
       titleLine1: 'The flagship native workbench',
       titleLine2: 'for Antigravity 2.0',
-      lead: 'One core and nine modules, six installed by default: the built-in agy-fast accelerator, native Side Panel File Tree with inline editing, 1:1 Codex PowerSlider, composer intent prediction, dual-ring wavy quota, and local 53-week telemetry, with native SSH tabs and memory tools. Add curated & custom HD wallpaper themes, multi-account switching and the no-TUN proxy on demand.',
+      lead: 'One core and eight modules, six installed by default: the built-in agy-fast accelerator, native Side Panel File Tree with inline editing, 1:1 Codex PowerSlider, composer intent prediction, dual-ring wavy quota, and local 53-week telemetry, with native SSH tabs and memory tools. Add curated & custom HD wallpaper themes and the no-TUN proxy on demand.',
       primaryCta: 'Copy one-line prompt for your Agent',
       primaryCtaCopied: 'Prompt copied — paste it to your Agent',
       secondaryLink: 'View CLI & ZIP install',
@@ -599,12 +602,6 @@ export const SITE_CONTENT = {
           caption: 'Filter by account, model, chat, and status while flagging short-interval cache drops without false positives from cold starts.'
         },
         {
-          id: 'accounts',
-          tab: 'Multi-Account',
-          title: 'OS-keyring multi-account & quota switcher',
-          caption: 'Optional Multi-Account Switcher module: isolate and switch multiple Google accounts locally via system keyrings with unified 5-hour and weekly quota visibility.'
-        },
-        {
           id: 'settings',
           tab: 'Languages & Themes',
           title: 'Six-language UI & module companion drawers',
@@ -672,7 +669,7 @@ export const SITE_CONTENT = {
     },
     modules: {
       heading: 'Modules: install only what you use',
-      subheading: 'One lightweight core and nine modules. Six ship by default. Manage the three optional modules from Antigravity Max -> Modules. Modules you skip never load, use no memory, and add no settings.',
+      subheading: 'One lightweight core and eight modules. Six ship by default. Manage the two optional modules from Antigravity Max -> Settings. Modules you skip never load, use no memory, and add no settings.',
       defaultTitle: 'Installed by default',
       defaultBadge: 'Default',
       optionalTitle: 'Install on demand',
@@ -689,7 +686,7 @@ export const SITE_CONTENT = {
         },
         {
           title: 'Local-first privacy, sensitive tools on demand',
-          body: 'Telemetry, full-text search, and file previews run locally without sending conversations anywhere. Multi-account switching and the no-TUN proxy are optional modules that never load until you install them; credentials live in the OS keyring and can be purged with the module.'
+          body: 'Telemetry, full-text search, and file previews run locally without sending conversations anywhere. Themes and the no-TUN proxy are optional modules that never load until you install them; credentials live in the OS keyring and can be purged with the module.'
         }
       ],
       tableTitle: 'Open-Source Origins & Credits',
@@ -739,7 +736,7 @@ export const SITE_CONTENT = {
       copyBtn: 'Copy prompt',
       copiedBtn: 'Copied',
       cliTitle: 'Option 2: Command line & Release ZIP',
-      cliDesc: 'Download and extract the latest ZIP from GitHub Releases (or clone the repo), then run the installer. Re-installing preserves preferences, and in-app updates verify SHA-256 with automatic rollback. Use this ZIP overlay once when upgrading to v1.4.6 from v1.4.4 or earlier.',
+      cliDesc: 'Download and extract the latest ZIP from GitHub Releases (or clone the repo), then run the installer. Re-installing preserves preferences, and in-app updates verify SHA-256 with automatic rollback. Use this ZIP overlay once when upgrading to v1.4.7 from v1.4.4 or earlier.',
       platforms: [
         {
           name: 'macOS',
@@ -776,8 +773,18 @@ export const SITE_CONTENT = {
       allReleasesLabel: 'View all releases on GitHub',
       entries: [
         {
-          version: 'v1.4.6',
+          version: 'v1.4.7',
           tag: 'Latest',
+          title: 'Custom wallpapers, message queues and SSH skill sync',
+          highlights: [
+            'Wallpapers show the full photo by default. Fill screen enables cropping. Legacy palettes migrate automatically.',
+            'SSH skill sync stages and verifies files before replacing them. Queue retries preserve message order and suggestions can reappear in later turns.',
+            'The plugin’s account switcher has been retired. Upgrading keeps existing account records.'
+          ]
+        },
+        {
+          version: 'v1.4.6',
+          tag: '',
           title: 'Memory guard, SSH server bar and per-model cache windows',
           highlights: [
             'New default module, Memory Booster & Guard: a draggable memory orb shows what each process really uses. One click clears idle conversation caches, orphan processes and idle database WAL files without interrupting running tasks, and an oversized language server can be restarted once everything is idle.',

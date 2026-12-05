@@ -2,7 +2,7 @@
   <img src="assets/logo.svg" width="72" height="72" alt="Antigravity Max Logo" />
   <h1>Antigravity Max (<code>agy-max</code>)</h1>
   <p><strong>All-in-one flagship native workbench for Antigravity 2.0 — fully adapted for the latest Antigravity (2.35.1+)</strong></p>
-  <p>Modular (1 core + 9 modules, install only what you use) / Built-in <code>agy-fast</code> accelerator (toggleable anytime) / Native Side Panel File Tree / Codex-style workflow suite &amp; PowerSlider / Composer intent prediction / Dual-ring quota &amp; 53-week dashboard / Multilingual UI / Optional: curated &amp; custom HD wallpaper themes, multi-account switcher, no-TUN proxy</p>
+  <p>Modular (1 core + 8 modules, install only what you use) / Built-in <code>agy-fast</code> accelerator (toggleable anytime) / Native Side Panel File Tree / Codex-style workflow suite &amp; PowerSlider / Composer intent prediction / Dual-ring quota &amp; 53-week dashboard / Multilingual UI / Optional: curated &amp; custom HD wallpaper themes and no-TUN proxy</p>
   <!-- plugin-badges:start -->
   <p>
     <a href="https://github.com/wangbingnan136/agy-max/releases"><img src="https://img.shields.io/github/v/release/wangbingnan136/agy-max?label=Release&color=4f46e5" height="20" alt="Release" /></a>
@@ -43,9 +43,7 @@ A common question is whether installing this plugin could get a Google account b
 - **No API reverse proxy, relay, or account pooling**: `Antigravity Max` runs purely on your own machine to enhance the official desktop client UI and workflow. It never exports your Google session, tokens, or quota to expose an API, relay traffic to external tools, share accounts, or bypass rate limits.
 - **Official client communication stays untouched**: All model requests continue to go straight from the official Antigravity client to Google's official servers. The plugin does not tamper with authentication protocols or model transport headers.
 - **Data handling**: Usage statistics, full-text search and the file tree run locally. Composer intent prediction is off by default. If enabled, a summary of up to two recent conversation turns is sent to the AI provider you select.
-- **Clarifying two optional modules** (both **not installed by default**):
-  - **Standalone Proxy (No-TUN)**: Simply routes your local Antigravity client through your own local HTTP/SOCKS5 network proxy (just like a system proxy or Clash/Shadowrocket)—it is **not** an API reverse proxy.
-  - **Multi-Account Switcher**: Uses your OS native Keychain / Credential Manager to back up and switch between your own accounts **locally**; credentials never leave your machine.
+- **Standalone Proxy (No-TUN)**: Simply routes your local Antigravity client through your own local HTTP/SOCKS5 network proxy (just like a system proxy or Clash/Shadowrocket)—it is **not** an API reverse proxy.
 - **100% MIT open source**: Every line of code is auditable in this repository, and uninstalling restores the stock client cleanly.
 
 ---
@@ -98,17 +96,12 @@ On top of these foundations, `Antigravity Max` adds an **under-card Git &amp; te
     </td>
   </tr>
   <tr>
-    <th>Requests &amp; Cache Anomalies</th>
-    <th>Multi-Account &amp; Quota Manager (Optional module)</th>
+    <th colspan="2">Requests &amp; Cache Anomalies</th>
   </tr>
   <tr>
-    <td>
+    <td colspan="2">
       <img src="docs/images/en/card-requests.png" alt="Request events and cache anomalies" width="100%" />
       <p>Filter requests by account, model, conversation, and status, and flag short-interval cache drops while ignoring cold starts and compactions.</p>
-    </td>
-    <td>
-      <img src="docs/images/en/card-accounts.png" alt="Multi-account switching and quota management" width="100%" />
-      <p>With the Multi-Account Switcher module installed, store and switch multiple Google accounts locally via OS native keyrings, with 5-hour and weekly quota views in one place.</p>
     </td>
   </tr>
   <tr>
@@ -131,11 +124,11 @@ On top of these foundations, `Antigravity Max` adds an **under-card Git &amp; te
 
 ## Features
 
-Six modules are installed by default. The three optional modules are Themes, Multi-Account Switcher and Standalone Proxy. Manage them under **Antigravity Max → Settings**.
+Six modules are installed by default. The two optional modules are Themes and Standalone Proxy. Manage them under **Antigravity Max → Settings**.
 
 ### Core
 
-- **Modular (1 core + 9 modules)**: All modules share one lightweight core and a single debugging connection. Installs download from the GitHub release with SHA-256 verification and fall back to the offline copy bundled in the package; uninstalling either keeps a module's settings (restored when you reinstall) or purges them, and purging also deletes that module's saved account credentials, SSH passwords, and AI provider API keys from the OS keychain. Upgrading from v1.4.x keeps the optional modules you were using. Developers can drop a standalone package into `~/.gemini/config/plugins/agy-<module>` to mount it first in Dev-Local mode.
+- **Modular (1 core + 8 modules)**: All modules share one lightweight core and a single debugging connection. Installs download from the GitHub release with SHA-256 verification and fall back to the offline copy bundled in the package; uninstalling either keeps a module's settings (restored when you reinstall) or purges them, and purging also deletes that module's SSH passwords and AI provider API keys from the OS keychain. Upgrading from v1.4.x keeps the optional modules you were using. Developers can drop a standalone package into `~/.gemini/config/plugins/agy-<module>` to mount it first in Dev-Local mode.
 - **Fully adapted for the latest Antigravity (`2.35.1+`)**: Seamlessly aligned with the newest client sidebar pinning internals, router transition lifecycle, and native `sidePanelV2` architecture with zero cold-start white-screen issues; includes Windows + WSL2 (NAT / Mirrored) compatibility support.
 - **Built-in `agy-fast` accelerator (on by default, toggleable anytime)**: Automatically deploys and enables bundled `agy-fast` (batched search, symbol outlines, atomic multi-file edits, concurrent checks, and startup snapshots) with zero extra setup; turn it off anytime in `Settings -> Conversation enhancements -> Built-in agy-fast accelerator` while preserving any custom `*.local.md` rules.
 - **One-click in-app updates**: Check for updates, read the release notes, and auto-update from `Settings -> Updates` (falling back to the Releases Atom feed when the GitHub API rate-limits); packages are SHA-256 verified and roll back automatically if startup fails.
@@ -153,7 +146,6 @@ Six modules are installed by default. The three optional modules are Themes, Mul
 ### Optional modules (not installed by default)
 
 - **Themes: curated palettes &amp; custom HD wallpaper**: Four light/dark adaptive themes (`Aurora Glass`, `Vesper Gold`, `Kanagawa Wave`, `Everforest Mist`) with ambient horizon lighting, frosted message bubbles, recessed code blocks, and a glowing composer, plus local HD image upload (PNG / JPG / WebP) with automatic palette extraction, visibility, and backdrop blur sliders (see [docs/PRISM_COMPATIBILITY.md](docs/PRISM_COMPATIBILITY.md)).
-- **Multi-Account Switcher**: OS keyring isolation of multiple Google accounts across Windows, macOS, Linux, and WSL2, with a sidebar quick switcher and ownership checks.
 - **Standalone Proxy (No-TUN)**: Per-app HTTP/SOCKS5 proxy injection without a global TUN, with connectivity testing and optional `GODEBUG=http2client=0` to ease idle disconnects.
 
 ---
@@ -174,13 +166,13 @@ See [Agent installation guide](docs/INSTALL_AGENT.md) for details.
 
 ### Upgrading from v1.4.4 or earlier: one-line prompt
 
-To upgrade from v1.4.4 or earlier to v1.4.6, download the release ZIP, extract it and install over your current copy once. Older updaters cannot validate the bundled document component. Users on v1.4.5 can use the in-app update. You can paste the following prompt into your agent.
+To upgrade from v1.4.4 or earlier to v1.4.7, download the release ZIP, extract it and install over your current copy once. Older updaters cannot validate the bundled document component. Users on v1.4.5 and v1.4.6 can use the in-app update. You can paste the following prompt into your agent.
 
 ```text
-Please upgrade Antigravity Max to the latest version (https://github.com/wangbingnan136/agy-max): download the latest ZIP from Releases and extract it, read docs/INSTALL_AGENT.md in the repository first, then install over the existing copy with the unified installer. Do NOT uninstall first. Keep my existing chats, settings, accounts and module choices, and don't close my active window. When done, verify the installed version matches the latest Release, then remind me to fully quit and reopen Antigravity.
+Please upgrade Antigravity Max to the latest version (https://github.com/wangbingnan136/agy-max): download the latest ZIP from Releases and extract it, read docs/INSTALL_AGENT.md in the repository first, then install over the existing copy with the unified installer. Do NOT uninstall first. Keep my existing chats, settings, existing account records and module choices, and don't close my active window. When done, verify the installed version matches the latest Release, then remind me to fully quit and reopen Antigravity.
 ```
 
-**Install over the existing copy. Do not uninstall first.** Uninstalling deletes your settings, so the new version can no longer tell you are an existing user and won't reinstall the optional modules you used (such as Multi-Account). After this one upgrade, later versions update in-app with one click.
+**Install over the existing copy. Do not uninstall first.** Uninstalling deletes your settings, so the new version can no longer tell you are an existing user and won't reinstall the optional modules you used (such as Themes). After this one upgrade, later versions update in-app with one click.
 
 ### Option 2: Command line
 
@@ -196,12 +188,12 @@ sh ./install.sh
 powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
-Restart Antigravity once you finish your current task, open the right Side Panel, and pick **Antigravity Max** under **Plugins**. A fresh install starts with six modules. Install Themes, Multi-Account or Proxy from the **Settings** module list when you need them. On macOS, `~/Applications/Antigravity (Max).app` is generated with the native icon so you can drag it into your Dock.
+Restart Antigravity once you finish your current task, open the right Side Panel, and pick **Antigravity Max** under **Plugins**. A fresh install starts with six modules. Install Themes or Proxy from the **Settings** module list when you need them. On macOS, `~/Applications/Antigravity (Max).app` is generated with the native icon so you can drag it into your Dock.
 
 ### Updates and uninstall
 
 - **In-app updates**: Go to **Antigravity Max -> Settings -> Updates** and click **Check for updates** or **Auto update**. Packages are SHA-256 verified and roll back automatically if startup fails.
-- **Existing installations**: To upgrade from v1.4.4 or earlier to v1.4.6, download the release ZIP, extract it and install over your current copy once. Older updaters cannot validate the bundled document component. Users on v1.4.5 can use the in-app update. Keeping the existing installation preserves settings and module choices.
+- **Existing installations**: To upgrade from v1.4.4 or earlier to v1.4.7, download the release ZIP, extract it and install over your current copy once. Older updaters cannot validate the bundled document component. Users on v1.4.5 and v1.4.6 can use the in-app update. Keeping the existing installation preserves settings and module choices.
 - **Installing or removing modules**: Open **Antigravity Max -> Modules** and install or uninstall a module. Uninstalling keeps its settings by default; ticking "Also delete" removes the module's local settings and its credentials in the OS keychain, which cannot be undone.
 - **Uninstall**: Even without the downloaded source folder, you can run the uninstaller directly from the installed plugin directory — on Windows PowerShell run `Set-Location $HOME; powershell -NoProfile -ExecutionPolicy Bypass -File "$HOME\.gemini\config\plugins\agy-max\uninstall.ps1"`, or on macOS / Linux / WSL2 run `cd "$HOME" && sh "$HOME/.gemini/config/plugins/agy-max/uninstall.sh"` (or `./uninstall.ps1` / `sh ./uninstall.sh` from a checkout), then fully quit and reopen Antigravity. Append `--keep-settings` to keep your preferences; otherwise plugin data, launcher flags, and saved OS-keychain credentials are removed while native chats, the Antigravity app binary, and standalone plugins remain untouched. See [docs/UNINSTALL.md](docs/UNINSTALL.md) for a copy-paste Agent uninstall prompt and verification checklist.
 
@@ -230,6 +222,12 @@ Every setting applies live in **Antigravity Max -> Settings** and saves automati
 ---
 
 ## Changelog
+
+### v1.4.7
+
+- The Multi-Account Switcher has been retired. Upgrading keeps existing account records on this computer.
+- Custom wallpapers now show the entire photo by default, including on ultrawide displays. Select **Fill screen** to crop it. Older Obsidian palettes migrate to Kanagawa, and Warm, Codex and Claude palettes migrate to Vesper.
+- SSH skill sync verifies the selected files before replacing them. Queue reordering preserves message order during retries, and the same reply suggestion can appear again in a later turn.
 
 ### v1.4.6
 

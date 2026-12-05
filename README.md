@@ -2,7 +2,7 @@
   <img src="assets/logo.svg" width="72" height="72" alt="Antigravity Max Logo" />
   <h1>Antigravity Max (<code>agy-max</code>)</h1>
   <p><strong>Antigravity 2.0 满血原生全能工作台增强插件（已全面适配最新版 Antigravity 2.35.1+）</strong></p>
-  <p>按需模块化（1 核心 + 9 模块，装你要的） / 默认内置 <code>agy-fast</code> 加速引擎（可随时关闭） / 原生辅助侧栏文件结构 / 类 Codex 全套工作流与 PowerSlider / 输入框意图预测 / 双环额度与 53 周看板 / 多语言汉化 / 可选：高定与自定义壁纸主题、多账号切换、免 TUN 代理</p>
+  <p>按需模块化（1 核心 + 8 模块，装你要的） / 默认内置 <code>agy-fast</code> 加速引擎（可随时关闭） / 原生辅助侧栏文件结构 / 类 Codex 全套工作流与 PowerSlider / 输入框意图预测 / 双环额度与 53 周看板 / 多语言汉化 / 可选：高定与自定义壁纸主题和免 TUN 代理</p>
   <!-- plugin-badges:start -->
   <p>
     <a href="https://github.com/wangbingnan136/agy-max/releases"><img src="https://img.shields.io/github/v/release/wangbingnan136/agy-max?label=Release&color=4f46e5" height="20" alt="Release" /></a>
@@ -43,9 +43,7 @@
 - **不做 API 反代 / 中转 / 账号池**：`Antigravity Max` 只在你的本机运行，用来增强官方客户端的界面和开发效率。它不会提取你的 Google 登录态、Token 或额度去对外架设 API、转发给第三方工具，也不做任何绕过限额或共享账号的行为。
 - **不改写发往 Google 的鉴权与协议**：模型对话仍完全由 Antigravity 官方客户端直接连接 Google 官方服务器；本插件不篡改官方登录校验与模型通信协议，也不触碰 Google 的风控与封号规则。
 - **数据处理**：用量统计、全文搜索和文件树在本机运行。输入框意图预测默认关闭；主动启用后，最近最多两轮对话的摘要会发送给你选定的 AI 供应商。
-- **两个容易被误解的可选模块说明**（均**默认不安装**，按需自选）：
-  - **免 TUN 独立代理**：只是让本机 Antigravity 走你自己填写的本地 HTTP/SOCKS5 网络代理（和开系统代理 / Clash / Shadowrocket 一样），**不是 API 反代**。
-  - **多账号切换**：只是调用操作系统自带的钥匙串 / 凭据管理器，在**本机**备份和切换你自己登录的账号，凭据不会离开你的电脑。
+- **免 TUN 独立代理**：只是让本机 Antigravity 走你自己填写的本地 HTTP/SOCKS5 网络代理（和开系统代理 / Clash / Shadowrocket 一样），**不是 API 反代**。
 - **100% MIT 开源可审计**：全部源码公开在当前仓库，卸载即可彻底还原官方客户端体验。
 
 ---
@@ -98,17 +96,12 @@
     </td>
   </tr>
   <tr>
-    <th>请求记录与缓存异常</th>
-    <th>多账号切换与额度（可选模块）</th>
+    <th colspan="2">请求记录与缓存异常</th>
   </tr>
   <tr>
-    <td>
+    <td colspan="2">
       <img src="docs/images/card-requests.png" alt="请求记录与缓存异常" width="100%" />
       <p>按账号、模型、会话和状态筛选单次请求，标出短间隔内异常掉缓存的记录，排除冷启动与上下文压缩误报。</p>
-    </td>
-    <td>
-      <img src="docs/images/card-accounts.png" alt="多账号切换与额度管理" width="100%" />
-      <p>安装「多账号切换」模块后，通过系统凭据管理器本地保存和切换多个 Google 账号，集中查看 5 小时和周限额。</p>
     </td>
   </tr>
   <tr>
@@ -131,11 +124,11 @@
 
 ## 主要功能
 
-默认安装 6 个模块。主题、多账号切换、免 TUN 独立代理这 3 个模块可在 **Antigravity Max → 设置** 页按需安装或卸载。
+默认安装 6 个模块。主题和免 TUN 独立代理这 2 个模块可在 **Antigravity Max → 设置** 页按需安装或卸载。
 
 ### 通用底座
 
-- **按需模块化（1 个核心 + 9 个模块）**：所有模块共用一个轻量核心和一条调试连接。安装时优先从 GitHub Release 下载并做 SHA-256 校验，断网时自动改用安装包里自带的离线副本；卸载时可选保留配置（下次装回自动恢复）或彻底清除，彻底清除会一并删掉系统钥匙串里该模块保存的账号凭据、SSH 密码与 AI 供应商密钥。从 v1.4.x 升级会自动保留你正在用的可选模块。开发者把独立子包放到 `~/.gemini/config/plugins/agy-<模块名>` 即可优先以本地开发模式挂载。
+- **按需模块化（1 个核心 + 8 个模块）**：所有模块共用一个轻量核心和一条调试连接。安装时优先从 GitHub Release 下载并做 SHA-256 校验，断网时自动改用安装包里自带的离线副本；卸载时可选保留配置（下次装回自动恢复）或彻底清除，彻底清除会一并删掉系统钥匙串里该模块保存的SSH 密码与 AI 供应商密钥。从 v1.4.x 升级会自动保留你正在用的可选模块。开发者把独立子包放到 `~/.gemini/config/plugins/agy-<模块名>` 即可优先以本地开发模式挂载。
 - **全面适配最新版 Antigravity（`2.35.1+`）**：深度适配最新客户端的侧栏项目置顶、路由加载时序与右侧原生辅助侧栏（`sidePanelV2`）架构，消除新版客户端冷启动白屏与组件挂载异常；带 Windows + WSL2（NAT / Mirrored）兼容代码。
 - **默认内置 `agy-fast` 极速引擎（可随时关闭）**：无需单独安装，装好 `Antigravity Max` 即自动部署并启用内置 `agy-fast`（提供并发批量搜索、符号大纲、多文件原子修改与启动快照）；不想使用时可在「设置 -> 会话增强 -> 内置 agy-fast 加速引擎」一键关闭，保留用户自定义 `*.local.md` 规则不丢失。
 - **应用内一键更新**：「设置 -> 版本更新」里检查更新、阅读发布说明并一键自动更新（GitHub API 限流时自动回退 Release Atom 源），安装包经 SHA-256 校验，启动失败自动回滚旧版。
@@ -153,7 +146,6 @@
 ### 可选模块（默认不安装）
 
 - **主题：高定主题与自定义高清壁纸**：内置极光琉璃、黑金暮影、神奈川浪、苍松雾林 4 套深浅双模高定主题（含顶栏双色漫射天光、磨砂提问气泡、内凹代码块与微光悬浮输入框），并支持本地上传高清图片（PNG / JPG / WebP）离线保存、自动吸取画面光影主色，以及自由调节壁纸显影度与背景柔焦度（详见 [docs/PRISM_COMPATIBILITY.md](docs/PRISM_COMPATIBILITY.md)）。
-- **多账号切换**：基于系统钥匙串 / 凭据管理器隔离多个 Google 账号，侧栏快捷切号，并有防串号校验。
 - **免 TUN 独立代理**：无需全局 TUN 即可单独为 Antigravity 注入 HTTP/SOCKS5 代理，内置连通性测试，并可选开启 `GODEBUG=http2client=0` 缓解空闲断连。
 
 ---
@@ -174,13 +166,13 @@
 
 ### 老用户升级：一句话发给 Agent（v1.4.4 及更早版本）
 
-从 v1.4.4 或更早版本升级到 v1.4.6，请从 Releases 下载 ZIP，解压后直接覆盖安装一次。1.4.5 用户可直接在应用内一键更新。可将下面的升级指令发给 Agent。
+从 v1.4.4 或更早版本升级到 v1.4.7，请从 Releases 下载 ZIP，解压后直接覆盖安装一次。1.4.5 和 1.4.6 用户可直接在应用内一键更新。可将下面的升级指令发给 Agent。
 
 ```text
-请帮我把 Antigravity Max 升级到最新版（https://github.com/wangbingnan136/agy-max）：从 Releases 下载最新版 ZIP 并解压，先阅读仓库里的 docs/INSTALL_AGENT.md，然后用统一安装脚本直接覆盖安装。千万不要先卸载。保留现有聊天记录、设置、多账号和已选模块，不要强关当前窗口。装完核对已安装版本和 Release 最新版本号一致，再提醒我完全退出并重启 Antigravity。
+请帮我把 Antigravity Max 升级到最新版（https://github.com/wangbingnan136/agy-max）：从 Releases 下载最新版 ZIP 并解压，先阅读仓库里的 docs/INSTALL_AGENT.md，然后用统一安装脚本直接覆盖安装。千万不要先卸载。保留现有聊天记录、设置、已有账号记录和已选模块，不要强关当前窗口。装完核对已安装版本和 Release 最新版本号一致，再提醒我完全退出并重启 Antigravity。
 ```
 
-**直接覆盖安装，千万不要先卸载。** 先卸载会删掉个人设置，新版就认不出你是老用户，之前用过的多账号等可选模块不会自动装回。升级这一次之后，后续版本都能在应用内一键更新。
+**直接覆盖安装，千万不要先卸载。** 先卸载会删掉个人设置，新版就认不出你是老用户，之前用过的主题或代理模块不会自动装回。升级这一次之后，后续版本都能在应用内一键更新。
 
 ### 方式二：命令行安装
 
@@ -196,12 +188,12 @@ sh ./install.sh
 powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
-覆盖安装会保留已有设置，不会强制关闭客户端。完成当前任务后重启 Antigravity，打开右侧辅助侧栏，在 **插件** 里选择 **Antigravity Max** 即可使用。首次安装默认启用 6 个模块，主题、多账号和代理可到 **设置** 页模块列表按需安装。macOS 会自动在 `~/Applications/Antigravity (Max).app` 生成带原版图标的启动器，拖入 Dock 替代原图标即可。
+覆盖安装会保留已有设置，不会强制关闭客户端。完成当前任务后重启 Antigravity，打开右侧辅助侧栏，在 **插件** 里选择 **Antigravity Max** 即可使用。首次安装默认启用 6 个模块，主题和代理可到 **设置** 页模块列表按需安装。macOS 会自动在 `~/Applications/Antigravity (Max).app` 生成带原版图标的启动器，拖入 Dock 替代原图标即可。
 
 ### 更新与卸载
 
 - **应用内更新**：打开 **Antigravity Max -> 设置 -> 版本更新**，点击 **检查更新** 或 **自动更新** 即可自动完成 SHA-256 校验与替换，启动失败会自动回滚旧版。
-- **老用户升级**：从 v1.4.4 或更早版本升级到 v1.4.6，请从 Releases 下载 ZIP，解压后直接覆盖安装一次。1.4.5 用户可直接在应用内一键更新。保留现有安装即可保留设置与模块选择。
+- **老用户升级**：从 v1.4.4 或更早版本升级到 v1.4.7，请从 Releases 下载 ZIP，解压后直接覆盖安装一次。1.4.5 和 1.4.6 用户可直接在应用内一键更新。保留现有安装即可保留设置与模块选择。
 - **安装或卸载模块**：打开 **Antigravity Max -> 模块**，点击对应模块的安装或卸载。卸载时默认保留配置，勾选「同时清除」会删除该模块的本地配置与系统钥匙串里的凭据，不可恢复。
 - **卸载**：无需保留源码包，直接运行本机已安装目录内的卸载脚本即可——Windows PowerShell 执行 `Set-Location $HOME; powershell -NoProfile -ExecutionPolicy Bypass -File "$HOME\.gemini\config\plugins\agy-max\uninstall.ps1"`，macOS / Linux / WSL2 执行 `cd "$HOME" && sh "$HOME/.gemini/config/plugins/agy-max/uninstall.sh"`（或在源码目录运行 `./uninstall.ps1` / `sh ./uninstall.sh`），卸载后完全退出并重开客户端。末尾加 `--keep-settings` 可保留个人配置；不加则一并清理插件数据、快捷方式参数与系统钥匙串中保存的凭据，同时完整保留原生聊天记录、客户端本体与独立安装的其他插件。包含一键复制给 AI 自动卸载与残留自查清单的完整说明见 [完整卸载与自查指南](docs/UNINSTALL.md)。
 
@@ -230,6 +222,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
 ---
 
 ## 更新日志
+
+### v1.4.7
+
+- 多账号切换模块已下线。覆盖升级会保留本机已有账号记录。
+- 自定义壁纸默认显示完整画面，适配超宽窗口。需要裁切时可选「铺满屏幕」。旧版黑曜石主题迁至神奈川浪，暖色、Codex 和 Claude 主题迁至黑金暮影。
+- SSH 技能同步会先校验所选文件再替换。队列排序重试时保留消息顺序，同一条回复建议可以在新一轮对话中再次使用。
 
 ### v1.4.6
 

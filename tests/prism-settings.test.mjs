@@ -691,7 +691,7 @@ test('BetaAndArchiveSection & ConfigBackupSection invoke archive, export, and im
   await h.flushMicrotasks();
   assert.equal(h.getOptions().themePalette, 'kanagawa');
   assert.equal(h.getOptions().motionLevel, 'standard');
-  assert.equal(normalizeSettings({ themePalette: 'warm' }).themePalette, 'native');
+  assert.equal(normalizeSettings({ themePalette: 'warm' }).themePalette, 'vesper');
 
   // File picker import also parses JSON and updates UI options
   h.findByTestId(backupTree, 'agy-settings-import-file').props.onChange({

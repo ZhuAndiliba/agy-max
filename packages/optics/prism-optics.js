@@ -1172,8 +1172,7 @@
           const edgeAlpha = Math.min(0.88, (1 - wpShow) * 0.96 + 0.04).toFixed(2);
           const wpBlur = clamp(Math.round(Number(opts.wallpaperBlur ?? 0)), 0, 32);
           const posY = clamp(Math.round(Number(opts.wallpaperPosY ?? 50)), 0, 100);
-          const fitPref = opts.wallpaperFit || 'auto';
-          const useContain = fitPref === 'contain' || (fitPref === 'auto' && liveWallpaperState.portrait === true);
+          const useContain = opts.wallpaperFit !== 'cover';
           const baseCanvas = isDark ? '#080C12' : '#EAE6DF';
           const scrimBg = isDark
             ? `radial-gradient(84% 68% at 50% 50%,rgba(8,12,18,${scrimAlpha}) 0%,rgba(6,9,14,${edgeAlpha}) 100%)`
@@ -1183,7 +1182,7 @@
             `html[data-agy-optics-wallpaper="1"]{background:${baseCanvas}!important;color:var(--foreground)!important;--content:transparent!important}`
             + `html[data-agy-optics-wallpaper="1"] body{background:transparent!important;color:var(--foreground)!important;position:relative}`
             + `[data-agy-optics-el="wallpaper"]{position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden;background:${baseCanvas}}`
-            // Ambient blurred side-fill echo keeps portrait photos seamless across widescreen monitors with zero letterbox bars.
+            // Fill spare space behind the complete photo when the viewport and image proportions differ.
             + `[data-agy-optics-el="wallpaper"]>[data-agy-optics-wp-echo="1"]{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center 50%;display:${useContain ? 'block' : 'none'};transform:scale(1.12);filter:blur(${Math.max(34, wpBlur + 30)}px) saturate(1.16);opacity:0.86}`
             + `[data-agy-optics-el="wallpaper"]>[data-agy-optics-wp-img="1"]{position:relative;width:100%;height:100%;object-fit:${useContain ? 'contain' : 'cover'};object-position:center ${useContain ? 50 : posY}%;display:block;transform:${useContain ? 'none' : 'scale(1.01)'}${wpBlur > 0 ? `;filter:blur(${wpBlur}px) saturate(1.06)` : ';filter:saturate(1.04)'}}`
             + `[data-agy-optics-el="wallpaper"]>[data-agy-optics-wp-scrim="1"]{position:absolute;inset:0;background:${scrimBg}}`

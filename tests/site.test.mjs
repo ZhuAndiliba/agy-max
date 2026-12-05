@@ -26,7 +26,7 @@ test('buildSite generates bilingual pages with valid relative assets', () => {
   const outDir = mkdtempSync(join(tmpdir(), 'agy-max-site-'));
   try {
     const result = buildSite({ root, outDir });
-    assert.equal(result.images, 18);
+    assert.equal(result.images, 16);
     assert.equal(existsSync(join(outDir, '.nojekyll')), true);
 
     for (const relPage of ['index.html', 'zh/index.html']) {

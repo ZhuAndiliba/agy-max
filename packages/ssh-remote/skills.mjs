@@ -1,5 +1,5 @@
 import { execFile, spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -15,11 +15,11 @@ const sha256 = data => createHash('sha256').update(data).digest('hex');
 // Same digest the server computes: sha256sum over the skill's files (symlinks followed), sorted by path in byte order.
 function digestSkill(root, name) {
   const files = [];
-  const seen = new Set();
+  const ancestors = new Set();
   const walk = rel => {
     const real = realpathSync(join(root, rel));
-    if (seen.has(real)) return;
-    seen.add(real);
+    if (ancestors.has(real)) throw new Error('Skill contains a circular directory link');
+    ancestors.add(real);
     for (const entry of readdirSync(join(root, rel))) {
       const path = `${rel}/${entry}`;
       let st;
@@ -27,10 +27,16 @@ function digestSkill(root, name) {
       if (st.isDirectory()) walk(path);
       else if (st.isFile()) files.push({ path, size: st.size });
     }
+    ancestors.delete(real);
   };
   walk(name);
   files.sort((a, b) => Buffer.compare(Buffer.from(a.path), Buffer.from(b.path)));
-  const listing = files.map(file => `${sha256(readFileSync(join(root, file.path)))}  ${file.path}\n`).join('');
+  const listing = files.map(file => {
+    const hash = sha256(readFileSync(join(root, file.path)));
+    // Match sha256sum's escaped filename format on the server.
+    const escaped = file.path.replaceAll('\\', '\\\\').replaceAll('\n', '\\n').replaceAll('\r', '\\r');
+    return (escaped === file.path ? '' : '\\') + hash + '  ' + escaped + '\n';
+  }).join('');
   return { hash: sha256(listing), sizeBytes: files.reduce((sum, file) => sum + file.size, 0) };
 }
 
@@ -58,14 +64,20 @@ export function listLocalSkills({ home = homedir() } = {}) {
   return skills.sort((a, b) => a.name.localeCompare(b.name));
 }
 
+const REMOTE_SKILL_DIGEST = String.raw`export LC_ALL=C
+skill_digest() {
+  find -L "$1" -type f -print0 | sort -z | xargs -0 -r sha256sum | sha256sum | cut -c1-64
+}
+`;
+
 // One line per skill already on the server: name and the same digest as digestSkill.
-export const REMOTE_SKILLS_SCRIPT = String.raw`export LC_ALL=C
+export const REMOTE_SKILLS_SCRIPT = String.raw`${REMOTE_SKILL_DIGEST}
 d="$HOME/.gemini/config/skills"
 cd "$d" 2>/dev/null || exit 0
 for s in */; do
   n=$(basename "$s")
   [ -f "$n/SKILL.md" ] || continue
-  printf 'SKILL\t%s\t%s\n' "$n" "$(find -L "$n" -type f -print0 | sort -z | xargs -0 -r sha256sum | sha256sum | cut -c1-64)"
+  printf 'SKILL\t%s\t%s\n' "$n" "$(skill_digest "$n")"
 done
 `;
 
@@ -87,30 +99,34 @@ export function createSkillSync({
   ssh = env.ANTIGRAVITY_SSH_BIN || (platform === 'win32' ? 'ssh.exe' : 'ssh'),
   execute = promisify(execFile), spawnProcess = spawn
 }) {
-  const base = ['-T', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', '-o', 'ConnectTimeout=15', '-o', 'ClearAllForwardings=yes',
+  const base = ['-T', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', '-o', 'ConnectTimeout=15', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=3', '-o', 'ClearAllForwardings=yes',
     '-o', 'RemoteCommand=none', '-o', 'PermitLocalCommand=no', '-o', 'ForwardAgent=no', '-o', 'ForwardX11=no'];
   const failure = (host, stderr, fallback) => unreachableError(host, stderr)
     || new Error(String(stderr || '').split('\n').map(line => line.trim()).find(line => line && !/Ignoring unknown extended header|^Warning:/i.test(line)) || fallback);
 
+  async function runScript(host, script, timeout, fallback) {
+    const query = execute(ssh, [...base, ...sshArgsFor(host), 'sh -s'], { timeout, maxBuffer: 1024 * 1024, windowsHide: true });
+    query.child?.stdin?.on('error', () => {});
+    query.child?.stdin?.end(script);
+    try { return (await query).stdout; }
+    catch (error) { throw failure(host, error.stderr, fallback); }
+  }
+
   async function status(host) {
     const local = listLocalSkills({ home });
-    const query = execute(ssh, [...base, ...sshArgsFor(host), 'sh -s'], { timeout: 60000, maxBuffer: 1024 * 1024, windowsHide: true });
-    query.child?.stdin?.on('error', () => {});
-    query.child?.stdin?.end(REMOTE_SKILLS_SCRIPT);
-    let stdout;
-    try { ({ stdout } = await query); }
-    catch (error) { throw failure(host, error.stderr, '无法读取服务器上的 skill'); }
+    const stdout = await runScript(host, REMOTE_SKILLS_SCRIPT, 60000, '无法读取服务器上的 skill');
     const remote = parseRemoteSkills(stdout);
     return { skills: compareSkills(local, remote), remoteCount: remote.size };
   }
 
   // Replaces each chosen skill on the server with this computer's copy; other skills there are left alone.
   async function sync(host, names) {
-    const known = new Set(listLocalSkills({ home }).map(skill => skill.name));
+    const known = new Map(listLocalSkills({ home }).map(skill => [skill.name, skill.hash]));
     const chosen = [...new Set(names)].filter(name => SKILL_NAME.test(name) && known.has(name));
     if (!chosen.length) throw new Error('没有可同步的 skill');
     const quoted = chosen.map(name => `'${name}'`).join(' ');
-    const remoteCommand = `d="$HOME/.gemini/config/skills"; mkdir -p "$d" && cd "$d" && rm -rf -- ${quoted} && exec tar -xf -`;
+    const stagePath = `d="$HOME/.gemini/config/skills"; stage="$d/.agy-sync-${randomUUID()}"`;
+    const remoteCommand = `${stagePath}; umask 077; mkdir -p "$d" && mkdir "$stage" && mkdir "$stage/new" && exec tar -xf - -C "$stage/new"`;
     // -h copies the files behind symlinks (skills are often links into a library); no macOS metadata files.
     const tar = spawnProcess('tar', ['-ch', ...(platform === 'darwin' ? ['--no-mac-metadata'] : []), '-f', '-', '-C', skillsDir(home), '--', ...chosen],
       { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...env, COPYFILE_DISABLE: '1' } });
@@ -126,7 +142,60 @@ export function createSkillSync({
     const results = await Promise.allSettled([exited(tar, '本机 tar '), exited(remote, 'SSH '), pipeline(tar.stdout, remote.stdin)]);
     // The server's reason beats the broken pipe it leaves here.
     const failed = [results[1], results[0], results[2]].find(result => result.status === 'rejected');
-    if (failed) throw failed.reason;
+    if (failed) {
+      await runScript(host, `${stagePath}; rm -rf -- "$stage"\n`, 20000, '无法清理未完成的传输').catch(() => {});
+      throw failed.reason;
+    }
+
+    // Commit only once the local tar and the remote extraction have both finished successfully.
+    await runScript(host, String.raw`set -eu
+${stagePath}
+${REMOTE_SKILL_DIGEST}
+set -- ${quoted}
+lock="$d/.agy-sync.lock"
+locked=0
+cleanup() {
+  rc=$?
+  keep=0
+  if [ "$locked" = 1 ]; then
+    if [ "$rc" -ne 0 ]; then
+      for n do
+        if [ ! -e "$stage/new/$n" ]; then
+          mv -- "$d/$n" "$stage/new/" || { keep=1; continue; }
+        fi
+        if [ -e "$stage/old/$n" ] || [ -L "$stage/old/$n" ]; then
+          mv -- "$stage/old/$n" "$d/" || keep=1
+        fi
+      done
+    fi
+    rmdir "$lock" || :
+  fi
+  if [ "$keep" = 0 ]; then rm -rf -- "$stage" || :
+  else printf 'Skill backup: %s/old\n' "$stage" >&2; fi
+  exit "$rc"
+}
+check() {
+  [ -d "$1" ] && [ ! -L "$1" ] && [ -f "$1/SKILL.md" ] && [ "$(skill_digest "$1")" = "$2" ] ||
+    { printf 'Skill verification failed: %s\n' "$1" >&2; exit 1; }
+}
+trap 'cleanup "$@"' EXIT
+trap 'exit 1' HUP INT TERM
+(
+  cd "$stage/new"
+  ${chosen.map(name => `check '${name}' '${known.get(name)}'`).join('\n  ')}
+)
+mkdir "$stage/old"
+# A disconnect during these same-filesystem renames must not interrupt promotion or rollback.
+trap '' HUP INT TERM
+mkdir "$lock" || { printf 'Another skill sync is committing\n' >&2; exit 1; }
+locked=1
+for n do
+  if [ -e "$d/$n" ] || [ -L "$d/$n" ]; then
+    mv -- "$d/$n" "$stage/old/"
+  fi
+  mv -- "$stage/new/$n" "$d/"
+done
+`, 600000, '无法校验或保存服务器上的 skill');
     return { synced: chosen };
   }
 

@@ -12,8 +12,7 @@
 .agy-reply-chips{display:flex;flex-wrap:wrap;gap:6px;margin:0 2px 8px}
 .agy-reply-chips>button{max-width:100%;padding:4px 12px;border-radius:999px;border:1px solid var(--border);background:var(--card,var(--background));color:var(--foreground);font:inherit;font-size:12px;line-height:18px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .agy-reply-chips>button:hover{background:color-mix(in srgb,var(--secondary) 45%,var(--card,var(--background)))}`;
-  const parsed = new WeakMap(); // reply element -> { block, marks } of its last marker line, kept after the markers are cut from the text
-  const used = new Set(); // `${conversation}\0${suggestions}\0${clicked}`
+  const parsed = new WeakMap(); // reply element -> its last marker line and the suggestions already picked from it
   let opts = { enabled: false }, bar = null, style = null, observer = null, timer = 0, recheck = 0;
 
   // Hide the marker line of one reply and remember what it suggested.
@@ -30,7 +29,9 @@
     for (const block of blocks) {
       const marks = [...new Set([...block.textContent.matchAll(MARK)].map(m => m[1].trim()).filter(Boolean))].slice(0, MAX);
       // The last marker line wins over any quoted earlier (e.g. in expanded thinking), even after its text was cut.
-      if (marks.length && (!best || best.block === block || !el.contains(best.block) || best.block.compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING)) best = { block, marks };
+      if (marks.length && (!best || best.block === block || !el.contains(best.block) || best.block.compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING)) {
+        best = { block, marks, used: best?.used || new Set() };
+      }
       if (!block.textContent.replace(STRIP, '').trim()) { block.setAttribute(HIDE, ''); continue; }
       // shortcut: markers sharing a paragraph with prose are cut from the text node itself; a marker split across nodes stays visible.
       const inner = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
@@ -44,8 +45,8 @@
     return cards.find(c => c.querySelector('[data-testid="model-selector-trigger"]')) || cards[0] || null;
   }
 
-  function pick(card, key, text) {
-    used.add(`${key}\0${text}`);
+  function pick(card, reply, text) {
+    parsed.get(reply)?.used.add(text);
     const editor = card.querySelector('[contenteditable="true"]');
     if (editor) {
       editor.focus();
@@ -60,22 +61,23 @@
     sync();
   }
 
-  function render(card, key, items) {
+  function render(card, reply, items) {
     if (!card?.parentElement || !items.length) { bar?.remove(); return; }
     if (!bar) {
       bar = document.createElement('div');
       bar.className = 'agy-reply-chips';
       bar.dataset.agyPowertoolsRoot = 'reply-chips';
     }
-    const sig = `${key}\0\0${items.join('\0')}`;
-    if (bar.dataset.sig !== sig || bar.card !== card) {
+    const sig = items.join('\0');
+    if (bar.dataset.sig !== sig || bar.card !== card || bar.reply !== reply) {
       bar.dataset.sig = sig;
       bar.card = card;
+      bar.reply = reply;
       bar.replaceChildren(...items.map(text => {
         const b = document.createElement('button');
         b.type = 'button';
         b.textContent = b.title = text;
-        b.onclick = () => pick(card, key, text);
+        b.onclick = () => pick(card, reply, text);
         return b;
       }));
     }
@@ -100,9 +102,8 @@
     const steps = [...view.querySelectorAll(`[data-testid="user-input-step"], ${REPLY}`)]
       .filter(el => !el.closest('[data-testid="subagent-tab-conversation"]'));
     const last = steps.at(-1);
-    const list = last?.matches(REPLY) ? parsed.get(last)?.marks || [] : [];
-    const key = `${opts.currentId?.() || ''}\0${list.join('\0')}`;
-    render(mainComposer(), key, list.filter(text => !used.has(`${key}\0${text}`)));
+    const reply = last?.matches(REPLY) ? parsed.get(last) : null;
+    render(mainComposer(), last, reply?.marks.filter(text => !reply.used.has(text)) || []);
   }
 
   function schedule() {
