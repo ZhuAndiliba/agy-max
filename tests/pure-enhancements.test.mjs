@@ -497,6 +497,18 @@ test('prism-optics supports Codex/Claude light-dark() palettes, fontSmoothing, c
   assert.equal(rootAttrs.has('data-agy-font-smoothing'), false);
   assert.equal(rootAttrs.has('data-agy-composer-glow'), false);
 
+  // GitHub-sourced themes go through the same light-dark() path and get the shared Prism finish.
+  optics.sync({ enabled: true, themePalette: 'dracula', composerRestyle: true });
+  assert.deepEqual(Array.from(ctx.__agyOpticsPaletteCanvas), ['#FFFBEB', '#282A36']);
+  const finishCss = styleNodes.at(-1).textContent;
+  assert.ok(finishCss.includes('light-dark(#FFFBEB,#282A36)'));
+  assert.ok(finishCss.includes(':is(.agy-shell,.agy-inset-shell){--shell-canvas:var(--sidebar)!important}'));
+  assert.ok(finishCss.includes('--agy-sb-canvas:var(--sidebar)!important'));
+  assert.ok(finishCss.includes('[data-testid="conversation-row-sidebar"][data-selected="true"]'));
+  assert.ok(/surface-composer-card\{[^}]*box-shadow:[^}]*color-mix\(in srgb,var\(--agy-accent/.test(finishCss));
+  optics.sync({ enabled: true, themePalette: 'native', composerRestyle: true });
+  assert.equal(styleNodes.at(-1).textContent.includes('--shell-canvas'), false);
+
   optics.dispose();
   assert.equal(ctx.__agyOpticsPaletteCanvas, undefined);
 });

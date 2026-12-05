@@ -243,7 +243,7 @@ test('new settings keys validate enums, booleans, prompt cap, and reject invalid
 
     // Valid enums and discrete numeric options
     const validEnumSamples = {
-      themePalette: ['native', 'obsidian', 'warm'],
+      themePalette: ['native', 'obsidian', 'warm', 'github', 'dracula', 'onedark'],
       lightThemePreset: ['crystal', 'alabaster'],
       accentTone: ['follow', 'cobalt', 'iris', 'amber', 'mono'],
       cornerStyle: ['sharp', 'balanced', 'soft'],
@@ -291,7 +291,7 @@ test('new settings keys validate enums, booleans, prompt cap, and reject invalid
     const before = readFileSync(join(dir, 'settings.json'), 'utf8');
     const badPayloads = [
       { language: 'fr' },
-      { themePalette: 'solarized' },
+      { themePalette: 'neon' },
       { lightThemePreset: 'paper' },
       { accentTone: 'crimson' },
       { cornerStyle: 'pill' },
@@ -545,18 +545,24 @@ test('prism-panels.js renders CategoryFilter, ScenePresetBar, Optics, and Workbe
   assert.equal(hiddenPicked, 'context');
   assert.deepEqual(hiddenFocusCalls, [3, 6, 3]);
 
-  // Motion disclosure starts collapsed and expands on click
-  h.resetHooks();
-  const collapsedMotion = h.render(h.panels.OpticsMotionDisclosure);
-  assert.equal(h.findByTestId(collapsedMotion, 'agy-setting-row-motionLevel'), null);
-  h.findByTestId(collapsedMotion, 'agy-settings-disclosure-motion-btn').props.onClick();
-  const expandedMotion = h.render(h.panels.OpticsMotionDisclosure);
-  assert.ok(h.findByTestId(expandedMotion, 'agy-setting-row-motionLevel'));
-
   // Re-render preset bar confirms active state follows options
   const activePresetTree = h.render(h.panels.ScenePresetBar);
   assert.equal(h.findByTestId(activePresetTree, 'agy-scene-preset-ultra').props['aria-pressed'], true);
   assert.equal(h.findByTestId(activePresetTree, 'agy-scene-preset-eco').props['aria-pressed'], false);
+
+  // Theme gallery: one card per theme; a click applies the whole look and clears old fine-tune knobs
+  const galleryTree = h.render(h.panels.ThemeGallery);
+  for (const key of ['native', 'github', 'catppuccin', 'dracula', 'nord', 'tokyonight', 'rosepine', 'gruvbox', 'solarized', 'onedark', 'codex', 'claude', 'obsidian', 'warm']) {
+    assert.ok(h.findByTestId(galleryTree, `agy-theme-${key}`), `Missing theme card ${key}`);
+  }
+  h.findByTestId(galleryTree, 'agy-theme-dracula').props.onClick();
+  await Promise.resolve();
+  assert.equal(h.getOptions().themePalette, 'dracula');
+  assert.equal(h.getOptions().composerRestyle, true);
+  assert.equal(h.getOptions().mascotMode, 'off');
+  assert.equal(h.getOptions().motionLevel, 'off');
+  assert.equal(h.getOptions().userBubbleTint, false);
+  assert.equal(h.findByTestId(h.render(h.panels.ThemeGallery), 'agy-theme-dracula').props['aria-pressed'], true);
 
   // Optics section renders all 22 controls and updates values cleanly
   const opticsTree = h.render(h.panels.OpticsSettingsSection);
@@ -570,7 +576,7 @@ test('prism-panels.js renders CategoryFilter, ScenePresetBar, Optics, and Workbe
   for (const key of opticsKeys) {
     assert.ok(h.findByTestId(opticsTree, `agy-setting-row-${key}`), `Missing optics row ${key}`);
   }
-  h.findByTestId(opticsTree, 'agy-setting-themePalette-warm').props.onClick();
+  h.findByTestId(opticsTree, 'agy-theme-warm').props.onClick();
   await Promise.resolve();
   assert.equal(h.getOptions().themePalette, 'warm');
 
@@ -869,7 +875,7 @@ test('5-locale resolution (zh-CN, zh-TW, yue, en, ja), zero middle-dots, no ESM 
     h.setLanguage(lang);
     for (const comp of [
       () => h.render(h.panels.SettingsCategoryFilter, { value: 'optics', version: '1.4.4' }),
-      () => h.render(h.panels.OpticsMotionDisclosure),
+      () => h.render(h.panels.ThemeGallery),
       () => h.render(h.panels.ScenePresetBar),
       () => h.render(h.panels.OpticsSettingsSection),
       () => h.render(h.panels.WorkbenchSettingsSection),

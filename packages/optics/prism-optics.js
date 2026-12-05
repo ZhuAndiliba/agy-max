@@ -61,6 +61,142 @@
       '--muted': ['#F0EFEC', '#20201F'],
       '--muted-foreground': ['#6D6B67', '#A5A49A'],
       '--primary-foreground': ['#FFFFFF', '#151515']
+    },
+    // Popular open-source editor themes from GitHub, each as its official [light, dark] pair.
+    github: {
+      '--background': ['#FFFFFF', '#0D1117'],
+      '--sidebar': ['#F6F8FA', '#010409'],
+      '--card': ['#FFFFFF', '#161B22'],
+      '--popover': ['#FFFFFF', '#161B22'],
+      '--popover-foreground': ['#1F2328', '#E6EDF3'],
+      '--border': ['#D0D7DE', '#30363D'],
+      '--foreground': ['#1F2328', '#E6EDF3'],
+      '--primary': ['#0969DA', '#2F81F7'],
+      '--secondary': ['#EAEEF2', '#21262D'],
+      '--secondary-foreground': ['#424A53', '#C9D1D9'],
+      '--muted': ['#F6F8FA', '#161B22'],
+      '--muted-foreground': ['#656D76', '#7D8590'],
+      '--primary-foreground': ['#FFFFFF', '#FFFFFF']
+    },
+    catppuccin: {
+      '--background': ['#EFF1F5', '#1E1E2E'],
+      '--sidebar': ['#E6E9EF', '#181825'],
+      '--card': ['#EFF1F5', '#313244'],
+      '--popover': ['#EFF1F5', '#313244'],
+      '--popover-foreground': ['#4C4F69', '#CDD6F4'],
+      '--border': ['#CCD0DA', '#45475A'],
+      '--foreground': ['#4C4F69', '#CDD6F4'],
+      '--primary': ['#8839EF', '#CBA6F7'],
+      '--secondary': ['#CCD0DA', '#313244'],
+      '--secondary-foreground': ['#5C5F77', '#BAC2DE'],
+      '--muted': ['#E6E9EF', '#181825'],
+      '--muted-foreground': ['#6C6F85', '#A6ADC8'],
+      '--primary-foreground': ['#EFF1F5', '#1E1E2E']
+    },
+    dracula: {
+      '--background': ['#FFFBEB', '#282A36'],
+      '--sidebar': ['#ECE9DF', '#21222C'],
+      '--card': ['#FFFBEB', '#343746'],
+      '--popover': ['#FFFBEB', '#343746'],
+      '--popover-foreground': ['#1F1F1F', '#F8F8F2'],
+      '--border': ['#DEDCCF', '#44475A'],
+      '--foreground': ['#1F1F1F', '#F8F8F2'],
+      '--primary': ['#644AC9', '#BD93F9'],
+      '--secondary': ['#DEDCCF', '#44475A'],
+      '--secondary-foreground': ['#1F1F1F', '#F8F8F2'],
+      '--muted': ['#ECE9DF', '#21222C'],
+      '--muted-foreground': ['#6C664B', '#ADB5CB'],
+      '--primary-foreground': ['#FFFBEB', '#282A36']
+    },
+    nord: {
+      '--background': ['#ECEFF4', '#2E3440'],
+      '--sidebar': ['#E5E9F0', '#292E39'],
+      '--card': ['#ECEFF4', '#3B4252'],
+      '--popover': ['#ECEFF4', '#3B4252'],
+      '--popover-foreground': ['#2E3440', '#D8DEE9'],
+      '--border': ['#D8DEE9', '#434C5E'],
+      '--foreground': ['#2E3440', '#D8DEE9'],
+      '--primary': ['#5E81AC', '#88C0D0'],
+      '--secondary': ['#D8DEE9', '#434C5E'],
+      '--secondary-foreground': ['#3B4252', '#E5E9F0'],
+      '--muted': ['#E5E9F0', '#3B4252'],
+      '--muted-foreground': ['#4C566A', '#A0A8B7'],
+      '--primary-foreground': ['#ECEFF4', '#2E3440']
+    },
+    tokyonight: {
+      '--background': ['#E6E7ED', '#1A1B26'],
+      '--sidebar': ['#D6D8DF', '#16161E'],
+      '--card': ['#E6E7ED', '#202330'],
+      '--popover': ['#E6E7ED', '#202330'],
+      '--popover-foreground': ['#343B58', '#C0CAF5'],
+      '--border': ['#C1C2C7', '#292E42'],
+      '--foreground': ['#343B58', '#C0CAF5'],
+      '--primary': ['#2959AA', '#7AA2F7'],
+      '--secondary': ['#D6D8DF', '#292E42'],
+      '--secondary-foreground': ['#363C4D', '#A9B1D6'],
+      '--muted': ['#D6D8DF', '#16161E'],
+      '--muted-foreground': ['#707280', '#787C99'],
+      '--primary-foreground': ['#FFFFFF', '#1A1B26']
+    },
+    rosepine: {
+      '--background': ['#FAF4ED', '#191724'],
+      '--sidebar': ['#FFFAF3', '#1F1D2E'],
+      '--card': ['#FFFAF3', '#1F1D2E'],
+      '--popover': ['#FFFAF3', '#26233A'],
+      '--popover-foreground': ['#575279', '#E0DEF4'],
+      '--border': ['#DFDAD9', '#403D52'],
+      '--foreground': ['#575279', '#E0DEF4'],
+      '--primary': ['#907AA9', '#C4A7E7'],
+      '--secondary': ['#F2E9E1', '#26233A'],
+      '--secondary-foreground': ['#575279', '#E0DEF4'],
+      '--muted': ['#F4EDE8', '#21202E'],
+      '--muted-foreground': ['#797593', '#908CAA'],
+      '--primary-foreground': ['#FFFAF3', '#191724']
+    },
+    gruvbox: {
+      '--background': ['#FBF1C7', '#282828'],
+      '--sidebar': ['#F2E5BC', '#1D2021'],
+      '--card': ['#FBF1C7', '#32302F'],
+      '--popover': ['#F2E5BC', '#3C3836'],
+      '--popover-foreground': ['#3C3836', '#EBDBB2'],
+      '--border': ['#D5C4A1', '#504945'],
+      '--foreground': ['#3C3836', '#EBDBB2'],
+      '--primary': ['#AF3A03', '#FE8019'],
+      '--secondary': ['#EBDBB2', '#3C3836'],
+      '--secondary-foreground': ['#504945', '#D5C4A1'],
+      '--muted': ['#F2E5BC', '#32302F'],
+      '--muted-foreground': ['#7C6F64', '#A89984'],
+      '--primary-foreground': ['#FBF1C7', '#282828']
+    },
+    solarized: {
+      '--background': ['#FDF6E3', '#002B36'],
+      '--sidebar': ['#EEE8D5', '#00212B'],
+      '--card': ['#FDF6E3', '#073642'],
+      '--popover': ['#FDF6E3', '#073642'],
+      '--popover-foreground': ['#586E75', '#93A1A1'],
+      '--border': ['rgba(88,110,117,0.22)', 'rgba(147,161,161,0.18)'],
+      '--foreground': ['#586E75', '#93A1A1'],
+      '--primary': ['#268BD2', '#268BD2'],
+      '--secondary': ['#EEE8D5', '#073642'],
+      '--secondary-foreground': ['#586E75', '#93A1A1'],
+      '--muted': ['#EEE8D5', '#073642'],
+      '--muted-foreground': ['#657B83', '#839496'],
+      '--primary-foreground': ['#FDF6E3', '#FDF6E3']
+    },
+    onedark: {
+      '--background': ['#FAFAFA', '#282C34'],
+      '--sidebar': ['#EAEAEB', '#21252B'],
+      '--card': ['#FFFFFF', '#2C313A'],
+      '--popover': ['#FFFFFF', '#21252B'],
+      '--popover-foreground': ['#383A42', '#ABB2BF'],
+      '--border': ['#DBDBDC', '#3E4452'],
+      '--foreground': ['#383A42', '#ABB2BF'],
+      '--primary': ['#4078F2', '#61AFEF'],
+      '--secondary': ['#E5E5E6', '#3E4452'],
+      '--secondary-foreground': ['#383A42', '#ABB2BF'],
+      '--muted': ['#F0F0F1', '#21252B'],
+      '--muted-foreground': ['#696C77', '#7F848E'],
+      '--primary-foreground': ['#FFFFFF', '#282C34']
     }
   };
 
@@ -199,7 +335,7 @@
 
   function resolvePaletteKey(opts, isDark) {
     if (!opts || opts.enabled === false) return 'native';
-    if (opts.themePalette === 'codex' || opts.themePalette === 'claude') return opts.themePalette;
+    if (Object.hasOwn(DUAL_PALETTES, opts.themePalette)) return opts.themePalette;
     if (opts.themePalette !== 'obsidian' && opts.themePalette !== 'warm') return 'native';
     if (isDark) return opts.themePalette;
     if (opts.lightThemePreset === 'alabaster' || opts.themePalette === 'warm') return 'alabaster';
@@ -1047,6 +1183,25 @@
         const dualDecl = computeLightDarkCssDecls(paletteKey, opts);
         const varDecl = dualDecl || Object.entries(themeVars).map(([k, v]) => `${k}:${v}`).join(';');
         chunks.push(`:root{${varDecl};--agy-ambient:${ambient.toFixed(2)}}`);
+        // Prism finish shared by every theme. 2.38 paints the frame and sidebar from --shell-canvas on .agy-shell,
+        // and the workspace-nav drawer cards carry their own fixed palette, so both are pointed at the theme here.
+        const on = 'html[data-agy-optics-palette]:not([data-agy-optics-palette="native"])';
+        const mix = (color, pct) => `color-mix(in srgb,${color} ${pct}%,transparent)`;
+        chunks.push(
+          `${on} :is(.agy-shell,.agy-inset-shell){--shell-canvas:var(--sidebar)!important}`
+          + `${on},${on} :is(.dark,.theme-dark,[data-theme="dark"]){`
+          + `--agy-sb-canvas:var(--sidebar)!important;--agy-drawer-bg:color-mix(in srgb,var(--card) 55%,var(--sidebar))!important;--agy-drawer-hdr-bg:transparent!important;`
+          + `--agy-drawer-border:var(--border)!important;--agy-drawer-div:var(--border)!important;--agy-drawer-active-bg:${mix('var(--primary)', 12)}!important;`
+          + `--agy-drawer-active-border:color-mix(in srgb,var(--primary) 45%,var(--border))!important;--agy-pocket-bg:${mix('var(--foreground)', 4)}!important;--agy-pocket-border:var(--border)!important;`
+          + `--agy-seg-track:var(--secondary)!important;--agy-seg-thumb:var(--card)!important;--agy-seg-text:var(--muted-foreground)!important;--agy-seg-active-text:var(--foreground)!important;`
+          + `--agy-sec-fg:var(--muted-foreground)!important;--agy-proj-fg:var(--foreground)!important;--agy-folder-open:var(--primary)!important;--agy-folder-closed:var(--muted-foreground)!important;`
+          + `--agy-row-fg:var(--secondary-foreground)!important;--agy-row-meta:var(--muted-foreground)!important;--agy-row-hover:${mix('var(--foreground)', 6)}!important;`
+          + `--agy-proj-btn-hover:${mix('var(--foreground)', 8)}!important;--agy-row-sel-bg:${mix('var(--primary)', 12)}!important;--agy-row-sel-fg:var(--primary)!important}`
+          // Open chat: faint wash plus a 2px accent rail on the left edge.
+          + `${on} [data-testid="conversation-row-sidebar"][data-selected="true"],${on} .agy-priority-item[data-current="true"]{background:${mix('var(--foreground)', 7)}!important;box-shadow:inset 2px 0 0 var(--agy-accent,var(--primary))}`
+          // Frosted menus.
+          + `${on} [role="menu"]{background:${mix('var(--popover)', 86)}!important;backdrop-filter:blur(16px) saturate(1.3)}`
+        );
         if (!opts.userBubbleTint) {
           const glassBg = DUAL_PALETTES[paletteKey]
             ? (paletteKey === 'codex'
@@ -1104,12 +1259,15 @@
 
       if (opts.composerRestyle) {
         const cardRadius = opts.cornerStyle === 'sharp' ? '16px' : opts.cornerStyle === 'soft' ? '26px' : '22px';
-        const cardBg = isDark ? 'color-mix(in srgb,var(--card,#141418) 96%,#1d1f26)' : '#ffffff';
+        const themed = paletteKey !== 'native';
+        const cardBg = isDark ? 'color-mix(in srgb,var(--card,#141418) 96%,#1d1f26)' : (themed ? 'color-mix(in srgb,var(--card) 60%,#ffffff)' : '#ffffff');
         const cardBorder = isDark ? 'rgba(255,255,255,0.11)' : 'rgba(15,23,42,0.10)';
         const cardFocusBorder = isDark ? 'rgba(255,255,255,0.22)' : 'rgba(15,23,42,0.20)';
-        const cardShadow = isDark
+        // Themes add Prism's soft accent glow pooling under the composer.
+        const glow = themed ? `,0 34px 110px -26px color-mix(in srgb,var(--agy-accent,var(--primary)) ${Math.round(ambient * 55)}%,transparent)` : '';
+        const cardShadow = (isDark
           ? `0 10px 28px -8px rgba(0,0,0,${(0.32 * ambient + 0.16).toFixed(2)}),inset 0 1px 0 rgba(255,255,255,0.06)`
-          : `0 2px 14px -2px rgba(15,23,42,${(0.06 * ambient + 0.03).toFixed(2)}),0 1px 2px rgba(15,23,42,0.04)`;
+          : `0 2px 14px -2px rgba(15,23,42,${(0.06 * ambient + 0.03).toFixed(2)}),0 1px 2px rgba(15,23,42,0.04)`) + glow;
         const hoverWash = isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.05)';
         const sendBg = isDark ? '#f4f4f6' : '#111215';
         const sendFg = isDark ? '#0e0f12' : '#ffffff';
@@ -2631,7 +2789,13 @@
   globalThis.__agyOpticsHelpers = {
     createVialPhysics,
     renderTriggerVialSvg,
-    mountPopoverVial: createStandalonePopoverVial
+    mountPopoverVial: createStandalonePopoverVial,
+    // [light, dark] colour pairs per theme for the settings gallery previews.
+    themeSwatches: {
+      ...DUAL_PALETTES,
+      obsidian: Object.fromEntries(Object.keys(PALETTES.obsidian).map(k => [k, [PALETTES.crystal[k], PALETTES.obsidian[k]]])),
+      warm: Object.fromEntries(Object.keys(PALETTES.warm).map(k => [k, [PALETTES.alabaster[k], PALETTES.warm[k]]]))
+    }
   };
   globalThis.__agyCreateOptics = createOptics;
 })();

@@ -351,13 +351,13 @@ test('ModulesCenter UI renders active/inactive cards, dev-local badges, and hide
   activeSet.add('optics');
   hookIdx = 0; stateSlots = [false, 'optics'];
   const settingsWithOptics = renderTree(h(panels.Settings));
-  assert.equal(settingsWithOptics.includes('agy-setting-row-userBubbleTint'), true);
+  assert.equal(settingsWithOptics.includes('agy-setting-row-userBubbleTint'), false);
   assert.equal(settingsWithOptics.includes('agy-setting-row-language'), false);
   assert.equal(settingsWithOptics.includes('agy-setting-row-compact'), false);
 
-  hookIdx = 0; stateSlots = [false, 'optics:motion'];
-  const settingsOpticsMotion = renderTree(h(panels.Settings));
-  assert.equal(settingsOpticsMotion.includes('agy-settings-disclosure-motion'), true);
+  assert.equal(settingsWithOptics.includes('agy-theme-dracula'), true);
+  assert.equal(settingsWithOptics.includes('agy-scene-preset-bar'), false); // the drawer is theme cards only
+  assert.equal(settingsWithOptics.includes('agy-module-drawer-tabs'), false);
 
   hookIdx = 0; stateSlots = [false, 'chat-flow'];
   const settingsChatComposer = renderTree(h(panels.Settings));
