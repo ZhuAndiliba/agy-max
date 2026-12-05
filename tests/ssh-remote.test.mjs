@@ -310,12 +310,23 @@ test('bridge.download streams a server file, zips a folder, and keeps names insi
     spawnProcess: (command, args, opts) => (command === zipTool ? spawn(command, args, opts) : spawn('sh', ['-s'], opts))
   });
   try {
-    const first = await bridge.download('homelab', join(server, "it's.txt"), { destDir: downloads });
+    const progress = [];
+    const first = await bridge.download('homelab', join(server, "it's.txt"), { destDir: downloads, onProgress: p => progress.push(p) });
     assert.equal(readFileSync(first.path, 'utf8'), 'hello');
+    assert.ok(progress.some(p => p.total === 5), 'the server reports the file size before the bytes');
     const second = await bridge.download('homelab', join(server, "it's.txt"), { destDir: downloads });
     assert.equal(second.path, join(downloads, "it's (1).txt"), 'an existing download is never overwritten');
+    // The size line on stderr must not hide the server's own error.
     await assert.rejects(() => bridge.download('homelab', join(server, 'missing.txt'), { destDir: downloads }), /No such file/);
     assert.deepEqual(readdirSync(downloads).sort(), ["it's (1).txt", "it's.txt"], 'a failed download leaves no partial file');
+    const cancel = new AbortController();
+    cancel.abort();
+    await assert.rejects(() => bridge.download('homelab', join(server, "it's.txt"), { destDir: downloads, signal: cancel.signal }), /已取消下载/);
+    assert.deepEqual(readdirSync(downloads).sort(), ["it's (1).txt", "it's.txt"], 'a cancelled download leaves no partial file');
+    writeFileSync(join(server, 'big.bin'), Buffer.alloc(64 * 1024 * 1024));
+    const midway = new AbortController();
+    await assert.rejects(() => bridge.download('homelab', join(server, 'big.bin'), { destDir: downloads, signal: midway.signal, onProgress: () => midway.abort() }), /已取消下载/);
+    assert.equal(readdirSync(downloads).includes('big.bin'), false, 'cancelling mid-transfer removes the partial file');
     await assert.rejects(() => bridge.download('homelab', '/root/../etc', { destDir: downloads }), /远端文件路径无效/);
 
     if (!/bsdtar/.test(spawnSync(zipTool, ['--version'], { encoding: 'utf8' }).stdout || '')) return;

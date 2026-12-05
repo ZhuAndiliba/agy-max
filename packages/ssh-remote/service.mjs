@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createSshTabsStore, createWindowRelay, listLocalSshConfigHosts, readRecentAppSshHosts } from './window-relay.mjs';
 import { createServerStore, parseServerProbe, probeFailure } from './servers.mjs';
+import { createSkillSync } from './skills.mjs';
 import { createEgressTunnels, startEgressProxy } from './remote-egress.mjs';
 import { installSshKey } from './ssh-key.mjs';
 
@@ -121,7 +122,7 @@ export async function registerModule(bus, ctx) {
       void relay.provision(sshHost, targetId).catch(error => {
         const message = String(error?.message || error).split('\n')[0];
         void ctx.hubWindows.evalIn(targetId, `globalThis.__agySshTabsUpgradeResult?.(${JSON.stringify({ error: message })})`).catch(() => {});
-      });
+      }).finally(() => offerSkills(sshHost, targetId).catch(() => {}));
     }
   });
 
@@ -188,6 +189,42 @@ export async function registerModule(bus, ctx) {
     if (!listServers().some(row => row.host === clean)) throw Error('不认识这台服务器');
     return clean;
   };
+
+  const skillSync = createSkillSync({ sshArgsFor: sshTargetArgs, home: ctx.home });
+  const offeredSkills = new Set(); // hosts already offered this session
+  // After a server window opens: if it lacks some of this computer's skills, its strip offers to sync them.
+  const offerSkills = async (host, targetId) => {
+    if (offeredSkills.has(host) || servers.get().skillPromptOff.includes(host)) return;
+    offeredSkills.add(host);
+    const { skills } = await skillSync.status(host);
+    const missing = skills.filter(skill => skill.state === 'missing').length;
+    if (missing) await ctx.hubWindows.evalIn(targetId, `globalThis.__agySkillPrompt?.(${JSON.stringify({ host, missing, total: skills.length })})`, { awaitPromise: false });
+  };
+
+  bus.registerRpc('ssh-remote', 'sshSkills.', async (request, rpcCtx) => {
+    const callerHost = (await rpcCtx.resolveHost()) || '';
+    const host = knownServer(request.host);
+    // A server window may only ask about itself; listing and copying this computer's skills happen in the local window.
+    if (rpcCtx.sshKind === 'ssh' && callerHost !== host) throw Error('只能在本机窗口或该服务器自己的窗口操作');
+    if (request.method === 'sshSkills.mute') {
+      servers.muteSkillPrompt(host);
+      return { ok: true };
+    }
+    if (request.method === 'sshSkills.openInLocal') {
+      await relay.switchTo({ sourceTargetId: rpcCtx.clientId || '', callerHost, targetHost: '' });
+      const local = (ctx.hubWindows?.list() || []).find(win => !win.sshHost && win.sshKind !== 'ssh');
+      if (!local) throw Error('未找到本机窗口');
+      await ctx.hubWindows.evalIn(local.targetId, `globalThis.__agyOpenSkillSync?.(${JSON.stringify(host)})`, { awaitPromise: false });
+      return { ok: true };
+    }
+    if (rpcCtx.sshKind === 'ssh') throw Error('请在本机窗口同步 skill');
+    if (request.method === 'sshSkills.status') return { ok: true, ...(await skillSync.status(host)) };
+    if (request.method === 'sshSkills.sync') {
+      const { synced } = await skillSync.sync(host, Array.isArray(request.names) ? request.names.filter(name => typeof name === 'string').slice(0, 1000) : []);
+      return { ok: true, synced, ...(await skillSync.status(host)) };
+    }
+    throw Error('不支持的 skill 同步操作');
+  });
 
   bus.registerRpc('ssh-remote', 'sshServers.', async (request, rpcCtx) => {
     if (rpcCtx.sshKind === 'ssh') throw Error('请在本机窗口管理服务器');

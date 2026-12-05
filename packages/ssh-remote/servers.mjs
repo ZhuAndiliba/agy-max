@@ -79,7 +79,8 @@ export function createServerStore({ filePath }) {
     return {
       hidden: Array.isArray(raw.hidden) ? raw.hidden.filter(h => typeof h === 'string') : [],
       notes: raw.notes && typeof raw.notes === 'object' ? raw.notes : {},
-      checks: raw.checks && typeof raw.checks === 'object' ? raw.checks : {}
+      checks: raw.checks && typeof raw.checks === 'object' ? raw.checks : {},
+      skillPromptOff: Array.isArray(raw.skillPromptOff) ? raw.skillPromptOff.filter(h => typeof h === 'string') : []
     };
   };
   const update = fn => { const data = load(); fn(data); writeJsonAtomic(filePath, data); return data; };
@@ -94,6 +95,7 @@ export function createServerStore({ filePath }) {
       const clean = String(text || '').replace(/[\x00-\x1f\x7f]/g, ' ').trim().slice(0, 80);
       if (clean) data.notes[host] = clean; else delete data.notes[host];
     }),
-    saveCheck: (host, result) => update(data => { data.checks[host] = result; })
+    saveCheck: (host, result) => update(data => { data.checks[host] = result; }),
+    muteSkillPrompt: host => update(data => { if (!data.skillPromptOff.includes(host)) data.skillPromptOff.push(host); })
   };
 }

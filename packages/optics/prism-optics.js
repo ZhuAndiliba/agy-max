@@ -1153,6 +1153,8 @@
           + `--agy-sec-fg:var(--muted-foreground)!important;--agy-proj-fg:var(--foreground)!important;--agy-folder-open:var(--primary)!important;--agy-folder-closed:var(--muted-foreground)!important;`
           + `--agy-row-fg:var(--secondary-foreground)!important;--agy-row-meta:var(--muted-foreground)!important;--agy-row-hover:${mix('var(--foreground)', 6)}!important;`
           + `--agy-proj-btn-hover:${mix('var(--foreground)', 8)}!important;--agy-row-sel-bg:${mix('var(--primary)', 14)}!important;--agy-row-sel-fg:var(--primary)!important}`
+          // Antigravity always paints a spinner under the terminal for the opaque xterm to cover; see-through themes let it show forever.
+          + `${on} [data-testid="terminal-active"]:has(.xterm)>.pointer-events-none.absolute.inset-0{display:none!important}`
           // Open chat: faint wash plus a 2px accent rail on the left edge.
           + `${on} [data-testid="conversation-row-sidebar"][data-selected="true"],${on} .agy-priority-item[data-current="true"]{background:${mix('var(--primary)', 12)}!important;box-shadow:inset 2px 0 0 var(--agy-accent,var(--primary))}`
           // Atmospheric horizon light across chat canvas and Antigravity Max panel when using curated themes.
