@@ -66,4 +66,4 @@ jobs:
           if (-not $removed.removed) { throw 'Plugin not removed' }
 
       - name: Verify release package build
-        run: node scripts/build-release.mjs
+        run: node scripts/build-release.mjs && git diff --exit-code -- vendor/seeds

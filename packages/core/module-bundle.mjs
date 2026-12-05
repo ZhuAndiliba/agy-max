@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
-import { gunzipSync, gzipSync } from 'node:zlib';
+import { gunzipSync } from 'node:zlib';
+import { gzipBundle } from '../../lib/package.mjs';
 import { isKnownModuleId } from './catalog.mjs';
 
 const VERSION_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
@@ -81,7 +82,7 @@ export function collectModuleBundle(moduleDir, versionOverride = '', { repoRoot 
     kind: 'agy-max-module',
     id,
     version,
-    files: files.sort((a, b) => a.path.localeCompare(b.path))
+    files: files.sort((a, b) => a.path.localeCompare(b.path, 'en'))
   });
 }
 
@@ -125,7 +126,7 @@ export function validateModuleBundle(bundle, { expectedId = '', expectedVersion 
 }
 
 export function encodeModuleBundle(bundle) {
-  return gzipSync(Buffer.from(JSON.stringify(validateModuleBundle(bundle)), 'utf8'), { level: 9 });
+  return gzipBundle(validateModuleBundle(bundle));
 }
 
 export function decodeModuleBundle(bytes, options = {}) {
