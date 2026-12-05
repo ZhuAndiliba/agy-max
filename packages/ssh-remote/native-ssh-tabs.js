@@ -14,6 +14,7 @@
 
     let popoverOpen = false;
     let addDialogOpen = false;
+    let managerRect = null; // anchor of the open server-manager panel; null while closed
     let progress = null; // { host, stage, startedAt } while a server is connecting or being set up
     let popoverAnchorRect = null;
     let contextMenu = null; // { x, y, tab }
@@ -274,7 +275,9 @@
           width: min(340px, 92vw);
           border-radius: 12px;
           border: 1px solid var(--border);
-          background: var(--card, var(--background));
+          background: var(--popover, var(--card, var(--background)));
+          -webkit-backdrop-filter: blur(18px);
+          backdrop-filter: blur(18px);
           color: var(--foreground);
           box-shadow: 0 14px 38px rgba(0, 0, 0, 0.24);
           padding: 10px;
@@ -364,7 +367,9 @@
           overflow-y: auto;
           border-radius: 14px;
           border: 1px solid var(--border);
-          background: var(--card, var(--background));
+          background: var(--popover, var(--card, var(--background)));
+          -webkit-backdrop-filter: blur(18px);
+          backdrop-filter: blur(18px);
           color: var(--foreground);
           box-shadow: 0 24px 64px rgba(0, 0, 0, 0.32);
           font-size: 12.5px;
@@ -415,7 +420,9 @@
           padding: 4px;
           border-radius: 10px;
           border: 1px solid var(--border);
-          background: var(--card, var(--background));
+          background: var(--popover, var(--card, var(--background)));
+          -webkit-backdrop-filter: blur(18px);
+          backdrop-filter: blur(18px);
           color: var(--foreground);
           box-shadow: 0 12px 32px rgba(0, 0, 0, 0.24);
           display: flex;
@@ -444,6 +451,8 @@
         .agy-ssh-ctx-item:hover:not(:disabled) { background: var(--secondary); }
         .agy-ssh-ctx-item:disabled { opacity: 0.45; cursor: default; }
         .agy-ssh-ctx-danger { color: var(--error, #ef4444); }
+        .agy-srv-panel { width: min(560px, 94vw); max-height: calc(100vh - ${STRIP_H + 24}px); overflow-y: auto; box-sizing: border-box; padding: 12px; gap: 10px; }
+        .agy-srv-panel-head { display: flex; align-items: center; justify-content: space-between; font-size: 13.5px; }
         .agy-srv { display: flex; flex-direction: column; gap: 8px; font-size: 12.5px; color: var(--foreground); }
         .agy-srv-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
         .agy-srv-bar .agy-ssh-pop-input { flex: 1 1 160px; width: auto; height: 29px; box-sizing: border-box; }
@@ -540,6 +549,7 @@
       popoverOpen = false;
       contextMenu = null;
       card = null;
+      managerRect = null;
       emit();
       try {
         // The host allows 20 s of network setup, 40 s for the native connection and 4.5 s for the window.
@@ -981,6 +991,7 @@
       plus: 'M12 5v14M5 12h14',
       up: 'M12 19V5M5 12l7-7 7 7',
       alert: 'M12 7v6M12 17h.01',
+      servers: 'M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01',
       pin: 'M12 17v5M9 10.8V4h6v6.8l2 2.2v2H7v-2z'
     };
 
@@ -1126,6 +1137,21 @@
               emit();
             }
           }, svg(ICON.plus, 13, 2.4), uiText('SSH 服务器', 'SSH server')),
+          // The manager's requests are refused from server windows, so the button lives in the local window only.
+          isLocalActive && h('button', {
+            type: 'button',
+            className: 'agy-ssh-tab',
+            'data-testid': 'agy-ssh-tab-manage',
+            'aria-expanded': String(Boolean(managerRect)),
+            title: uiText('服务器管理：在线状态、GPU、任务进度和清理', 'Servers: status, GPUs, tasks and clean-up'),
+            onClick: ev => {
+              popoverOpen = false;
+              contextMenu = null;
+              card = null;
+              managerRect = managerRect ? null : ev.currentTarget.getBoundingClientRect();
+              emit();
+            }
+          }, svg(ICON.servers, 13, 2.2), uiText('服务器管理', 'Servers')),
           shown && h('span', { className: 'agy-ssh-progress-label', 'data-testid': 'agy-ssh-progress-label', role: 'status' },
             h('span', { className: 'agy-ssh-tab-spinner' }), h('span', null, progressText))
         ),
@@ -1148,7 +1174,21 @@
             menu: contextMenu,
             onClose: () => { contextMenu = null; emit(); }
           }),
-          card && h(HostCard, { key: `${card.kind}:${card.host}`, info: card })
+          card && h(HostCard, { key: `${card.kind}:${card.host}`, info: card }),
+          managerRect && h(R.Fragment, null,
+            h('div', { className: 'agy-ssh-popover-mask', onClick: () => { managerRect = null; emit(); } }),
+            h('div', {
+              className: 'agy-ssh-popover agy-srv-panel',
+              role: 'dialog',
+              'aria-label': uiText('服务器管理', 'Servers'),
+              'data-testid': 'agy-srv-panel',
+              style: { top: `${STRIP_H + 6}px`, left: `${Math.min(Math.max(12, managerRect.left - 8), Math.max(12, (win?.innerWidth || 1280) - 576))}px` },
+              onKeyDown: ev => { if (ev.key === 'Escape') { managerRect = null; emit(); } }
+            },
+              h('div', { className: 'agy-srv-panel-head' },
+                h('strong', null, uiText('服务器管理', 'Servers')),
+                h('button', { type: 'button', className: 'agy-ssh-link-btn', 'aria-label': uiText('关闭', 'Close'), style: { color: 'var(--muted-foreground)', fontSize: 16, lineHeight: 1 }, onClick: () => { managerRect = null; emit(); } }, '×')),
+              h(ServerManager)))
         ), doc.body)
       );
     }
@@ -1261,7 +1301,7 @@
       );
     }
 
-    // Server manager on the Max panel's SSH page: status, GPUs and Antigravity tasks of every server, plus hide/notes/edit.
+    // Server manager (top strip panel): status, GPUs and Antigravity tasks of every server, plus hide/notes/edit.
     const SERVER_STATUS = {
       online: ['open', '在线', 'Online'],
       off: ['failed', '连不上', 'Unreachable'],
@@ -1527,6 +1567,7 @@
       if (!enabled) {
         popoverOpen = false;
         addDialogOpen = false;
+        managerRect = null;
         contextMenu = null;
         card = null;
         removeOverlay();
@@ -1553,6 +1594,6 @@
       listeners.clear();
     }
 
-    return { sync, refresh: refreshData, dispose, renderServerManager: () => h(ServerManager), get state() { return data; } };
+    return { sync, refresh: refreshData, dispose, get state() { return data; } };
   };
 })();
