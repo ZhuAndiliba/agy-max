@@ -30,7 +30,7 @@ test('buildSite CLI generates bilingual pages with valid assets through a linked
   try {
     symlinkSync(root, checkout, process.platform === 'win32' ? 'junction' : 'dir');
     const result = JSON.parse(execFileSync(process.execPath, [join(checkout, 'scripts/build-site.mjs'), outDir], { encoding: 'utf8' }));
-    assert.equal(result.images, 16);
+    assert.equal(result.images, 18);
     assert.equal(existsSync(join(outDir, '.nojekyll')), true);
 
     for (const relPage of ['index.html', 'zh/index.html']) {
@@ -40,7 +40,7 @@ test('buildSite CLI generates bilingual pages with valid assets through a linked
       assert.equal(html.match(/class="release-ver mono">([^<]+)/)?.[1], `v${result.version}`, `${relPage}: newest changelog entry`);
       assert.equal(html.includes('·'), false, `${relPage} must not contain middle dot separators`);
 
-      assert.ok(html.includes(relPage === 'index.html' ? './assets/images/en/hero-workspace.png' : '../assets/images/hero-workspace.png'));
+      assert.ok(html.includes(relPage === 'index.html' ? './assets/images/en/usage-overview.png' : '../assets/images/usage-overview.png'));
       for (const ref of extractLocalRefs(html)) {
         const resolved = resolve(dirname(pagePath), ref);
         const target = ref.endsWith('/') ? join(resolved, 'index.html') : resolved;

@@ -39,7 +39,6 @@ themeBtn?.addEventListener('click', () => {
     localStorage.setItem('agy-max-site-theme', next);
   } catch {}
   syncWorkbenchToTheme(next);
-  syncDashboardShot(next);
 });
 
 // Demo mode tabs
@@ -122,12 +121,10 @@ codeEditor?.addEventListener('keydown', event => {
 const shotMainImg = document.getElementById('shot-main-img');
 const shotMainTitle = document.getElementById('shot-main-title');
 const shotMainCaption = document.getElementById('shot-main-caption');
-let currentShotId = 'hero';
 
 function selectShot(id) {
   const tab = document.querySelector(`.shot-tab[data-shot-id="${id}"]`);
   if (!tab || !shotMainImg || !shotMainTitle || !shotMainCaption) return;
-  currentShotId = id;
   shotMainImg.src = tab.dataset.shotSrc || '';
   shotMainImg.alt = tab.dataset.shotTitle || '';
   shotMainTitle.textContent = tab.dataset.shotTitle || '';
@@ -135,11 +132,6 @@ function selectShot(id) {
   document.querySelectorAll('.shot-tab, .shot-thumb').forEach(el => {
     el.classList.toggle('is-active', el.dataset.shotId === id);
   });
-}
-
-function syncDashboardShot(theme) {
-  if (theme === 'dark' && currentShotId === 'dash-light') selectShot('dash-dark');
-  if (theme === 'light' && currentShotId === 'dash-dark') selectShot('dash-light');
 }
 
 document.querySelectorAll('.shot-tab, .shot-thumb').forEach(el => {

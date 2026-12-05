@@ -1255,7 +1255,7 @@ html[data-theme="dark"] .icon-moon { display: none; }
 .shot-figure img {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
 }
 
 .shot-zoom-chip {
@@ -1312,7 +1312,7 @@ html[data-theme="dark"] .icon-moon { display: none; }
 .shot-thumb img {
   width: 100%;
   aspect-ratio: 16 / 10;
-  object-fit: cover;
+  object-fit: contain;
   border-radius: 6px;
 }
 

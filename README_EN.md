@@ -28,8 +28,10 @@
   </p>
 </div>
 
+In v1.4.7 you can inspect a server, edit its files, sync selected skills and download the results from Antigravity. Back in chat, drag queued messages into order and turn a suggested next step into a draft. [Full v1.4.7 release notes](docs/releases/v1.4.7.md#english)
+
 <p align="center">
-  <img src="docs/images/en/hero-workspace.png" alt="Antigravity Max workspace" width="100%" />
+  <img src="docs/images/en/usage-overview.png" alt="Usage overview" width="100%" />
 </p>
 
 > **Vision &amp; Open-Source Credits**: `Antigravity Max` is independently maintained as an all-in-one batteries-included workbench for Antigravity 2.0. Its debugging attachment and telemetry foundation are derived from [WhiteBr1ck/agy-powertools](https://github.com/WhiteBr1ck/agy-powertools) (MIT), its optical themes and workbench UX draw inspiration from [RMvdesi/obsidian-prism](https://github.com/RMvdesi/obsidian-prism), and it ships with [INK-Q/agy-fast](https://github.com/INK-Q/agy-fast) (MIT) enabled out of the box with a one-click toggle to turn it off anytime. See [Credits &amp; Open-Source Origins](#credits--open-source-origins) below.
@@ -66,59 +68,19 @@ On top of these foundations, `Antigravity Max` adds an **under-card Git &amp; te
 
 ## Screenshots
 
+Screens from the v1.4.7 components with sample hosts, files and usage data.
+
 <table>
-  <tr>
-    <th width="50%">Under-Card Status Strip &amp; Context Telemetry</th>
-    <th width="50%">Overview Task Progress &amp; Quota</th>
-  </tr>
-  <tr>
-    <td>
-      <img src="docs/images/en/card-composer.png" alt="Context window and speed stats" width="100%" />
-      <p>Check the Git status pill, context usage ring (or liquid vial), cache reuse, and generation speed in the clean under-card composer strip.</p>
-    </td>
-    <td>
-      <img src="docs/images/en/card-overview-panel.png" alt="Overview task progress and quota" width="100%" />
-      <p>Track live execution steps, per-step durations, and remaining model quotas in the right Overview panel; click headers to collapse.</p>
-    </td>
-  </tr>
-  <tr>
-    <th>Usage Overview (Light)</th>
-    <th>Usage Overview (Dark)</th>
-  </tr>
-  <tr>
-    <td>
-      <img src="docs/images/en/card-dashboard-light.png" alt="Usage overview in light theme" width="100%" />
-      <p>Defaults to the current weekly quota cycle, displaying request counts, tokens, cache hit rate, estimated cost, a 53-week heatmap, and model health.</p>
-    </td>
-    <td>
-      <img src="docs/images/en/card-dashboard-dark.png" alt="Usage overview in dark theme" width="100%" />
-      <p>Follows light and dark themes, comparing token share, cost share, cache hit rate, and generation speed across models.</p>
-    </td>
-  </tr>
-  <tr>
-    <th colspan="2">Requests &amp; Cache Anomalies</th>
-  </tr>
-  <tr>
-    <td colspan="2">
-      <img src="docs/images/en/card-requests.png" alt="Request events and cache anomalies" width="100%" />
-      <p>Filter requests by account, model, conversation, and status, and flag short-interval cache drops while ignoring cold starts and compactions.</p>
-    </td>
-  </tr>
-  <tr>
-    <th>Multilingual &amp; Theme Settings</th>
-    <th>No-TUN Proxy (Optional module)</th>
-  </tr>
-  <tr>
-    <td>
-      <img src="docs/images/en/card-settings.png" alt="Language and display settings" width="100%" />
-      <p>Switch display languages live and configure modules in companion drawers; with the Themes module installed, switch between 4 curated light/dark themes or upload any HD image to generate a frosted-glass theme.</p>
-    </td>
-    <td>
-      <img src="docs/images/en/card-proxy.png" alt="No-TUN application proxy settings" width="100%" />
-      <p>With the Standalone Proxy module installed, route only Antigravity through HTTP or SOCKS5 with built-in connectivity checks and Force HTTP/1.1.</p>
-    </td>
-  </tr>
+  <tr><th>Server manager</th><th>Select skills to sync</th></tr>
+  <tr><td><img src="docs/images/en/server-manager.png" alt="Server manager" width="100%" /><p>Check GPU, free memory, disk space and recent conversations before choosing a server.</p></td><td><img src="docs/images/en/skill-sync.png" alt="Select skills to sync" width="100%" /><p>Compare local and remote skills by content. Select missing skills in one click and review before copying.</p></td></tr>
+  <tr><th>Add an SSH server</th><th>Browse remote files</th></tr>
+  <tr><td><img src="docs/images/en/add-server.png" alt="Add an SSH server" width="100%" /><p>Set the host, port, user, sign-in method and optional jump host in one form.</p></td><td><img src="docs/images/en/remote-tree.png" alt="Browse remote files" width="100%" /><p>Expand a project directory in the SSH window. Open folders refresh while the File Tree is visible.</p></td></tr>
+  <tr><th>Preview remote source</th><th>Module settings</th></tr>
+  <tr><td><img src="docs/images/en/remote-preview.png" alt="Preview remote source" width="100%" /><p>Open a file to preview it. The toolbar offers editing, attaching it to a chat and downloading it.</p></td><td><img src="docs/images/en/module-settings.png" alt="Module settings" width="100%" /><p>Six modules start enabled. Select a card for its settings, or install Themes and the standalone proxy when needed.</p></td></tr>
+  <tr><th>Theme gallery</th><th>Follow-up suggestions</th></tr>
+  <tr><td><img src="docs/images/en/theme-gallery.png" alt="Theme gallery" width="100%" /><p>Choose the native look, four light/dark palettes or a custom wallpaper. Auto fit keeps the entire photo visible on ultrawide screens.</p></td><td><img src="docs/images/en/reply-suggestions.png" alt="Follow-up suggestions" width="100%" /><p>Click a suggestion to fill the composer. Other choices stay visible while you edit the draft.</p></td></tr>
 </table>
+
 
 ---
 
@@ -140,7 +102,7 @@ Six modules are installed by default. The two optional modules are Themes and St
 - **Workspace & Navigation: Codex-style workflow suite**: Millisecond full-text search across local and SSH transcripts (`Cmd+Opt+F` / `Ctrl+Alt+F` jumping straight to matched turns with one-click code/command copy), an active-sessions bell next to the titlebar conversation picker with a persisted sidebar `Priority` running/unread list, one-click archived chats manager, project pinning, and a non-locking composer Git status &amp; read-only Unified Diff pill (`+X / -Y`).
 - **Workspace & Navigation: native Side Panel File Tree and external editor jump**: Integrates a **File Tree** entry and persistent tab right inside Antigravity's native right Side Panel (filter project files, preview code / images / `.ipynb` notebooks, edit text files in place and save with `Cmd+S`, or pick and mount recent folders when no workspace is linked); right-click file links or File Tree rows to attach to chat, jump to exact `line:col` anchors in `Cursor` / `VS Code` / `Windsurf` / `Zed` / `Kiro` (falling back to the system text editor when none is installed), reveal in folder, or copy paths (including Windows LAN NAS / SMB shares).
 - **Localization & Marketplace i18n**: Localizes panels, common menus, system context menus, slash command descriptions, permission dialogs, model descriptions, settings, and Swarm iframes in six languages (Simplified Chinese, Traditional Chinese, Cantonese, English, Japanese and Korean), and translates English marketplace descriptions with a local cache, while leaving chat messages and code blocks untouched.
-- **Memory Booster & Guard**: A liquid memory orb on the right edge of the window can be dragged and snaps to the edge, or it can become a pill in the status bar under the composer. It shows how much memory the Antigravity processes use. One click clears idle conversation caches, removes verified orphan processes and checkpoints idle database WAL files without interrupting running tasks. The **Memory** tab lists the largest processes. When the language server (`language_server`) grows too large, Deep Restart restarts it once every conversation and background task is idle, with a 10-minute cooldown.
+- **Memory Booster & Guard**: A liquid memory orb on the right edge of the window can be dragged and snaps to the edge, or it can become a pill in the status bar under the composer. It shows how much memory the Antigravity processes use. One click collects unused JavaScript objects in connected windows, removes verified orphan processes and checkpoints idle database WAL files without interrupting running tasks. The **Memory** tab lists the largest processes. When the language server (`language_server`) grows too large, Deep Restart restarts it once every conversation and background task is idle, with a 10-minute cooldown.
 - **Top-Bar SSH Server Tabs**: The server bar at the top of the window lists the local machine and each SSH server. Click a tab to switch to that native remote window at the same position and size; closing a tab keeps its remote service running. Use **+ SSH** to pick a host from `~/.ssh/config`, or paste an `ssh` command to connect and pin it. A password in the pasted command is used once to install a public key and is never stored. If a server cannot reach Google, it uses the desktop connection through an SSH tunnel, so keep the desktop online while it does. Supported Linux hosts without Node.js 22.13+ get a user-local copy, and Max and its settings are synced. A badge on the tab shows when the remote account or version differs from the desktop.
 
 ### Optional modules (not installed by default)
@@ -152,7 +114,7 @@ Six modules are installed by default. The two optional modules are Themes and St
 
 ## Installation
 
-> Requirements &amp; platform support: Fully adapted for the latest Antigravity (`2.35.1+`, installed and started at least once). **Because I use macOS as my daily driver, this project is developed and tested primarily on macOS; compatibility scripts and code for Windows, Linux, and WSL2 are included in the repository but have not been strictly tested yet, so they should hopefully work too (issues and PRs are welcome).** Uses local Node.js `>= 22.13` or falls back to Antigravity's bundled `agy-node`. No `npm install` or admin privileges needed. Existing `agy-powertools` setups are migrated seamlessly, and pre-existing standalone `agy-fast` setups are preserved safely.
+> Requirements &amp; platform support: Fully adapted for the latest Antigravity (`2.35.1+`, installed and started at least once). Release CI runs the tests and package build on macOS, Linux and Windows, including PowerShell install and uninstall on Windows. Desktop UI testing is primarily on macOS. Uses local Node.js `>= 22.13` or falls back to Antigravity's bundled `agy-node`. No `npm install` or admin privileges needed. Existing `agy-powertools` setups are migrated seamlessly, and pre-existing standalone `agy-fast` setups are preserved safely.
 
 ### Option 1: One-line prompt for your Agent (recommended)
 
@@ -179,12 +141,12 @@ Please upgrade Antigravity Max to the latest version (https://github.com/wangbin
 Download and extract the latest ZIP from [Releases](https://github.com/wangbingnan136/agy-max/releases) (or clone this repository), then run:
 
 ```sh
-# macOS (tested) / Linux / WSL2 (not strictly tested)
+# macOS / Linux / WSL2
 sh ./install.sh
 ```
 
 ```powershell
-# Windows PowerShell (not strictly tested)
+# Windows PowerShell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
@@ -225,9 +187,14 @@ Every setting applies live in **Antigravity Max -> Settings** and saves automati
 
 ### v1.4.7
 
-- The Multi-Account Switcher has been retired. Upgrading keeps existing account records on this computer.
-- Custom wallpapers now show the entire photo by default, including on ultrawide displays. Select **Fill screen** to crop it. Older Obsidian palettes migrate to Kanagawa, and Warm, Codex and Claude palettes migrate to Vesper.
-- SSH skill sync verifies the selected files before replacing them. Queue reordering preserves message order during retries, and the same reply suggestion can appear again in a later turn.
+- **Server management** Open Servers in the local strip to inspect GPU, memory, disks and recent conversations. The add-server form supports jump hosts and multiple sign-in methods. Connection progress and errors appear directly in the strip.
+- **Remote files and skills** Browse, search and edit server files in the SSH window. Download a file or a folder as a ZIP and cancel in progress. Sync selected local skills from a server tab after reviewing content differences.
+- **Queued messages and follow-ups** Drag pending messages into order. Retries preserve that order. Click a suggested next step to start an editable draft. Long pastes in /goal remain references, and the move-to-project submenu works again.
+- **Themes and workspace** Settings pairs each module card with its own drawer. Themes offers four light/dark palettes and colors sampled from a photo. Auto fit shows the whole picture. Fill screen enables cropping and vertical adjustment.
+- **Quota and memory** Overview brings requests, errors, quotas and pricing together. Weekly USD estimates identify calibrated groups and prior-cycle references. SSH hosts keep separate histories. Memory boost reports changes below 30 MiB as normal fluctuation.
+- **Upgrade changes** Account switching and thinking/activity translation have been removed. Existing account records survive an in-place upgrade and composer prediction remains available. Update in-app from v1.4.5 or v1.4.6. Use the release ZIP for earlier versions.
+
+[Full v1.4.7 release notes](docs/releases/v1.4.7.md#english)
 
 ### v1.4.6
 

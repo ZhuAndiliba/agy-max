@@ -8,14 +8,15 @@ export const NOTICE_URL = `${REPO_URL}/blob/main/lib/vendor/NOTICE.txt`;
 export const LICENSE_URL = `${REPO_URL}/blob/main/LICENSE`;
 
 export const SCREENSHOT_ASSETS = [
-  { id: 'hero', file: 'hero-workspace.png' },
-  { id: 'composer', file: 'card-composer.png' },
-  { id: 'overview', file: 'card-overview-panel.png' },
-  { id: 'dash-light', file: 'card-dashboard-light.png' },
-  { id: 'dash-dark', file: 'card-dashboard-dark.png' },
-  { id: 'requests', file: 'card-requests.png' },
-  { id: 'settings', file: 'card-settings.png' },
-  { id: 'proxy', file: 'card-proxy.png' }
+  { id: 'usage-overview', file: 'usage-overview.png' },
+  { id: 'server-manager', file: 'server-manager.png' },
+  { id: 'skill-sync', file: 'skill-sync.png' },
+  { id: 'add-server', file: 'add-server.png' },
+  { id: 'remote-tree', file: 'remote-tree.png' },
+  { id: 'remote-preview', file: 'remote-preview.png' },
+  { id: 'module-settings', file: 'module-settings.png' },
+  { id: 'theme-gallery', file: 'theme-gallery.png' },
+  { id: 'reply-suggestions', file: 'reply-suggestions.png' }
 ];
 
 export const SITE_CONTENT = {
@@ -41,7 +42,7 @@ export const SITE_CONTENT = {
       badgeNote: '零侵入本地插件',
       titleLine1: 'Antigravity 2.0 满血原生工作台',
       titleLine2: '装上即全能',
-      lead: '1 个核心 + 8 个模块，默认安装 6 个：默认内置 agy-fast 加速引擎、右侧原生文件结构与原地编辑、1:1 Codex PowerSlider、输入框意图预测、双环额度水波浮窗与本地 53 周看板；顶栏 SSH 标签和内存优化默认安装，高定与自定义壁纸主题和免 TUN 代理按需安装。',
+      lead: "v1.4.7 可以在 Antigravity 里查看服务器资源、修改远端文件、同步选中的 Skill，再把结果下载回来。回到对话里，可以拖动待发消息，点一下后续建议就能开始写下一条。",
       primaryCta: '复制一句话，让 Agent 自动装好',
       primaryCtaCopied: '已复制安装指令，直接发给 Agent',
       secondaryLink: '查看命令行与 ZIP 安装',
@@ -112,59 +113,20 @@ export const SITE_CONTENT = {
       presets: ['2K WebP 本地离线存储', '智能画面光影吸色', '壁纸显影度滑杆', '背景柔焦度调节']
     },
     screenshots: {
-      heading: '真实客户端界面一览',
-      subheading: '以下 9 张全部为 Antigravity 2.35.1+ 真实截图，点击图片可全屏放大查看细节。',
-      zoomHint: '点击大图放大查看',
-      closeLabel: '关闭预览',
+      heading: "v1.4.7 界面实拍",
+      subheading: "使用 Antigravity 2.38 的界面组件，在隔离预览中渲染 v1.4.7 发布代码并截图，主机、文件和用量为演示数据。点击图片可放大。",
+      zoomHint: "点击放大",
+      closeLabel: "关闭预览",
       items: [
-        {
-          id: 'hero',
-          tab: '完整工作台',
-          title: '全能原生工作台总览',
-          caption: '在不破坏 Antigravity 原生简洁结构的前提下，整合下置状态条、右侧原生辅助侧栏与多语言汉化。'
-        },
-        {
-          id: 'composer',
-          tab: '下置状态条',
-          title: '输入框下置 Git 与遥测状态条',
-          caption: '输入框下方集中呈现 Git 变更胶囊、上下文圆环或水波试管、缓存复用率与实时生成速度。'
-        },
-        {
-          id: 'overview',
-          tab: '右侧任务进度',
-          title: '右侧概览任务阶段与当前额度',
-          caption: '实时查看每步工具耗时、运行阶段和各模型组剩余配额，标题栏一键折叠不占空间。'
-        },
-        {
-          id: 'dash-light',
-          tab: '用量看板 (浅色)',
-          title: '本地用量概览与 53 周热力图（浅色）',
-          caption: '按周限额周期汇总请求数、Token、缓存命中率、参考费用、53 周活跃热力图与模型健康度。'
-        },
-        {
-          id: 'dash-dark',
-          tab: '用量看板 (深色)',
-          title: '本地用量概览与模型对比（深色）',
-          caption: '自动跟随客户端深浅主题，对比不同模型的 Token 占比、费用构成与平均吞吐速度。'
-        },
-        {
-          id: 'requests',
-          tab: '请求与掉缓存',
-          title: '单次请求日志与异常掉缓存标红',
-          caption: '按账号、模型、会话和状态筛选，自动标出短间隔异常掉缓存记录，排除冷启动与压缩误报。'
-        },
-        {
-          id: 'settings',
-          tab: '多语言与主题',
-          title: '六语界面与伴随式模块设置抽屉',
-          caption: '支持简/繁/粤/英/日/韩切换、跨模块秒搜、内置 agy-fast 开关与脱敏配置备份还原；装上「主题」模块后可用 4 款高定主题或上传本地高清图片自动生成专属主题。'
-        },
-        {
-          id: 'proxy',
-          tab: '免 TUN 代理',
-          title: '免 TUN 应用级独立代理',
-          caption: '可选模块「免 TUN 独立代理」：无需全局 TUN，单独为 Antigravity 注入 HTTP / SOCKS5 代理，内置连通性测试与强制 HTTP/1.1。'
-        }
+        { id: "usage-overview", tab: "用量概览", title: "用量概览", caption: "在同一页查看请求次数、Token、参考费用，再切到请求与错误流水或模型单价。" },
+        { id: "server-manager", tab: "服务器管理", title: "服务器管理", caption: "在本机顶栏查看 GPU、可用内存、磁盘和最近对话，再决定连接哪台服务器。" },
+        { id: "skill-sync", tab: "选择要同步的 Skill", title: "选择要同步的 Skill", caption: "按内容区分缺少、相同和不同。一键选中远端缺少的 Skill，确认后开始同步。" },
+        { id: "add-server", tab: "新增 SSH 服务器", title: "新增 SSH 服务器", caption: "填写地址、端口和用户，选择登录方式。需要经过跳板机时可在同一张表单里指定。" },
+        { id: "remote-tree", tab: "浏览远端文件", title: "浏览远端文件", caption: "在 SSH 窗口的文件结构中展开项目目录。已展开的目录在面板可见时自动刷新。" },
+        { id: "remote-preview", tab: "预览远端源码", title: "预览远端源码", caption: "点文件即可预览，工具栏支持编辑、附加到对话和下载。" },
+        { id: "module-settings", tab: "模块设置", title: "模块设置", caption: "六个模块默认启用。点模块卡片查看设置，主题和独立代理可以另外安装。" },
+        { id: "theme-gallery", tab: "主题图库", title: "主题图库", caption: "可选原生外观、四款深浅主题或自定义壁纸。超宽屏默认显示整张照片。" },
+        {"id": "reply-suggestions", "tab": "对话后续建议", "title": "对话后续建议", "caption": "点一下建议会把文字放进草稿。其余建议继续显示，可以编辑后再发送。"}
       ]
     },
     capabilities: {
@@ -199,7 +161,7 @@ export const SITE_CONTENT = {
         {
           id: 'ssh-proxy',
           title: '顶栏 SSH 服务器栏与内存守护',
-          desc: '窗口最上方的服务器栏在本机和各台 SSH 服务器之间切换，关闭标签后远端服务继续运行；服务器连不上 Google 时借本机网络，缺 Node.js 时自动装好并同步 Max。内存球显示各进程的实际占用，点一下清理闲置缓存和残留进程。'
+          desc: '窗口最上方的服务器栏在本机和各台 SSH 服务器之间切换，关闭标签后远端服务继续运行；服务器连不上 Google 时借本机网络，缺 Node.js 时自动装好并同步 Max。内存球显示各进程的实际占用，点一下回收各窗口中不再使用的对象，清理确认无主的残留进程。'
         }
       ],
       visuals: {
@@ -315,6 +277,7 @@ export const SITE_CONTENT = {
       copyCmdLabel: '复制命令',
       links: [
         { label: '前往 GitHub Releases 下载 ZIP', href: RELEASES_URL },
+        { label: 'v1.4.7 完整发布说明', href: `${REPO_URL}/blob/main/docs/releases/v1.4.7.md` },
         { label: '阅读 Agent 安装规范', href: INSTALL_GUIDE_URL },
         { label: '查看 Prism 兼容说明', href: PRISM_DOC_URL }
       ]
@@ -327,11 +290,14 @@ export const SITE_CONTENT = {
         {
           version: 'v1.4.7',
           tag: '最新',
-          title: '自定义壁纸、对话队列和 SSH 技能同步',
+          title: "远端文件与 Skill、可排序的对话队列和照片主题",
           highlights: [
-            '壁纸默认完整显示，可选择铺满裁切。旧版色板自动迁移。',
-            'SSH 技能同步先暂存和校验文件。队列重试保留消息顺序，回复建议可在新一轮再次使用。',
-            '插件内多账号切换已下线，覆盖升级保留已有账号记录。'
+            "在本机顶栏点「服务器管理」查看各机的 GPU、内存、磁盘和最近对话。「+ SSH 服务器」支持地址、端口、登录方式和跳板机。连接时显示当前步骤，失败可查看原因并重试。",
+            "SSH 窗口的文件树可浏览、搜索、编辑和保存。右键下载文件或将目录保存为 ZIP，传输可取消。服务器标签右键可同步本机 Skill，先对比和校验，再替换选中的同名副本。",
+            "拖动待发消息即可改顺序，临时重试也保持顺序。点击回答下方的后续建议会填入草稿，可先编辑再发送。长粘贴在 /goal 中保留为引用，会话右键移动菜单也已修复。",
+            "设置改为模块卡片和配套抽屉。「主题」提供四套深浅配色，也可从照片取色。默认完整显示壁纸，选「铺满屏幕」可调上下裁切位置。透明主题下终端打开后收起加载指示。",
+            "概览合并请求、错误、额度和价格。周额度显示已校准组的美元估算，并标明上轮参考。SSH 主机分别记账。内存球清理已连接窗口的可回收对象，低于 30 MiB 的变化显示为正常波动。",
+            "下线多账号切换以及思考与活动翻译，覆盖升级保留本机账号记录，输入框意图预测仍可使用。v1.4.5 和 v1.4.6 可一键更新，v1.4.4 及更早版本请用 ZIP 覆盖安装。"
           ]
         },
         {
@@ -489,7 +455,7 @@ export const SITE_CONTENT = {
       badgeNote: 'Non-invasive local plugin',
       titleLine1: 'The flagship native workbench',
       titleLine2: 'for Antigravity 2.0',
-      lead: 'One core and eight modules, six installed by default: the built-in agy-fast accelerator, native Side Panel File Tree with inline editing, 1:1 Codex PowerSlider, composer intent prediction, dual-ring wavy quota, and local 53-week telemetry, with native SSH tabs and memory tools. Add curated & custom HD wallpaper themes and the no-TUN proxy on demand.',
+      lead: "In v1.4.7 you can inspect a server, edit its files, sync selected skills and download the results from Antigravity. Back in chat, drag queued messages into order and turn a suggested next step into a draft.",
       primaryCta: 'Copy one-line prompt for your Agent',
       primaryCtaCopied: 'Prompt copied — paste it to your Agent',
       secondaryLink: 'View CLI & ZIP install',
@@ -560,59 +526,20 @@ export const SITE_CONTENT = {
       presets: ['Offline 2K WebP Store', 'Auto Palette Extract', 'Visibility Slider', 'Backdrop Blur']
     },
     screenshots: {
-      heading: 'Real screenshots, zero mockups',
-      subheading: 'Every screen below is captured directly from Antigravity 2.35.1+. Click any preview to inspect full resolution.',
-      zoomHint: 'Click preview to zoom',
-      closeLabel: 'Close lightbox',
+      heading: "Inside v1.4.7",
+      subheading: "Captured in an isolated preview using the v1.4.7 release code and Antigravity 2.38 UI components with sample hosts, files and usage. Click an image to enlarge it.",
+      zoomHint: "Click to enlarge",
+      closeLabel: "Close preview",
       items: [
-        {
-          id: 'hero',
-          tab: 'Full Workbench',
-          title: 'All-in-one native workbench overview',
-          caption: 'Integrates the under-card status strip, native right Side Panel, and clean localization without altering Antigravity’s native core.'
-        },
-        {
-          id: 'composer',
-          tab: 'Composer Strip',
-          title: 'Under-card Git & telemetry status strip',
-          caption: 'See Git diff counts, context ring or liquid vial, cache reuse, and live generation speed right below the composer.'
-        },
-        {
-          id: 'overview',
-          tab: 'Overview Panel',
-          title: 'Live execution steps and remaining quota',
-          caption: 'Track active stages, per-step timings, and remaining quotas per model group in a collapsible right Overview card.'
-        },
-        {
-          id: 'dash-light',
-          tab: 'Dashboard (Light)',
-          title: 'Local usage dashboard & 53-week heatmap (Light)',
-          caption: 'Summarizes weekly requests, tokens, cache hit rate, reference cost, 53-week activity heatmap, and model health.'
-        },
-        {
-          id: 'dash-dark',
-          tab: 'Dashboard (Dark)',
-          title: 'Local usage dashboard & model breakdown (Dark)',
-          caption: 'Follows dark mode automatically, comparing token share, estimated cost, cache efficiency, and throughput across models.'
-        },
-        {
-          id: 'requests',
-          tab: 'Requests & Cache',
-          title: 'Per-request log & cache-drop flagging',
-          caption: 'Filter by account, model, chat, and status while flagging short-interval cache drops without false positives from cold starts.'
-        },
-        {
-          id: 'settings',
-          tab: 'Languages & Themes',
-          title: 'Six-language UI & module companion drawers',
-          caption: 'Switch UI languages, search settings across modules, toggle the built-in agy-fast accelerator, and back up sanitized JSON live; curated palettes and custom HD wallpaper themes arrive with the Themes module.'
-        },
-        {
-          id: 'proxy',
-          tab: 'No-TUN Proxy',
-          title: 'App-scoped HTTP / SOCKS5 proxy',
-          caption: 'Optional Standalone Proxy module: route only Antigravity without a system TUN driver, with connectivity tests and Force HTTP/1.1.'
-        }
+        { id: "usage-overview", tab: "Usage overview", title: "Usage overview", caption: "See requests, tokens and estimated cost together, then switch to individual events or model pricing." },
+        { id: "server-manager", tab: "Server manager", title: "Server manager", caption: "Check GPU, free memory, disk space and recent conversations before choosing a server." },
+        { id: "skill-sync", tab: "Select skills to sync", title: "Select skills to sync", caption: "Compare local and remote skills by content. Select missing skills in one click and review before copying." },
+        { id: "add-server", tab: "Add an SSH server", title: "Add an SSH server", caption: "Set the host, port, user, sign-in method and optional jump host in one form." },
+        { id: "remote-tree", tab: "Browse remote files", title: "Browse remote files", caption: "Expand a project directory in the SSH window. Open folders refresh while the File Tree is visible." },
+        { id: "remote-preview", tab: "Preview remote source", title: "Preview remote source", caption: "Open a file to preview it. The toolbar offers editing, attaching it to a chat and downloading it." },
+        { id: "module-settings", tab: "Module settings", title: "Module settings", caption: "Six modules start enabled. Select a card for its settings, or install Themes and the standalone proxy when needed." },
+        { id: "theme-gallery", tab: "Theme gallery", title: "Theme gallery", caption: "Choose the native look, four light/dark palettes or a custom wallpaper. Auto fit keeps the entire photo visible on ultrawide screens." },
+        {"id": "reply-suggestions", "tab": "Follow-up suggestions", "title": "Follow-up suggestions", "caption": "Click a suggestion to fill the composer. Other choices stay visible while you edit the draft."}
       ]
     },
     capabilities: {
@@ -647,7 +574,7 @@ export const SITE_CONTENT = {
         {
           id: 'ssh-proxy',
           title: 'Top-bar SSH server bar & memory guard',
-          desc: 'The server bar at the top of the window switches between the local machine and each SSH server, and closing a tab keeps its remote service running. A server that cannot reach Google uses the desktop connection, and a missing Node.js is installed along with Max. The memory orb shows what each process really uses and clears idle caches and orphan processes in one click.'
+          desc: 'The server bar at the top of the window switches between the local machine and each SSH server, and closing a tab keeps its remote service running. A server that cannot reach Google uses the desktop connection, and a missing Node.js is installed along with Max. The memory orb shows what each process really uses and collects unused objects in connected windows and clears verified orphan processes in one click.'
         }
       ],
       visuals: {
@@ -763,6 +690,7 @@ export const SITE_CONTENT = {
       copyCmdLabel: 'Copy command',
       links: [
         { label: 'Download ZIP on GitHub Releases', href: RELEASES_URL },
+        { label: 'Full v1.4.7 release notes', href: `${REPO_URL}/blob/main/docs/releases/v1.4.7.md#english` },
         { label: 'Read Agent installation guide', href: INSTALL_GUIDE_URL },
         { label: 'View Prism compatibility notes', href: PRISM_DOC_URL }
       ]
@@ -775,11 +703,14 @@ export const SITE_CONTENT = {
         {
           version: 'v1.4.7',
           tag: 'Latest',
-          title: 'Custom wallpapers, message queues and SSH skill sync',
+          title: "Remote files and skills, a sortable chat queue, and photo themes",
           highlights: [
-            'Wallpapers show the full photo by default. Fill screen enables cropping. Legacy palettes migrate automatically.',
-            'SSH skill sync stages and verifies files before replacing them. Queue retries preserve message order and suggestions can reappear in later turns.',
-            'The plugin’s account switcher has been retired. Upgrading keeps existing account records.'
+            "Open Servers in the local strip to inspect GPU, memory, disks and recent conversations. The add-server form supports jump hosts and multiple sign-in methods. Connection progress and errors appear directly in the strip.",
+            "Browse, search and edit server files in the SSH window. Download a file or a folder as a ZIP and cancel in progress. Sync selected local skills from a server tab after reviewing content differences.",
+            "Drag pending messages into order. Retries preserve that order. Click a suggested next step to start an editable draft. Long pastes in /goal remain references, and the move-to-project submenu works again.",
+            "Settings pairs each module card with its own drawer. Themes offers four light/dark palettes and colors sampled from a photo. Auto fit shows the whole picture. Fill screen enables cropping and vertical adjustment.",
+            "Overview brings requests, errors, quotas and pricing together. Weekly USD estimates identify calibrated groups and prior-cycle references. SSH hosts keep separate histories. Memory boost reports changes below 30 MiB as normal fluctuation.",
+            "Account switching and thinking/activity translation have been removed. Existing account records survive an in-place upgrade and composer prediction remains available. Update in-app from v1.4.5 or v1.4.6. Use the release ZIP for earlier versions."
           ]
         },
         {

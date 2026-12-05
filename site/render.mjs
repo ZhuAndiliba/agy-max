@@ -158,7 +158,7 @@ export function renderPage({ locale, version, assetPrefix }) {
   const c = SITE_CONTENT[locale];
   const logoSrc = `${assetPrefix}assets/logo.svg`;
   const shotsDir = `${assetPrefix}assets/images/${locale === 'en' ? 'en/' : ''}`;
-  const heroShotSrc = `${shotsDir}hero-workspace.png`;
+  const heroShotSrc = `${shotsDir}${assetFileById.get(c.screenshots.items[0].id)}`;
   const pageTitle = c.title;
   const isZh = locale === 'zh';
   const versionLabel = `v${version}`;
