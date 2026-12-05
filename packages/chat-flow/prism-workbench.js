@@ -20,11 +20,6 @@
     language: 'zh-CN',
     effortSlider: true,
     effortMemory: true,
-    thoughtTranslate: 'off',
-    thoughtTrigger: 'expand',
-    thoughtView: 'bilingual',
-    thoughtStyle: 'technical',
-    thoughtCustomPrompt: '',
     translateSessionTitles: false,
     codeBlockFold: true,
     inlineStepDiff: true,
@@ -67,12 +62,6 @@
     const appliedPanelModelMap = new WeakMap();
     const observedEffortPanels = new WeakSet();
     const effortControllers = new Map();
-
-    // Thought translation state
-    const thoughtStateMap = new WeakMap(); // container -> { text, translated, status, key, showOriginal, box, bodyEl }
-    const trackedThoughtBoxes = new Set();
-    const hiddenThoughtBodies = new Set();
-    const thoughtInFlight = new Map();
 
     // Session title translation state (WeakMap snapshot + tracked Set for lossless restore)
     const titleOriginals = new WeakMap(); // el -> { text, hadTitleAttr, origTitleAttr }
@@ -418,19 +407,6 @@
         html[data-agy-codex-selector="1"] [data-testid="model-selector-trigger"][data-agy-codex-open="effort"]::after{content:attr(data-agy-effort-prompt);font-size:13px;font-weight:400;color:color-mix(in srgb,var(--foreground) 54%,transparent);white-space:nowrap}
         html[data-agy-codex-selector="1"] [data-testid="model-selector-trigger"][data-agy-codex-open="models"]{background:color-mix(in srgb,var(--foreground) 6.5%,transparent)!important}
         @media (prefers-reduced-motion:reduce){.agy-effort-bar,.agy-effort-fill,.agy-effort-max-effects,.agy-effort-max-mask,.agy-effort-max-particle,.agy-effort-dot,.agy-effort-knob,.agy-effort-max-burst>span,.agy-effort-val[data-pop="1"]{transition:none!important;animation:none!important}}
-
-        /* Thought Translator */
-        [data-agy-thought-hidden="1"]{display:none!important}
-        .agy-thought-box{margin:6px 0 8px;padding:10px 12px;border-radius:10px;border:1px solid var(--border);background:color-mix(in srgb,var(--secondary) 40%,var(--card));color:var(--foreground);font-size:12.5px;line-height:1.55;display:flex;flex-direction:column;gap:8px}
-        .agy-thought-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:11px;color:var(--muted-foreground);padding-bottom:6px;border-bottom:1px solid color-mix(in srgb,var(--border) 75%,transparent)}
-        .agy-thought-actions{display:inline-flex;align-items:center;gap:6px}
-        .agy-thought-btn{padding:2px 8px;border-radius:6px;border:1px solid var(--border);background:var(--card);color:var(--foreground);font:inherit;font-size:11px;cursor:pointer;transition:background 120ms ease}
-        .agy-thought-btn:hover{background:var(--secondary)}
-        .agy-thought-pair{display:flex;flex-direction:column;gap:4px;padding:6px 8px;border-radius:7px;background:color-mix(in srgb,var(--background) 65%,transparent);border:1px solid color-mix(in srgb,var(--border) 60%,transparent)}
-        .agy-thought-orig{font-size:11.5px;color:var(--muted-foreground);white-space:pre-wrap;word-break:break-word}
-        .agy-thought-trans{font-size:12.5px;color:var(--foreground);white-space:pre-wrap;word-break:break-word}
-        .agy-thought-file-pill{display:inline-flex;align-items:center;gap:3px;padding:0 6px;margin:0 2px;border-radius:5px;border:1px solid color-mix(in srgb,var(--primary) 32%,var(--border));background:color-mix(in srgb,var(--primary) 11%,transparent);color:var(--primary);font-family:var(--font-mono,ui-monospace,monospace);font-size:11px;line-height:1.6;cursor:pointer;vertical-align:baseline}
-        .agy-thought-file-pill:hover{background:color-mix(in srgb,var(--primary) 20%,transparent)}
 
         /* Code Block Sticky Header & Manual Fold */
         html[data-agy-code-fold] .agy-code-sticky-header{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--card) 92%,transparent);backdrop-filter:blur(6px)}
@@ -2448,336 +2424,8 @@
     }
 
     // =========================================================================
-    // 2. Thought Process Translator & Title Translator UI
+    // 2. Conversation Title Translator
     // =========================================================================
-    const FILE_PATH_TOKEN_RE = /(?:https?:\/\/[^\s<>"'`)\]]+)|((?:[A-Za-z]:[\\/]|\\\\|\/|\.\.?[\\/]|[A-Za-z0-9_-]+[\\/])(?:[A-Za-z0-9._%#-]+[\\/])*[A-Za-z0-9._%#-]+\.[A-Za-z0-9]{1,10}(?:#L\d+|:\d+(?::\d+)?)?)/g;
-
-    function parseFileRef(token) {
-      const hashLine = token.match(/^(.*)#L(\d+)$/);
-      if (hashLine) return { path: hashLine[1], line: Number(hashLine[2]) };
-      const colonLine = token.match(/^(.*?):(\d+)(?::(\d+))?$/);
-      if (colonLine) return { path: colonLine[1], line: Number(colonLine[2]), column: colonLine[3] ? Number(colonLine[3]) : null };
-      return { path: token, line: null };
-    }
-
-    function appendTranslatedTextWithFilePills(container, text) {
-      const str = String(text || '');
-      let lastIndex = 0;
-      FILE_PATH_TOKEN_RE.lastIndex = 0;
-      let match;
-      while ((match = FILE_PATH_TOKEN_RE.exec(str)) !== null) {
-        const fileToken = match[1];
-        if (!fileToken) continue; // URL match, skip
-        if (match.index > lastIndex) {
-          container.appendChild(document.createTextNode(str.slice(lastIndex, match.index)));
-        }
-        const parsed = parseFileRef(fileToken);
-        const pill = el('button', {
-          type: 'button',
-          className: 'agy-thought-file-pill',
-          'data-testid': 'agy-thought-file-pill',
-          'data-path': parsed.path,
-          ...(parsed.line != null ? { 'data-line': String(parsed.line) } : {}),
-          textContent: fileToken,
-          onClick: e => {
-            e.preventDefault();
-            e.stopPropagation();
-            const uri = toFileUri(parsed.path, currentWorkspaceUri());
-            void Promise.resolve(env.request?.('file.openEditor', {
-              uri,
-              ...(parsed.line != null ? { line: parsed.line } : {}),
-              ...(parsed.column != null ? { column: parsed.column } : {}),
-              source: 'git'
-            })).catch(err => notifyUser(tr('打开文件失败', 'Open file failed'), err?.message || ''));
-          }
-        });
-        container.appendChild(pill);
-        lastIndex = match.index + match[0].length;
-      }
-      if (lastIndex < str.length) {
-        container.appendChild(document.createTextNode(str.slice(lastIndex)));
-      }
-    }
-
-    function findThinkingBody(trigger, container) {
-      const controlsId = trigger?.getAttribute?.('aria-controls');
-      if (controlsId) {
-        const byId = document.getElementById?.(controlsId);
-        if (byId && !byId.hasAttribute?.('data-agy-thought-box')) return byId;
-      }
-      if (container) {
-        const explicit = container.querySelector?.('[data-testid="thinking-content"], [data-testid="thinking-body"], [data-testid="planner-thinking-text"]');
-        if (explicit) return explicit;
-      }
-      let next = trigger?.nextElementSibling;
-      while (next) {
-        if (!next.hasAttribute?.('data-agy-thought-box')) return next;
-        next = next.nextElementSibling;
-      }
-      return null;
-    }
-
-    function isThinkingExpanded(trigger, container, bodyEl) {
-      const aria = trigger?.getAttribute?.('aria-expanded');
-      if (aria === 'true') return true;
-      if (aria === 'false') return false;
-      const st = trigger?.getAttribute?.('data-state') || container?.getAttribute?.('data-state');
-      if (st === 'open') return true;
-      if (st === 'closed') return false;
-      if (!bodyEl) return false;
-      if (bodyEl.hidden === true || bodyEl.style?.display === 'none' || bodyEl.getAttribute?.('data-state') === 'closed') return false;
-      return true;
-    }
-
-    function isThinkingFinished(trigger, container) {
-      if (trigger?.getAttribute?.('data-streaming') === 'true' || container?.getAttribute?.('data-streaming') === 'true') return false;
-      if (trigger?.getAttribute?.('data-active') === 'true' || container?.getAttribute?.('data-active') === 'true') return false;
-      const tText = String(trigger?.textContent || '').trim();
-      if (/^(?:Thinking\.\.\.|正在思考\.\.\.|思考中)/i.test(tText)) return false;
-      return true;
-    }
-
-    function extractThinkingText(trigger, container, bodyEl) {
-      const fromAttr = container?.getAttribute?.('data-thinking-text') || trigger?.getAttribute?.('data-thinking-text');
-      if (fromAttr && fromAttr.trim()) return fromAttr.trim();
-      if (!bodyEl) return '';
-      return String(bodyEl.textContent || '').trim();
-    }
-
-    function renderThoughtBox(container, record, expanded) {
-      const opts = getOpts();
-      if (!record.box || !record.box.isConnected) {
-        const box = el('div', {
-          className: 'agy-thought-box',
-          'data-agy-thought-box': '1',
-          'data-agy-powertools-root': 'workbench-thought',
-          'data-testid': 'agy-thought-box',
-          translate: 'no',
-          'data-agy-no-translate': 'true'
-        });
-        if (record.bodyEl && record.bodyEl.parentElement) {
-          record.bodyEl.parentElement.insertBefore(box, record.bodyEl.nextSibling || null);
-        } else {
-          container.appendChild(box);
-        }
-        record.box = box;
-        trackedThoughtBoxes.add(box);
-      }
-
-      const box = record.box;
-      const viewMode = opts.thoughtView === 'immersive' ? 'immersive' : 'bilingual';
-      box.setAttribute('data-view', viewMode);
-      box.setAttribute('data-show-original', record.showOriginal ? '1' : '0');
-      box.setAttribute('data-preloaded', expanded ? '0' : '1');
-      box.hidden = !expanded;
-      if (box.style) box.style.display = expanded ? '' : 'none';
-
-      // Manage original body visibility without mutating any React text node
-      if (record.bodyEl) {
-        const shouldHideOrig = expanded && record.status === 'done' && !record.showOriginal;
-        if (shouldHideOrig) {
-          record.bodyEl.setAttribute?.('data-agy-thought-hidden', '1');
-          hiddenThoughtBodies.add(record.bodyEl);
-        } else {
-          record.bodyEl.removeAttribute?.('data-agy-thought-hidden');
-          hiddenThoughtBodies.delete(record.bodyEl);
-        }
-      }
-
-      while (box.firstChild) box.removeChild(box.firstChild);
-
-      const header = el('div', { className: 'agy-thought-head' },
-        el('span', {
-          textContent: record.status === 'loading'
-            ? tr('正在转译思考过程...', 'Translating thought...')
-            : record.status === 'error'
-              ? tr('思考转译失败', 'Translation failed')
-              : (viewMode === 'immersive' ? tr('思考译文', 'Translated Thought') : tr('双语思考对照', 'Bilingual Thought'))
-        }),
-        el('div', { className: 'agy-thought-actions' },
-          el('button', {
-            type: 'button',
-            className: 'agy-thought-btn',
-            'data-testid': 'agy-thought-view-toggle',
-            textContent: record.showOriginal ? tr('译文', 'Translation') : tr('译文 / 原文切换', 'Toggle Original'),
-            onClick: e => {
-              e.stopPropagation();
-              record.showOriginal = !record.showOriginal;
-              renderThoughtBox(container, record, expanded);
-            }
-          }),
-          el('button', {
-            type: 'button',
-            className: 'agy-thought-btn',
-            'data-testid': 'agy-thought-retry',
-            textContent: tr('重新翻译', 'Retranslate'),
-            onClick: e => {
-              e.stopPropagation();
-              void requestThoughtTranslation(container, record, true, expanded);
-            }
-          })
-        )
-      );
-      box.appendChild(header);
-
-      if (record.status === 'loading') {
-        box.appendChild(el('div', { style: { color: 'var(--muted-foreground)' }, textContent: tr('正在生成译文...', 'Translating...') }));
-        return;
-      }
-      if (record.status === 'error') {
-        box.appendChild(el('div', { style: { color: 'var(--error, #ef4444)' }, textContent: record.error || tr('转译请求失败', 'Translation request failed') }));
-        return;
-      }
-      if (record.showOriginal) {
-        box.appendChild(el('div', { style: { fontSize: '11.5px', color: 'var(--muted-foreground)' }, textContent: tr('当前已显示原文，点击上方按钮切回译文。', 'Showing original text. Click above to view translation.') }));
-        return;
-      }
-
-      if (viewMode === 'immersive') {
-        const prose = el('div', { className: 'agy-thought-trans', 'data-testid': 'agy-thought-immersive-body' });
-        appendTranslatedTextWithFilePills(prose, record.translated);
-        box.appendChild(prose);
-      } else {
-        const origParas = String(record.text || '').split(/\n{2,}/).map(s => s.trim()).filter(Boolean);
-        const transParas = String(record.translated || '').split(/\n{2,}/).map(s => s.trim()).filter(Boolean);
-        const count = Math.max(origParas.length, transParas.length, 1);
-        for (let i = 0; i < count; i++) {
-          const origP = origParas[i] || '';
-          const transP = transParas[i] || '';
-          const pair = el('div', { className: 'agy-thought-pair', 'data-agy-thought-pair': '1' });
-          if (origP) pair.appendChild(el('div', { className: 'agy-thought-orig', 'data-agy-thought-orig': '1', textContent: origP }));
-          if (transP) {
-            const transNode = el('div', { className: 'agy-thought-trans', 'data-agy-thought-trans': '1' });
-            appendTranslatedTextWithFilePills(transNode, transP);
-            pair.appendChild(transNode);
-          }
-          box.appendChild(pair);
-        }
-      }
-    }
-
-    async function requestThoughtTranslation(container, record, force = false, expanded = true) {
-      const opts = getOpts();
-      if (disposed || !opts.enabled || opts.thoughtTranslate === 'off') return;
-      const cacheKey = JSON.stringify([opts.thoughtTranslate, opts.language || 'zh-CN', opts.thoughtStyle || 'technical', opts.thoughtCustomPrompt || '', record.text]);
-      if (!force && record.status === 'done' && record.key === cacheKey) {
-        renderThoughtBox(container, record, expanded);
-        return;
-      }
-      record.key = cacheKey;
-      record.status = 'loading';
-      record.error = '';
-      renderThoughtBox(container, record, expanded);
-
-      let promise = !force ? thoughtInFlight.get(cacheKey) : null;
-      if (!promise) {
-        promise = Promise.resolve(env.request?.('thought.translate', {
-          text: record.text,
-          mode: opts.thoughtTranslate,
-          targetLang: opts.language || 'zh-CN',
-          style: opts.thoughtStyle || 'technical',
-          customPrompt: opts.thoughtCustomPrompt || '',
-          force: Boolean(force)
-        }));
-        if (!force) {
-          thoughtInFlight.set(cacheKey, promise);
-          promise.finally(() => {
-            if (thoughtInFlight.get(cacheKey) === promise) thoughtInFlight.delete(cacheKey);
-          });
-        }
-      }
-
-      try {
-        const res = await promise;
-        if (disposed || !getOpts().enabled || getOpts().thoughtTranslate === 'off') return;
-        record.translated = String(res?.translated || '');
-        record.status = 'done';
-        const trigger = container.querySelector?.('[data-testid="thinking-collapsible-trigger"]');
-        const nowExpanded = trigger ? isThinkingExpanded(trigger, container, record.bodyEl) : expanded;
-        renderThoughtBox(container, record, nowExpanded);
-      } catch (err) {
-        if (disposed || !getOpts().enabled || getOpts().thoughtTranslate === 'off') return;
-        record.status = 'error';
-        record.error = err?.message || String(err);
-        const trigger = container.querySelector?.('[data-testid="thinking-collapsible-trigger"]');
-        const nowExpanded = trigger ? isThinkingExpanded(trigger, container, record.bodyEl) : expanded;
-        renderThoughtBox(container, record, nowExpanded);
-      }
-    }
-
-    function clearThoughtOverlays() {
-      for (const box of trackedThoughtBoxes) {
-        box.remove?.();
-      }
-      trackedThoughtBoxes.clear();
-      for (const node of document.querySelectorAll?.('[data-agy-thought-box="1"]') || []) {
-        node.remove?.();
-      }
-      for (const body of hiddenThoughtBodies) {
-        body.removeAttribute?.('data-agy-thought-hidden');
-      }
-      hiddenThoughtBodies.clear();
-      for (const body of document.querySelectorAll?.('[data-agy-thought-hidden="1"]') || []) {
-        body.removeAttribute?.('data-agy-thought-hidden');
-      }
-    }
-
-    function syncThoughts() {
-      const opts = getOpts();
-      if (!opts.enabled || opts.thoughtTranslate === 'off') {
-        clearThoughtOverlays();
-        return;
-      }
-      const triggers = [...(document.querySelectorAll?.('[data-testid="thinking-collapsible-trigger"]') || [])];
-      const blocks = triggers.map(trigger => {
-        const container = trigger.closest?.('[data-testid="thinking-block"], [data-testid="thinking-container"]') || trigger.parentElement;
-        if (!container) return null;
-        const bodyEl = findThinkingBody(trigger, container);
-        const expanded = isThinkingExpanded(trigger, container, bodyEl);
-        const finished = isThinkingFinished(trigger, container);
-        const text = extractThinkingText(trigger, container, bodyEl);
-        return { trigger, container, bodyEl, expanded, finished, text };
-      }).filter(Boolean);
-
-      // Determine latest finished block for preload mode
-      let latestFinishedBlock = null;
-      if (opts.thoughtTrigger === 'preload') {
-        for (let i = blocks.length - 1; i >= 0; i--) {
-          if (blocks[i].finished && blocks[i].text) {
-            latestFinishedBlock = blocks[i];
-            break;
-          }
-        }
-      }
-
-      for (const block of blocks) {
-        const { container, bodyEl, expanded, finished, text } = block;
-        let record = thoughtStateMap.get(container);
-        if (!text) continue;
-        const shouldTranslate = (expanded && finished) || (opts.thoughtTrigger === 'preload' && block === latestFinishedBlock);
-        if (!shouldTranslate) {
-          if (record?.box) renderThoughtBox(container, record, expanded);
-          continue;
-        }
-        if (!record) {
-          record = { text, translated: '', status: 'idle', key: '', showOriginal: false, box: null, bodyEl };
-          thoughtStateMap.set(container, record);
-        } else {
-          record.bodyEl = bodyEl;
-          if (record.text !== text) {
-            record.text = text;
-            record.status = 'idle';
-          }
-        }
-        const cacheKey = JSON.stringify([opts.thoughtTranslate, opts.language || 'zh-CN', opts.thoughtStyle || 'technical', opts.thoughtCustomPrompt || '', text]);
-        if (record.status === 'done' && record.key === cacheKey) {
-          renderThoughtBox(container, record, expanded);
-        } else if (record.status !== 'loading' || record.key !== cacheKey) {
-          void requestThoughtTranslation(container, record, false, expanded);
-        }
-      }
-    }
-
     function isMostlyCjk(text) {
       const s = String(text || '').trim();
       const cjk = (s.match(/[\u4e00-\u9fff\u3400-\u4dbf]/g) || []).length;
@@ -2831,7 +2479,7 @@
 
     function syncSessionTitles() {
       const opts = getOpts();
-      if (!opts.enabled || !opts.translateSessionTitles || opts.thoughtTranslate === 'off') {
+      if (!opts.enabled || !opts.translateSessionTitles) {
         restoreSessionTitles();
         return;
       }
@@ -2851,7 +2499,7 @@
         if (targetLang.startsWith('zh') && isMostlyCjk(rawTitle)) continue;
 
         const cid = resolveConversationIdFromRow(node) || `title:${rawTitle}`;
-        const cacheKey = `${opts.thoughtTranslate}|${targetLang}|${rawTitle}`;
+        const cacheKey = JSON.stringify([targetLang, rawTitle]);
         if (titleCache.has(cacheKey)) {
           const translated = titleCache.get(cacheKey);
           if (!snap) {
@@ -2876,12 +2524,12 @@
       if (!pendingItems.length) return;
       void Promise.resolve(env.request?.('thought.translateTitles', {
         items: pendingItems.map(({ id, title }) => ({ id, title })),
-        mode: opts.thoughtTranslate,
+        mode: 'machine',
         targetLang
       })).then(res => {
         const translations = res?.translations || {};
         const nowOpts = getOpts();
-        const stillActive = !disposed && nowOpts.enabled && nowOpts.translateSessionTitles && nowOpts.thoughtTranslate !== 'off';
+        const stillActive = !disposed && nowOpts.enabled && nowOpts.translateSessionTitles;
         for (const item of pendingItems) {
           titleInFlight.delete(item.cacheKey);
           const translated = translations[item.id];
@@ -3423,7 +3071,7 @@
       if (root.nodeType === 1) {
         const tag = String(root.tagName || '').toUpperCase();
         if (tag === 'A' || tag === 'BUTTON' || tag === 'PRE' || tag === 'SCRIPT' || tag === 'STYLE' || tag === 'SVG') return;
-        if (root.hasAttribute?.('data-agy-powertools-root') || root.hasAttribute?.('data-agy-thought-box')) return;
+        if (root.hasAttribute?.('data-agy-powertools-root')) return;
       }
       const children = root.childNodes || [];
       for (let i = 0; i < children.length; i++) collectTextNodes(children[i], out);
@@ -3512,6 +3160,14 @@
       } else {
         void Promise.resolve(env.request?.('file.open', { uri: url })).catch(() => {});
       }
+    }
+
+    function parseFileRef(token) {
+      const hashLine = token.match(/^(.*)#L(\d+)$/);
+      if (hashLine) return { path: hashLine[1], line: Number(hashLine[2]) };
+      const colonLine = token.match(/^(.*?):(\d+)(?::(\d+))?$/);
+      if (colonLine) return { path: colonLine[1], line: Number(colonLine[2]), column: colonLine[3] ? Number(colonLine[3]) : null };
+      return { path: token, line: null };
     }
 
     function handleBareLinkClick(event) {
@@ -4710,8 +4366,6 @@
 
     function runSync() {
       if (disposed) return;
-      pruneDisconnected(trackedThoughtBoxes);
-      pruneDisconnected(hiddenThoughtBodies);
       pruneDisconnected(trackedTitleEls);
       pruneDisconnected(stickyCodeHeaders);
       pruneDisconnected(foldedPreEls);
@@ -4727,7 +4381,6 @@
         closeRailPopover();
         closeQuickMenu();
         closeOmniViewer();
-        clearThoughtOverlays();
         restoreSessionTitles();
         cleanupCodeFold();
         cleanupInlineDiff();
@@ -4742,7 +4395,6 @@
       }
       injectStyles();
       syncEffortSlider();
-      syncThoughts();
       syncSessionTitles();
       syncCodeFold();
       syncInlineDiff();
@@ -4787,11 +4439,6 @@
         if (activeQuickMenu && !e.target?.closest?.('[data-testid="agy-quick-context-menu"]')) {
           closeQuickMenu();
         }
-        // Re-sync thinking block if user clicks a thinking collapsible trigger
-        if (e.target?.closest?.('[data-testid="thinking-collapsible-trigger"]')) {
-          if (typeof queueMicrotask === 'function') queueMicrotask(() => { if (!disposed) syncThoughts(); });
-          else scheduleSync();
-        }
         handleBareLinkClick(e);
       }, listenerOpts);
 
@@ -4827,7 +4474,7 @@
     if (typeof MutationObserver === 'function' && typeof document !== 'undefined' && document.body) {
       observer = new MutationObserver(records => {
         if (disposed) return;
-        const allOurs = records.every(r => r.target?.closest?.('[data-agy-powertools-root],[data-agy-thought-box]'));
+        const allOurs = records.every(r => r.target?.closest?.('[data-agy-powertools-root]'));
         if (allOurs) return;
         const opts = getOpts();
         if (opts.enabled && (opts.effortSlider || opts.effortMemory) && isModelSelectorMutation(records)) {
@@ -4871,7 +4518,6 @@
         closeRailPopover();
         closeQuickMenu();
         closeOmniViewer();
-        clearThoughtOverlays();
         restoreSessionTitles();
         cleanupCodeFold();
         cleanupInlineDiff();

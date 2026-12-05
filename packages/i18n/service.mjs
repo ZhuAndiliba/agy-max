@@ -17,7 +17,6 @@ export async function registerModule(bus, ctx) {
     if (!cur.marketplaceTranslate) return { ok: true, translations: {} };
     return mpTranslator.translateBatch({
       texts: Array.isArray(request.texts) ? request.texts : [],
-      mode: 'machine',
       targetLang: 'zh-CN'
     });
   });

@@ -41,13 +41,13 @@ export const MODULE_CATALOG = Object.freeze([
       'stageUpdates', 'efficientIO', 'pragmaticCoding', 'effortSlider',
       'effortMemory', 'codeBlockFold', 'railHoverOutline', 'inlineStepDiff',
       'omniViewer', 'linkTarget', 'quickContextMenu', 'contextLimit',
-      'betaThinkingTranslate', 'betaActivityTranslate', 'betaThinkingEngine', 'betaThinkingDisplay', 'betaThinkingTrigger',
-      'betaComposerPredict', 'betaAiModel', 'betaAiTranslateModel', 'betaAiPredictModel',
+      'betaComposerPredict', 'betaAiModel', 'betaAiPredictModel',
       'longPasteMode', 'longPasteThreshold', 'docCompact', 'docCompactInlineChars', 'hdImagePaste',
       'chatModeBeta', 'homeStudio'
     ]),
     clientHelpers: Object.freeze([]),
     clientScripts: Object.freeze(['native-inline-images.js', 'prism-workbench.js', 'native-chat-tree.js', 'native-beta-ai.js', 'native-long-paste.js', 'native-hd-image-paste.js']),
+    // Include the retired translation cache when users explicitly purge data from older installs.
     dataFiles: Object.freeze(['chat-flow-tree.json', 'goals.json', 'ai-providers.json', 'thinking-translate-cache.json', 'hd-paste'])
   }),
   Object.freeze({

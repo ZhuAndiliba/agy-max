@@ -200,208 +200,255 @@ function createMiniDom() {
   return { doc, makeEl };
 }
 
-test('native-beta-ai translates thinking blocks without touching responses, and suppresses ghost text when inline image chips or convo-drop are active', async () => {
+function createPredictor({ predict, fallback = false, collapsed = false, settings = {} } = {}) {
   const { doc, makeEl } = createMiniDom();
-  const ctx = vm.createContext({ document: doc, console, setTimeout, clearTimeout });
-  vm.runInContext(betaAiSource, ctx);
-
-  // Build conversation view with 1 user turn, 1 agent response + thinking collapsible, and 1 composer
-  const convView = makeEl('div', { 'data-testid': 'conversation-view' });
-  const userStep = makeEl('div', { 'data-testid': 'user-input-step' });
-  const userBubble = makeEl('div', { 'data-testid': 'user-message-bubble' });
-  userBubble.textContent = '帮我检查代理模块';
-  userStep.appendChild(userBubble);
-
-  const agentResp = makeEl('div', { 'data-testid': 'agent-response' });
-  const thinkWrap = makeEl('div');
-  const thinkTrigger = makeEl('button', { 'data-testid': 'thinking-collapsible-trigger', 'aria-expanded': 'true' });
-  thinkTrigger.textContent = 'Thought for 3s';
-  const thinkBody = makeEl('div');
-  const thinkMd = makeEl('div', { 'data-markdown-root': 'true' });
-  const thinkP = makeEl('p');
-  thinkP.textContent = 'Checking proxy socket state before retrying.';
-  thinkMd.appendChild(thinkP);
-  thinkBody.appendChild(thinkMd);
-  thinkWrap.appendChild(thinkTrigger);
-  thinkWrap.appendChild(thinkBody);
-
-  const answerText = makeEl('div', { 'data-testid': 'planner-response-text' });
-  answerText.textContent = '代理模块检查完毕。';
-  agentResp.appendChild(thinkWrap);
-  agentResp.appendChild(answerText);
-
-  const composerCard = makeEl('div', { class: 'surface-composer-card' });
-  const editorWrap = makeEl('div', { 'data-testid': 'agent-input-box' });
-  const editor = makeEl('div', { contenteditable: 'true', role: 'textbox' });
-  editorWrap.appendChild(editor);
-  composerCard.appendChild(editorWrap);
-
-  convView.appendChild(userStep);
-  convView.appendChild(agentResp);
-  convView.appendChild(composerCard);
-  doc.body.appendChild(convView);
-
-  let opts = {
-    enabled: true,
-    language: 'zh-CN',
-    betaThinkingTranslate: true,
-    betaThinkingEngine: 'free',
-    betaThinkingDisplay: 'replace',
-    betaThinkingTrigger: 'auto',
-    betaComposerPredict: true,
-    betaAiModel: 'prov_1::gpt-4o-mini'
+  const make = (parent, tag, attrs = {}, text = '') => {
+    const el = makeEl(tag, attrs);
+    el.textContent = text;
+    parent.appendChild(el);
+    return el;
   };
-  let running = true;
-  let insertedByAdapter = '';
-  const rpcCalls = [];
+  const view = make(doc.body, 'div', { 'data-testid': 'conversation-view' });
+  make(make(view, 'div', { 'data-testid': 'user-input-step' }), 'div', { 'data-testid': 'user-message-bubble' }, 'Run the checks');
+  const response = make(view, 'div', { 'data-testid': 'agent-response' });
+  const answer = make(response, 'div', fallback ? {} : { 'data-testid': 'planner-response-text' }, 'All checks passed');
+  const details = fallback ? response : answer;
+  const thinking = make(details, 'div');
+  const trigger = make(make(thinking, 'div'), 'button', {
+    'data-testid': 'thinking-collapsible-trigger', 'aria-expanded': String(!collapsed)
+  }, 'Thinking label');
+  const body = make(thinking, 'div', collapsed ? { hidden: '', 'data-state': 'closed' } : {});
+  const thought = make(body, 'div', { 'data-markdown-root': 'true' }, 'Private thought');
+  const tool = make(details, 'div');
+  make(tool, 'button', { 'data-testid': 'tool-group-collapsible' }, 'Tool label');
+  const log = make(tool, 'pre', {}, 'Private tool log');
+  const command = make(details, 'pre', { id: 'cmd-out' }, 'Private command output');
+  const commandHeader = make(details, 'button', { 'aria-expanded': 'true', 'aria-controls': 'cmd-out' });
+  make(commandHeader, 'span', { class: 'truncate', title: 'Private command' }, 'Private command');
+  const plan = make(details, 'div', { 'data-testid': 'step-plan' });
+  const planItem = make(plan, 'div', { 'data-testid': 'step-plan-item' });
+  const planLabel = make(planItem, 'span', { title: 'Plan label' }, 'Plan label');
+  if (!fallback) {
+    // In the real DOM final prose is a text node alongside nested elements.
+    answer.appendChild(doc.createTextNode('All checks passed'));
+    make(log, 'div', { 'data-testid': 'planner-response-text' }, 'Private nested planner text');
+  }
+  const card = make(view, 'div', { class: 'surface-composer-card' });
+  const editor = make(make(card, 'div', { 'data-testid': 'agent-input-box' }), 'div', { contenteditable: 'true', role: 'textbox' });
+  doc.activeElement = editor;
 
+  const calls = [], commands = [], sends = [];
+  const opts = { enabled: true, language: 'en', betaComposerPredict: true, ...settings };
+  const state = { running: false, runningReads: 0 };
+  const timers = new Map();
+  let timerSeq = 0, observerCount = 0, subscriber;
+  class UnexpectedObserver { constructor() { observerCount++; } }
+  const ctx = vm.createContext({ document: doc, MutationObserver: UnexpectedObserver, IntersectionObserver: UnexpectedObserver });
+  vm.runInContext(betaAiSource, ctx);
+  doc.execCommand = (command, ui, text) => {
+    commands.push([command, ui, text]);
+    if (command !== 'insertText') return false;
+    editor.textContent = text;
+    return true;
+  };
   const ctrl = ctx.__agyBetaAi.mountBetaAi({
     document: doc,
-    window: { getComputedStyle: () => ({ display: 'block', fontSize: '14px' }), setTimeout, clearTimeout },
-    adapter: { setComposerText(_target, text) { insertedByAdapter = text; editor.textContent = text; } },
+    window: {
+      setTimeout(fn, ms) { timers.set(++timerSeq, { fn, ms }); return timerSeq; },
+      clearTimeout(id) { timers.delete(id); }
+    },
+    adapter: { submitComposer() { sends.push('adapter send'); } },
     options: () => opts,
     currentId: () => 'conv-1',
-    isTurnRunning: () => running,
-    request: async (method, payload) => {
-      rpcCalls.push({ method, payload });
-      if (method === 'beta.translateThinking') {
-        ctx.__agyBetaTranslateDelta?.(payload.reqId, '正在检查代理嵌套状态…');
-        return { ok: true, text: '正在重试前检查代理套接字状态。', engineUsed: 'free' };
-      }
-      if (method === 'beta.predictIntent') {
-        return { ok: true, suggestion: '顺便把单元测试跑一下' };
-      }
-      return { ok: true };
+    isTurnRunning: () => { state.runningReads++; return state.running; },
+    subscribe(fn) { subscriber = fn; return () => { subscriber = undefined; }; },
+    request(method, payload) {
+      calls.push({ method, payload });
+      return method === 'beta.predictIntent' ? (predict ? predict(payload) : { ok: true, suggestion: 'Run the unit tests' }) : { ok: true };
     }
   });
+  return {
+    ctx, doc, ctrl, opts, state, card, editor, calls, commands, sends, timers, body, thought, trigger, planLabel, command, commandHeader,
+    chip: () => make(editor, 'span', { class: 'agy-inline-img-chip' }),
+    syncStore: () => subscriber?.(),
+    isSubscribed: () => Boolean(subscriber),
+    observerCount: () => observerCount,
+    ghost: () => doc.querySelector('[data-testid="agy-composer-ghost-text"]'),
+    fire: (type, fields) => doc.fire(type, { target: editor, isTrusted: true, ...fields })
+  };
+}
 
-  // Wait for async translation RPC
-  await new Promise(r => setTimeout(r, 25));
+const settlePrediction = () => new Promise(resolve => setImmediate(resolve));
 
-  // Stylesheet includes studio placeholder suppression rule
-  const styleText = doc.head.children[0]?.textContent || '';
-  assert.ok(styleText.includes('[data-placeholder]::after{opacity:0!important;content:none!important}'));
-
-  // Thinking block is translated, while agent final response is completely untouched
-  const translatedRoot = thinkBody.querySelector('[data-agy-translate-root="thinking"]');
-  assert.ok(translatedRoot, 'expected thinking translation root');
-  assert.ok(translatedRoot.textContent.includes('正在重试前检查代理套接字状态。'));
-  assert.equal(thinkBody.children[0], translatedRoot, 'translation must sit above the host-capped original');
-  assert.equal(translatedRoot.children[0].className, 'agy-beta-translate-bar', 'controls stay visible at the top');
-  assert.equal(answerText.textContent, '代理模块检查完毕。');
-
-  // Guard 1: If an inline image chip is inside editor, finishing turn MUST NOT show ghost text
-  const chip = makeEl('span', { class: 'agy-inline-img-chip' });
-  chip.textContent = '图片 1';
-  editor.appendChild(chip);
-  running = false;
-  ctrl.sync();
-  await new Promise(r => setTimeout(r, 25));
-  assert.equal(doc.body.querySelector('[data-testid="agy-composer-ghost-text"]'), null);
-
-  // Guard 2: Remove chip, trigger user-focus prediction -> mounts ghost text -> Tab accepts via adapter without auto-sending
-  chip.remove();
-  doc.activeElement = editor;
-  doc.fire('pointerdown', { button: 0, target: editor, isTrusted: true });
-  await new Promise(r => setTimeout(r, 25));
-  const ghost = doc.body.querySelector('[data-testid="agy-composer-ghost-text"]');
-  assert.ok(ghost, 'expected ghost overlay on empty composer');
-  assert.equal(ghost.getAttribute('data-agy-ghost-phase'), 'ready');
-  assert.ok(ghost.textContent.includes('顺便把单元测试跑一下'));
-
-  let prevented = false;
-  doc.fire('keydown', {
-    key: 'Tab',
-    target: editor,
-    isTrusted: true,
-    preventDefault() { prevented = true; },
-    stopPropagation() {}
-  });
-  assert.equal(prevented, true);
-  assert.equal(insertedByAdapter, '顺便把单元测试跑一下');
-  assert.equal(doc.body.querySelector('[data-testid="agy-composer-ghost-text"]'), null);
-
-  ctrl.dispose();
-  assert.equal(thinkBody.querySelector('[data-agy-translate-root="thinking"]'), null);
+test('legacy translation options do nothing when prediction is off, even across sync and dispose', async () => {
+  const h = createPredictor({ settings: {
+    betaComposerPredict: false,
+    betaThinkingTranslate: true, betaActivityTranslate: true, betaThinkingEngine: 'free',
+    betaThinkingDisplay: 'replace', betaThinkingTrigger: 'auto'
+  } });
+  const { body, thought, trigger, planLabel, command, commandHeader } = h;
+  const snapshot = () => [body.children.length, body.children[0] === thought, thought.textContent,
+    thought.getAttribute('data-agy-translate-hidden'), thought.getAttribute('data-agy-translate-bilingual-src'),
+    trigger.getAttribute('aria-expanded'), planLabel.textContent, planLabel.getAttribute('data-agy-activity-src'),
+    command.textContent, commandHeader.getAttribute('aria-controls')];
+  const original = snapshot();
+  h.state.running = true;
+  h.syncStore();
+  h.state.running = false;
+  h.ctrl.sync();
+  h.fire('pointerdown', { button: 0 });
+  await settlePrediction();
+  const css = h.doc.head.children[0]?.textContent || '';
+  assert.match(css, /data-placeholder/);
+  assert.doesNotMatch(css, /translate|activity/);
+  assert.equal(h.ctx.__agyBetaTranslateDelta, undefined);
+  assert.equal(h.doc.querySelector('[data-agy-translate-root]'), null);
+  assert.deepEqual(snapshot(), original);
+  h.ctrl.dispose();
+  assert.deepEqual(snapshot(), original);
+  assert.deepEqual(h.calls, []);
+  assert.equal(h.state.runningReads, 0);
+  assert.equal(h.observerCount(), 0);
+  assert.equal(h.timers.size, 0);
+  assert.equal(h.isSubscribed(), false);
 });
 
-test('activity rows translate in one batch, stay idle without new text, and restore when the sub-toggle is off', async () => {
-  const { doc, makeEl } = createMiniDom();
-  const ctx = vm.createContext({ document: doc, console, setTimeout, clearTimeout });
-  vm.runInContext(betaAiSource, ctx);
-
-  const convView = makeEl('div', { 'data-testid': 'conversation-view' });
-  const stepPlan = makeEl('div', { 'data-testid': 'step-plan' });
-  const stepItem = makeEl('div', { 'data-testid': 'step-plan-item' });
-  const stepSpan = makeEl('span', { title: 'Run the unit tests' });
-  stepSpan.textContent = 'Run the unit tests';
-  stepItem.appendChild(stepSpan);
-  stepPlan.appendChild(stepItem);
-  const cmdBtn = makeEl('button', { 'aria-expanded': 'false' });
-  const cmdSpan = makeEl('span', { class: 'truncate', title: 'npm test' });
-  cmdSpan.textContent = 'Ran npm test';
-  cmdBtn.appendChild(cmdSpan);
-  convView.appendChild(stepPlan);
-  convView.appendChild(cmdBtn);
-  doc.body.appendChild(convView);
-
-  const opts = {
-    enabled: true,
-    language: 'zh-CN',
-    betaThinkingTranslate: true,
-    betaActivityTranslate: true,
-    betaThinkingEngine: 'free',
-    betaThinkingDisplay: 'replace',
-    betaThinkingTrigger: 'auto',
-    betaComposerPredict: false
-  };
-  const batchCalls = [];
-  const ctrl = ctx.__agyBetaAi.mountBetaAi({
-    document: doc,
-    window: { getComputedStyle: () => ({ display: 'block' }), setTimeout, clearTimeout },
-    options: () => opts,
-    currentId: () => 'conv-1',
-    isTurnRunning: () => false,
-    request: async (method, payload) => {
-      if (method === 'beta.translateBatch') {
-        batchCalls.push(payload.texts);
-        return { ok: true, results: payload.texts.map(t => ({ text: `zh:${t}`, cached: false, skipped: false })) };
-      }
-      return { ok: true };
-    }
+for (const fallback of [false, true]) {
+  test(`predictor sends only user and final answer text (${fallback ? 'legacy fallback' : 'planner node'})`, async () => {
+    const h = createPredictor({ fallback, collapsed: fallback });
+    h.state.running = true;
+    h.syncStore();
+    h.state.running = false;
+    h.syncStore();
+    await settlePrediction();
+    assert.deepEqual(h.calls.map(c => c.method), ['beta.predictIntent']);
+    assert.deepEqual(JSON.parse(JSON.stringify(h.calls[0].payload.turns)), [{ user: 'Run the checks', assistant: 'All checks passed' }]);
+    assert.equal(h.ghost()?.getAttribute('data-agy-ghost-phase'), 'ready');
+    assert.equal(h.editor.textContent, '');
+    assert.equal(h.thought.textContent, 'Private thought');
+    h.ctrl.dispose();
   });
-  const settle = () => new Promise(r => setTimeout(r, 25));
-  await settle();
+}
 
-  assert.equal(stepSpan.textContent, 'zh:Run the unit tests');
-  assert.equal(cmdSpan.textContent, 'zh:Ran npm test');
-  assert.equal(JSON.stringify(batchCalls), JSON.stringify([['Run the unit tests', 'Ran npm test']]), 'both rows share one batch');
+test('empty composer accepts Tab as text only, restores cache after typing, and keeps Escape dismissal', async () => {
+  const h = createPredictor();
+  h.doc.body.addEventListener('keydown', () => h.sends.push('key reached host shortcut'));
+  const chip = h.chip();
+  h.fire('pointerdown');
+  chip.remove();
+  h.card.setAttribute('data-agy-convo-drop-target', '1');
+  h.fire('pointerdown');
+  h.card.removeAttribute('data-agy-convo-drop-target');
+  await settlePrediction();
+  assert.deepEqual(h.calls, []);
 
-  ctrl.sync();
-  await settle();
-  assert.equal(batchCalls.length, 1, 'nothing new appeared, so no request');
+  h.fire('pointerdown');
+  await settlePrediction();
+  assert.match(h.ghost()?.textContent, /Run the unit tests/);
+  h.fire('beforeinput', { inputType: 'insertText' });
+  h.editor.textContent = 'Typing';
+  h.fire('input');
+  assert.equal(h.ghost(), null);
+  h.editor.textContent = '';
+  h.fire('input');
+  assert.match(h.ghost()?.textContent, /Run the unit tests/);
+  assert.equal(h.calls.length, 1, 'clearing the typed text restores the cached suggestion');
 
-  opts.betaActivityTranslate = false;
-  ctrl.sync();
-  await settle();
-  assert.equal(stepSpan.textContent, 'Run the unit tests', 'original text restored when the sub-toggle is off');
-  assert.equal(cmdSpan.textContent, 'Ran npm test');
-  assert.equal(stepSpan.getAttribute('data-agy-activity-src'), null);
+  let prevented = false, stopped = false;
+  const tab = { key: 'Tab', preventDefault() { prevented = true; }, stopPropagation() { stopped = true; } };
+  h.fire('keydown', { ...tab, isComposing: true });
+  assert.equal(prevented, false);
+  assert.equal(h.editor.textContent, '');
+  h.fire('keydown', tab);
+  if (!stopped) h.doc.body.dispatchEvent({ type: 'keydown', key: tab.key });
+  assert.equal(prevented, true);
+  assert.equal(stopped, true);
+  assert.equal(h.editor.textContent, 'Run the unit tests');
+  assert.deepEqual(h.commands, [['insertText', false, 'Run the unit tests']]);
+  assert.deepEqual(h.sends, []);
+  assert.deepEqual(h.calls.map(c => c.method), ['beta.predictIntent']);
+  assert.equal(h.ghost(), null);
 
-  opts.betaActivityTranslate = true;
-  ctrl.sync();
-  await settle();
-  assert.equal(stepSpan.textContent, 'zh:Run the unit tests', 're-enabling reuses the memo without a request');
-  assert.equal(batchCalls.length, 1);
+  h.editor.textContent = '';
+  h.fire('input');
+  assert.ok(h.ghost());
+  h.fire('keydown', { key: 'Escape' });
+  h.fire('input');
+  h.fire('pointerdown');
+  await settlePrediction();
+  assert.equal(h.ghost(), null);
+  assert.equal(h.calls.length, 1);
+  h.ctrl.dispose();
+});
 
-  opts.betaThinkingTranslate = false;
-  cmdSpan.textContent = 'Ran git status';
-  ctrl.sync();
-  await settle();
-  assert.equal(batchCalls.length, 1, 'thinking translation off means zero requests');
+for (const [label, cancel] of [
+  ['typing', h => h.fire('beforeinput', { inputType: 'insertText' })],
+  ['IME', h => h.fire('compositionstart')],
+  ['Escape', h => h.fire('keydown', { key: 'Escape' })],
+  ['focus-out', h => h.fire('focusout', { relatedTarget: h.doc.body })],
+  ['dispose', h => h.ctrl.dispose()]
+]) {
+  test(`prediction cancellation via ${label} aborts the exact RPC and ignores its late result`, async () => {
+    let resolve;
+    const h = createPredictor({ predict: () => new Promise(r => { resolve = r; }) });
+    h.fire('pointerdown');
+    await settlePrediction();
+    const grace = [...h.timers.entries()].find(([, timer]) => timer.ms === 160);
+    assert.ok(grace);
+    h.timers.delete(grace[0]);
+    grace[1].fn();
+    assert.equal(h.ghost()?.getAttribute('data-agy-ghost-phase'), 'loading');
+    cancel(h);
+    assert.equal(h.timers.size, 0);
+    assert.equal(h.ghost(), null);
+    assert.deepEqual(h.calls.map(c => c.method), ['beta.predictIntent', 'beta.abortPredict']);
+    assert.equal(h.calls[1].payload.reqId, h.calls[0].payload.reqId);
+    resolve({ ok: true, suggestion: 'Late result' });
+    await settlePrediction();
+    assert.equal(h.ghost(), null);
+    assert.equal(h.editor.textContent, '');
+    if (label === 'IME') {
+      h.fire('pointerdown');
+      await settlePrediction();
+      assert.equal(h.calls.length, 2, 'IME blocks new predictions until composition ends');
+      h.fire('compositionend');
+      h.fire('pointerdown');
+      await settlePrediction();
+      assert.equal(h.calls[2].method, 'beta.predictIntent');
+    }
+    h.ctrl.dispose();
+  });
+}
 
-  ctrl.dispose();
-  assert.equal(stepSpan.getAttribute('data-agy-activity-src'), null);
+test('a cancelled result cannot remove the loading overlay of a retried prediction', async () => {
+  const pending = [];
+  const h = createPredictor({ predict: () => new Promise(resolve => pending.push(resolve)) });
+  h.fire('pointerdown');
+  await settlePrediction();
+  h.fire('beforeinput', { inputType: 'insertText' });
+  h.fire('pointerdown');
+  await settlePrediction();
+  const [id, grace] = [...h.timers.entries()].find(([, timer]) => timer.ms === 160);
+  h.timers.delete(id);
+  grace.fn();
+  assert.equal(h.ghost()?.getAttribute('data-agy-ghost-phase'), 'loading');
+  pending[0]({ ok: true, suggestion: 'Stale result' });
+  await settlePrediction();
+  assert.equal(h.ghost()?.getAttribute('data-agy-ghost-phase'), 'loading');
+  pending[1]({ ok: true, suggestion: 'Fresh result' });
+  await settlePrediction();
+  assert.match(h.ghost()?.textContent, /Fresh result/);
+  h.ctrl.dispose();
+});
+
+test('cancelling before prediction dispatch sends neither request nor abort', async () => {
+  const h = createPredictor();
+  h.fire('pointerdown');
+  h.fire('keydown', { key: 'Escape' });
+  await settlePrediction();
+  assert.deepEqual(h.calls, []);
+  assert.equal(h.timers.size, 0);
+  h.ctrl.dispose();
 });
 
 test('Settings & Page persist tab memory in localStorage, render 4-protocol AI provider settings with zero middle dots, and native-ui pins Overview & renders Md3WavyBar', async () => {
@@ -494,10 +541,6 @@ test('Settings & Page persist tab memory in localStorage, render 4-protocol AI p
     composerIndicatorTone: 'muted',
     composerIndicatorCompact: true,
     pinOverview: true,
-    betaThinkingTranslate: true,
-    betaThinkingEngine: 'free',
-    betaThinkingDisplay: 'bilingual',
-    betaThinkingTrigger: 'auto',
     betaComposerPredict: true
   };
   const changes = [];
@@ -1415,64 +1458,4 @@ test('composer quota popover automatically force-refreshes each time it opens an
   assert.equal(findByTestId(tree, 'agy-composer-quota-trigger').props['data-percent'], '64');
 
   uiCtx.__agyPowertools.dispose();
-});
-
-test('native-beta-ai pauses doc.body MutationObserver when betaThinkingTranslate is off and gates wasRunningByConv on betaComposerPredict', () => {
-  const { doc } = createMiniDom();
-  let observeCount = 0;
-  let disconnectCount = 0;
-  class FakeMutationObserver {
-    constructor(cb) { this.cb = cb; }
-    observe() { observeCount++; }
-    disconnect() { disconnectCount++; }
-  }
-  const ctx = vm.createContext({
-    document: doc,
-    MutationObserver: FakeMutationObserver,
-    console,
-    setTimeout,
-    clearTimeout
-  });
-  vm.runInContext(betaAiSource, ctx);
-
-  let opts = {
-    enabled: true,
-    language: 'zh-CN',
-    betaThinkingTranslate: false,
-    betaComposerPredict: false
-  };
-  let isTurnRunningCalls = 0;
-  const ctrl = ctx.__agyBetaAi.mountBetaAi({
-    document: doc,
-    window: { MutationObserver: FakeMutationObserver, getComputedStyle: () => ({ display: 'block' }), setTimeout, clearTimeout },
-    options: () => opts,
-    currentId: () => 'conv-idle',
-    isTurnRunning: () => { isTurnRunningCalls++; return true; },
-    request: async () => ({ ok: true })
-  });
-
-  // With both features off: observer must NOT attach and isTurnRunning must NOT be polled
-  assert.equal(observeCount, 0);
-  assert.equal(isTurnRunningCalls, 0);
-
-  // Turning on betaComposerPredict only: still does NOT attach doc.body MutationObserver, DOES poll running state
-  opts = { ...opts, betaComposerPredict: true };
-  ctrl.sync();
-  assert.equal(observeCount, 0);
-  assert.equal(isTurnRunningCalls, 1);
-
-  // Turning on betaThinkingTranslate attaches observer; turning it back off disconnects it
-  opts = { ...opts, betaThinkingTranslate: true };
-  ctrl.sync();
-  assert.equal(observeCount, 1);
-  assert.equal(disconnectCount, 0);
-
-  opts = { ...opts, betaThinkingTranslate: false };
-  ctrl.sync();
-  assert.equal(disconnectCount, 1);
-
-  // Dead betaAiProvider option must be absent from native-beta-ai source
-  assert.equal(betaAiSource.includes('betaAiProvider'), false);
-
-  ctrl.dispose();
 });

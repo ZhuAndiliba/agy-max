@@ -16,7 +16,6 @@ export async function registerModule(bus, ctx) {
     proto,
     { AI_PROTOCOLS, DEFAULT_BASE_URLS, listModels: listAiModels, testConnection: testAiConnection, validateAiEndpoint },
     { createAiProvidersStore },
-    { createThinkingTranslator },
     { createIntentPredictor },
     { createCredentialVault }
   ] = await Promise.all([
@@ -27,7 +26,6 @@ export async function registerModule(bus, ctx) {
     importCoreLib('protobuf.mjs'),
     importCoreLib('ai-provider.mjs'),
     importCoreLib('ai-providers-store.mjs'),
-    importCoreLib('translator.mjs'),
     importCoreLib('intent-predictor.mjs'),
     importCoreLib('credential-vault.mjs')
   ]);
@@ -49,7 +47,6 @@ export async function registerModule(bus, ctx) {
 
   const secretVault = ctx.vault !== undefined ? ctx.vault : createCredentialVault({ home: ctx.home });
   const aiProviders = ctx.aiProvidersStore || createAiProvidersStore(ctx.dataDir, { vault: secretVault });
-  const thinkingTranslator = ctx.translator || createThinkingTranslator({ dataDir: ctx.dataDir, home: ctx.home });
   const intentPredictor = ctx.intentPredictor || createIntentPredictor();
   const aiProvider = {
     validateAiEndpoint: ctx.aiProvider?.validateAiEndpoint || validateAiEndpoint,
@@ -57,7 +54,6 @@ export async function registerModule(bus, ctx) {
     testConnection: ctx.aiProvider?.testConnection || testAiConnection
   };
 
-  const translateAbortsByClient = new Map();
   const predictAbortsByClient = new Map();
 
   const getClientMap = (outer, clientId = 'default') => {
@@ -109,19 +105,6 @@ export async function registerModule(bus, ctx) {
     };
   };
 
-  // Shared by thinking and activity translation: engine name plus AI config when the engine is 'ai'.
-  const resolveTranslateEngine = cur => {
-    const engine = cur.betaThinkingEngine === 'ai' ? 'ai' : 'free';
-    if (engine !== 'ai') return { ok: true, engine, aiConfig: null };
-    const resolved = resolveModelConfig((cur.betaAiTranslateModel || cur.betaAiModel || '').trim());
-    if (!resolved.ok) return { ok: false, engine, code: resolved.code, error: resolved.error };
-    return {
-      ok: true,
-      engine,
-      aiConfig: { provider: resolved.protocol, baseUrl: resolved.baseUrl, model: resolved.model, apiKey: resolved.apiKey, thinking: resolved.thinking }
-    };
-  };
-
   const resolveProviderEndpoint = request => {
     const providerId = typeof request?.providerId === 'string' ? request.providerId.trim() : '';
     let protocol;
@@ -169,13 +152,8 @@ export async function registerModule(bus, ctx) {
 
   bus.on('settings.changed', 'chat-flow', (nextSettings, { prev, patch } = {}) => {
     if (!nextSettings?.enabled) {
-      abortAllInOuter(translateAbortsByClient);
       abortAllInOuter(predictAbortsByClient);
       return nextSettings;
-    }
-    if (!nextSettings.betaThinkingTranslate && (prev?.betaThinkingTranslate || patch?.betaThinkingTranslate === false)) {
-      abortAllInOuter(translateAbortsByClient);
-      try { thinkingTranslator.purgeCache(); } catch {}
     }
     if (!nextSettings.betaComposerPredict && (prev?.betaComposerPredict || patch?.betaComposerPredict === false)) {
       abortAllInOuter(predictAbortsByClient);
@@ -184,7 +162,6 @@ export async function registerModule(bus, ctx) {
   });
 
   bus.onUnload('chat-flow', () => {
-    abortAllInOuter(translateAbortsByClient);
     abortAllInOuter(predictAbortsByClient);
     docUploads.dispose();
     hdImages.dispose();
@@ -314,9 +291,12 @@ export async function registerModule(bus, ctx) {
     return oversizedPastes.save(request, rpcCtx);
   });
 
-  bus.registerRpc('chat-flow', 'beta.', async (request, rpcCtx = {}) => {
+  bus.registerRpc('chat-flow', new Set([
+    'beta.ensureLoaded',
+    'beta.providersList', 'beta.providerSave', 'beta.providerDelete', 'beta.aiListModels', 'beta.aiTest',
+    'beta.predictIntent', 'beta.abortPredict'
+  ]), async (request, rpcCtx = {}) => {
     const clientKey = rpcCtx.clientId || 'default';
-    const clientTranslateAborts = getClientMap(translateAbortsByClient, clientKey);
     const clientPredictAborts = getClientMap(predictAbortsByClient, clientKey);
 
     const registerClientAbort = (map, reqId) => {
@@ -371,7 +351,6 @@ export async function registerModule(bus, ctx) {
         : { ...request, id: typeof request.providerId === 'string' ? request.providerId : '' };
       const saved = aiProviders.upsert(input);
       if (saved.ok) {
-        try { thinkingTranslator.purgeCache(); } catch {}
         try { intentPredictor.purgeCache(); } catch {}
       }
       return saved.ok
@@ -387,11 +366,10 @@ export async function registerModule(bus, ctx) {
       if (!removedRes.ok) return removedRes;
       let currentSettings = ctx.settings.get();
       if (removedRes.removed && targetId) {
-        try { thinkingTranslator.purgeCache(); } catch {}
         try { intentPredictor.purgeCache(); } catch {}
         const prefix = `${targetId}::`;
         const patch = {};
-        for (const key of ['betaAiModel', 'betaAiTranslateModel', 'betaAiPredictModel']) {
+        for (const key of ['betaAiModel', 'betaAiPredictModel']) {
           if (typeof currentSettings[key] === 'string' && currentSettings[key].startsWith(prefix)) {
             patch[key] = '';
           }
@@ -450,147 +428,6 @@ export async function registerModule(bus, ctx) {
         model: typeof tested?.model === 'string' ? tested.model : targetModel,
         ...(tested?.ok ? {} : { code: tested?.code, error: redactSecret(tested?.error || '连通性测试失败', resolved.apiKey) })
       };
-    }
-
-    if (request.method === 'beta.translateThinking') {
-      const cur = ctx.settings.get();
-      if (cur.betaThinkingTranslate !== true) {
-        return { ok: false, text: '', cached: false, engineUsed: '', code: 'disabled', error: '思维过程翻译未启用' };
-      }
-      const reqId = typeof request.reqId === 'string' && request.reqId.trim() ? request.reqId.trim() : `tr-${Date.now()}`;
-      const text = typeof request.text === 'string' ? request.text : '';
-      const targetLang = typeof request.targetLang === 'string' && request.targetLang.trim()
-        ? request.targetLang.trim()
-        : (cur.language || 'zh-CN');
-      const contextPrev = typeof request.contextPrev === 'string' ? request.contextPrev : '';
-      const { ok: engineOk, engine, aiConfig, code, error } = resolveTranslateEngine(cur);
-      if (!engineOk) {
-        return { ok: false, text: '', cached: false, engineUsed: engine, code, error };
-      }
-      const { ctrl, release } = registerClientAbort(clientTranslateAborts, reqId);
-      let pendingAcc = '';
-      let deltaTimer = null;
-      let lastPushAt = 0;
-      const pushDelta = acc => {
-        if (ctrl.signal.aborted || typeof rpcCtx.pushClientEval !== 'function') return;
-        lastPushAt = Date.now();
-        void rpcCtx.pushClientEval(`globalThis.__agyBetaTranslateDelta?.(${JSON.stringify(reqId)},${JSON.stringify(acc)})`).catch(() => {});
-      };
-      const onDelta = (_chunk, acc) => {
-        if (ctrl.signal.aborted || typeof acc !== 'string') return;
-        pendingAcc = acc;
-        const elapsed = Date.now() - lastPushAt;
-        if (elapsed >= 32) {
-          if (deltaTimer) { clearTimeout(deltaTimer); deltaTimer = null; }
-          pushDelta(pendingAcc);
-        } else if (!deltaTimer) {
-          deltaTimer = setTimeout(() => {
-            deltaTimer = null;
-            pushDelta(pendingAcc);
-          }, 32 - elapsed);
-        }
-      };
-      try {
-        const res = await thinkingTranslator.translate({
-          text,
-          targetLang,
-          engine,
-          aiConfig,
-          contextPrev,
-          signal: ctrl.signal,
-          onDelta
-        });
-        return {
-          ok: Boolean(res?.ok !== false),
-          text: typeof res?.text === 'string' ? res.text : '',
-          cached: Boolean(res?.cached),
-          engineUsed: typeof res?.engine === 'string' && res.engine ? res.engine : engine,
-          ...(res?.skipped ? { skipped: true } : {}),
-          ...(res?.transport ? { transport: res.transport } : {})
-        };
-      } catch (err) {
-        if (err?.name === 'AbortError' || err?.code === 'ABORT_ERR' || ctrl.signal.aborted) {
-          return { ok: false, aborted: true, text: '', cached: false, engineUsed: engine, error: 'Request aborted' };
-        }
-        return {
-          ok: false,
-          text: '',
-          cached: false,
-          engineUsed: engine,
-          code: err?.code || 'translate-failed',
-          error: redactSecret(err?.message || '翻译失败', aiConfig?.apiKey || '')
-        };
-      } finally {
-        if (deltaTimer) { clearTimeout(deltaTimer); deltaTimer = null; }
-        release();
-      }
-    }
-
-    if (request.method === 'beta.abortTranslate') {
-      const reqId = typeof request.reqId === 'string' ? request.reqId.trim() : '';
-      let aborted = false;
-      if (reqId && clientTranslateAborts.has(reqId)) {
-        const ctrl = clientTranslateAborts.get(reqId);
-        clientTranslateAborts.delete(reqId);
-        try { ctrl.abort(); } catch {}
-        aborted = true;
-      }
-      return { ok: true, aborted };
-    }
-
-    if (request.method === 'beta.translateBatch') {
-      const cur = ctx.settings.get();
-      if (cur.betaThinkingTranslate !== true || cur.betaActivityTranslate !== true) {
-        return { ok: false, results: [], code: 'disabled', error: '同步翻译步骤与命令摘要未启用' };
-      }
-      // Trust boundary: the renderer sends at most 16 short rows per request.
-      const texts = (Array.isArray(request.texts) ? request.texts : [])
-        .slice(0, 16)
-        .map(t => (typeof t === 'string' ? t.slice(0, 500) : ''));
-      if (!texts.length) return { ok: true, results: [], engineUsed: '' };
-      const reqId = typeof request.reqId === 'string' && request.reqId.trim() ? request.reqId.trim() : `trb-${Date.now()}`;
-      const targetLang = typeof request.targetLang === 'string' && request.targetLang.trim()
-        ? request.targetLang.trim()
-        : (cur.language || 'zh-CN');
-      const { ok: engineOk, engine, aiConfig, code, error } = resolveTranslateEngine(cur);
-      if (!engineOk) return { ok: false, results: [], engineUsed: engine, code, error };
-      const { ctrl, release } = registerClientAbort(clientTranslateAborts, reqId);
-      try {
-        const res = await thinkingTranslator.translateBatch({
-          items: texts,
-          targetLang,
-          engine,
-          aiConfig,
-          signal: ctrl.signal
-        });
-        return {
-          ok: true,
-          results: (Array.isArray(res?.results) ? res.results : []).map(r => ({
-            text: typeof r?.text === 'string' ? r.text : '',
-            cached: Boolean(r?.cached),
-            skipped: Boolean(r?.skipped)
-          })),
-          engineUsed: engine
-        };
-      } catch (err) {
-        if (err?.name === 'AbortError' || err?.code === 'ABORT_ERR' || ctrl.signal.aborted) {
-          return { ok: false, aborted: true, results: [], engineUsed: engine, error: 'Request aborted' };
-        }
-        return {
-          ok: false,
-          results: [],
-          engineUsed: engine,
-          code: err?.code || 'translate-failed',
-          error: redactSecret(err?.message || '翻译失败', aiConfig?.apiKey || '')
-        };
-      } finally {
-        release();
-      }
-    }
-
-    if (request.method === 'beta.clearTranslateCache') {
-      thinkingTranslator.purgeCache();
-      return { ok: true };
     }
 
     if (request.method === 'beta.predictIntent') {

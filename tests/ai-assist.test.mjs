@@ -14,13 +14,7 @@ import {
   validateAiEndpoint
 } from '../lib/ai-provider.mjs';
 import { createAiProvidersStore, formatModelRef, parseModelRef } from '../lib/ai-providers-store.mjs';
-import {
-  createThinkingTranslator,
-  mapTargetLang,
-  maskTechnicalMarkdown,
-  shouldSkipTranslation,
-  unmaskTechnicalMarkdown
-} from '../lib/translator.mjs';
+import { mapTargetLang, maskTechnicalMarkdown, unmaskTechnicalMarkdown } from '../lib/translator.mjs';
 import {
   buildMinimalContextSummary,
   createIntentPredictor,
@@ -277,156 +271,19 @@ test('provider edits preserve keychain-backed API keys when the credential vault
   }
 });
 
-test('translator masks code/paths/URLs, falls back across Google HTML -> GTX -> Edge, and supports yue/CJK skip rules', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'agy-translator-'));
-  try {
-    assert.equal(mapTargetLang('yue').edge, 'zh-Hant');
-    assert.equal(shouldSkipTranslation('这段中文里面有 `const x = 1` 和 JSON API', 'zh-CN'), true);
-    assert.equal(shouldSkipTranslation('Inspect `src/app/main.ts` and check https://example.com/docs.', 'zh-CN'), false);
-
-    const sample = 'Check `npm run test` in `/Users/dev/app.mjs` and https://example.com/api:\n```js\nconst a = 1;\n```';
-    const masked = maskTechnicalMarkdown(sample);
-    assert.equal(masked.masked.includes('npm run test'), false);
-    assert.equal(masked.masked.includes('/Users/dev/app.mjs'), false);
-    assert.equal(masked.masked.includes('const a = 1;'), false);
-    const unmasked = unmaskTechnicalMarkdown(masked.masked.replace('Check', '检查').replace('and', '和'), masked.tokens);
-    assert.equal(unmasked.ok, true);
-    assert.ok(unmasked.text.includes('`npm run test`'));
-    assert.ok(unmasked.text.includes('/Users/dev/app.mjs'));
-    assert.ok(unmasked.text.includes('https://example.com/api:'));
-    assert.ok(unmasked.text.includes('const a = 1;'));
-
-    // Simulate Google HTML failing (503), Google GTX failing (429), and Microsoft Edge succeeding!
-    const hitUrls = [];
-    const translator = createThinkingTranslator({
-      dataDir: dir,
-      fetcher: async (url, init) => {
-        hitUrls.push(url);
-        if (url.includes('translateHtml')) return { ok: false, status: 503 };
-        if (url.includes('translate_a/single')) return { ok: false, status: 429 };
-        if (url.includes('edge.microsoft.com')) {
-          const [input] = JSON.parse(init.body);
-          return {
-            ok: true,
-            status: 200,
-            json: async () => [{ translations: [{ text: input.replace('Verify logic in', '核对逻辑位于') }] }]
-          };
-        }
-        throw new Error(`Unexpected URL ${url}`);
-      }
-    });
-
-    const first = await translator.translate({
-      text: 'Verify logic in `packages/core/catalog.mjs`',
-      targetLang: 'zh-CN',
-      engine: 'free'
-    });
-    assert.equal(first.ok, true);
-    assert.equal(first.transport, 'edge');
-    assert.equal(first.text, '核对逻辑位于 `packages/core/catalog.mjs`');
-    assert.equal(hitUrls.length, 3);
-
-    // Second call hits persistent cache (0 network calls)
-    const second = await translator.translate({
-      text: 'Verify logic in `packages/core/catalog.mjs`',
-      targetLang: 'zh-CN',
-      engine: 'free'
-    });
-    assert.equal(second.cached, true);
-    assert.equal(hitUrls.length, 3);
-
-    translator.purgeCache();
-    assert.equal(existsSync(translator.cachePath), false);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
+test('shared translation helpers preserve code, paths and URLs, and map Cantonese', () => {
+  assert.equal(mapTargetLang('yue').edge, 'zh-Hant');
+  const sample = 'Check `npm run test` in /Users/dev/app.mjs and https://example.com/api:\n```js\nconst a = 1;\n```';
+  const { masked, tokens } = maskTechnicalMarkdown(sample);
+  for (const value of ['npm run test', '/Users/dev/app.mjs', 'https://example.com/api', 'const a = 1;']) {
+    assert.equal(masked.includes(value), false);
   }
+  const restored = unmaskTechnicalMarkdown(masked.replace('Check', '检查'), tokens);
+  assert.equal(restored.ok, true);
+  assert.equal(restored.text, sample.replace('Check', '检查'));
 });
 
-test('thinking translator batches short rows into one free request per 16 items and serves repeats from cache', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'agy-batch-'));
-  try {
-    const batchSizes = [];
-    const translator = createThinkingTranslator({
-      dataDir: dir,
-      fetcher: async (url, init) => {
-        if (!url.includes('translateHtml')) throw new Error(`Unexpected URL ${url}`);
-        const [[list]] = JSON.parse(init.body);
-        batchSizes.push(list.length);
-        return { ok: true, status: 200, json: async () => [list.map(s => `译:${s}`)] };
-      }
-    });
-
-    const rows = ['Read `packages/core/catalog.mjs`', 'Run npm test'];
-    const first = await translator.translateBatch({ items: rows, targetLang: 'zh-CN', engine: 'free' });
-    assert.deepEqual(first.results.map(r => r.text), ['译:Read `packages/core/catalog.mjs`', '译:Run npm test']);
-    assert.deepEqual(batchSizes, [2]);
-
-    const repeat = await translator.translateBatch({ items: rows, targetLang: 'zh-CN', engine: 'free' });
-    assert.ok(repeat.results.every(r => r.cached === true));
-    assert.deepEqual(batchSizes, [2], 'cached rows must not reach the network');
-
-    const many = Array.from({ length: 17 }, (_, i) => `Step ${i}`);
-    const big = await translator.translateBatch({ items: many, targetLang: 'zh-CN', engine: 'free' });
-    assert.equal(big.results.length, 17);
-    assert.deepEqual(batchSizes, [2, 16, 1]);
-    translator.purgeCache();
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test('beta.translateBatch refuses unless thinking and activity translation are both on, then forwards at most 16 rows', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'agy-chatflow-batch-'));
-  try {
-    const dataDir = join(root, 'data');
-    const appDir = join(root, 'app');
-    const settings = createSettingsStore(dataDir);
-    const bus = createHookBus();
-    const batchCalls = [];
-    await registerChatFlow(bus, {
-      home: root,
-      pluginRoot: REPO_ROOT,
-      dataDir,
-      appDir,
-      settings,
-      vault: null,
-      translator: {
-        async translate() {
-          return { ok: true, text: '', engine: 'free', cached: false };
-        },
-        async translateBatch({ items }) {
-          batchCalls.push(items);
-          return { ok: true, results: items.map(t => ({ text: `译：${t}`, cached: false, skipped: false })) };
-        },
-        purgeCache() {}
-      }
-    });
-
-    const req = { method: 'beta.translateBatch', reqId: 'trb-1', texts: ['Run npm test', 'Read a.mjs'] };
-    settings.set({ betaThinkingTranslate: true });
-    const off = await bus.dispatchRpc('beta.translateBatch', req);
-    assert.equal(off.reply.ok, false);
-    assert.equal(off.reply.code, 'disabled');
-    assert.equal(batchCalls.length, 0);
-
-    settings.set({ betaActivityTranslate: true });
-    const on = await bus.dispatchRpc('beta.translateBatch', req);
-    assert.equal(on.reply.ok, true);
-    assert.deepEqual(on.reply.results.map(r => r.text), ['译：Run npm test', '译：Read a.mjs']);
-    assert.equal(batchCalls.length, 1);
-
-    await bus.dispatchRpc('beta.translateBatch', {
-      method: 'beta.translateBatch',
-      reqId: 'trb-2',
-      texts: Array.from({ length: 40 }, (_, i) => `Step ${i}`)
-    });
-    assert.equal(batchCalls.at(-1).length, 16);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
-
-test('intent predictor strips noise, deduplicates concurrent calls, and chat-flow HookBus streams & purges cleanly', async () => {
+test('intent predictor strips noise and deduplicates concurrent calls', async () => {
   const summary = buildMinimalContextSummary({
     turns: [
       {
@@ -459,56 +316,60 @@ test('intent predictor strips noise, deduplicates concurrent calls, and chat-flo
   assert.equal(llmCalls, 1);
   assert.equal(r1.suggestion, '继续运行完整回归测试');
   assert.equal(r2.suggestion, '继续运行完整回归测试');
+});
 
-  // Verify chat-flow HookBus beta.* RPC integration
+test('chat-flow beta RPCs no longer register translation and still cancel predictions', async () => {
   const root = mkdtempSync(join(tmpdir(), 'agy-chatflow-beta-'));
+  const dataDir = join(root, 'data');
+  const settings = createSettingsStore(dataDir);
+  const bus = createHookBus();
+  const aiProvidersStore = createAiProvidersStore(dataDir, { vault: null });
+  const { provider } = aiProvidersStore.upsert({ name: 'Local', protocol: 'openai', baseUrl: 'http://127.0.0.1:11434/v1', models: ['m'] });
+  const signals = [];
   try {
-    const dataDir = join(root, 'data');
-    const appDir = join(root, 'app');
-    const settings = createSettingsStore(dataDir);
-    const bus = createHookBus();
-    let purgedCount = 0;
-    const pushedEvals = [];
-
     await registerChatFlow(bus, {
       home: root,
       pluginRoot: REPO_ROOT,
       dataDir,
-      appDir,
+      appDir: join(root, 'app'),
       settings,
       vault: null,
-      translator: {
-        async translate({ text, onDelta }) {
-          onDelta?.('译：', '译：');
-          onDelta?.(text, `译：${text}`);
-          return { ok: true, text: `译：${text}`, engine: 'free', cached: false };
-        },
-        purgeCache() { purgedCount++; }
+      aiProvidersStore,
+      intentPredictor: {
+        predict({ signal }) {
+          signals.push(signal);
+          return new Promise(resolve => {
+            signal.addEventListener('abort', () => resolve({ ok: false, aborted: true }), { once: true });
+          });
+        }
       }
     });
 
-    // Disabled by default -> rejects translation cleanly
-    const blocked = await bus.dispatchRpc('beta.translateThinking', { method: 'beta.translateThinking', text: 'Hello world' });
-    assert.equal(blocked.reply.ok, false);
-    assert.equal(blocked.reply.code, 'disabled');
+    for (const method of ['beta.translateThinking', 'beta.translateBatch', 'beta.abortTranslate', 'beta.clearTranslateCache']) {
+      assert.equal(bus.canHandleRpc(method), false, method);
+      assert.equal((await bus.dispatchRpc(method, { method })).handled, false, method);
+    }
+    for (const method of ['beta.ensureLoaded', 'beta.providersList', 'beta.providerSave', 'beta.providerDelete', 'beta.aiListModels', 'beta.aiTest']) {
+      assert.equal(bus.canHandleRpc(method), true, method);
+    }
 
-    // Enable -> streams delta via pushClientEval
-    settings.set({ betaThinkingTranslate: true });
-    const translated = await bus.dispatchRpc(
-      'beta.translateThinking',
-      { method: 'beta.translateThinking', reqId: 'tr-1', text: 'Step one' },
-      { pushClientEval: async expr => { pushedEvals.push(expr); return {}; } }
-    );
-    assert.equal(translated.reply.ok, true);
-    assert.equal(translated.reply.text, '译：Step one');
-    assert.ok(pushedEvals.some(e => e.includes('__agyBetaTranslateDelta') && e.includes('tr-1')));
-
-    // Turning betaThinkingTranslate off triggers settings.changed hook -> purges cache automatically
+    const rpc = (method, payload = {}, clientId = 'first') => bus.dispatchRpc(method, { method, ...payload }, { clientId });
+    const req = { reqId: 'same' };
+    assert.equal((await rpc('beta.predictIntent', req)).reply.code, 'disabled');
+    settings.set({ betaComposerPredict: true, betaAiPredictModel: formatModelRef(provider.id, 'm') });
+    const first = rpc('beta.predictIntent', req);
+    const second = rpc('beta.predictIntent', req, 'second');
+    assert.equal(signals.length, 2);
+    assert.equal((await rpc('beta.abortPredict', req)).reply.aborted, true);
+    assert.equal((await first).reply.aborted, true);
+    assert.equal(signals[1].aborted, false);
     const prev = settings.get();
-    const next = settings.set({ betaThinkingTranslate: false });
-    bus.runSync('settings.changed', next, { prev, patch: { betaThinkingTranslate: false } });
-    assert.equal(purgedCount, 1);
+    const patch = { betaComposerPredict: false };
+    bus.runSync('settings.changed', settings.set(patch), { prev, patch });
+    assert.equal(signals[1].aborted, true);
+    assert.equal((await second).reply.aborted, true);
   } finally {
+    await bus.unload('chat-flow');
     rmSync(root, { recursive: true, force: true });
   }
 });
@@ -570,7 +431,7 @@ test('completion requests drop rejected temperature and switch to max_completion
   await assert.rejects(completeText({ provider: 'openai', baseUrl: 'http://127.0.0.1:11434/v1', model: 'm', prompt: 'hi', temperature: 0.2, fetcher: other }), /bad model/);
 });
 
-test('provider thinking "off" sends reasoning_effort none only to OpenAI-compatible translation and prediction calls', async () => {
+test('provider thinking "off" sends reasoning_effort none only to OpenAI-compatible calls, including prediction', async () => {
   const root = mkdtempSync(join(tmpdir(), 'agy-thinking-'));
   try {
     const dataDir = join(root, 'data');
@@ -600,40 +461,7 @@ test('provider thinking "off" sends reasoning_effort none only to OpenAI-compati
     bodies.length = 0;
     const aiConfig = { provider: 'openai', baseUrl: 'http://127.0.0.1:11434/v1', model: 'qwen3.5:4b', apiKey: '', thinking: 'off', fetcher };
     await createIntentPredictor().predict({ conversationId: 'c', turnId: 't', turns: [{ user: '修好了吗', assistant: '已修好' }], language: 'zh-CN', aiConfig });
-    const translator = createThinkingTranslator({ dataDir: join(root, 'tr') });
-    await translator.translate({ text: 'Checking the failing test', targetLang: 'zh-CN', engine: 'ai', aiConfig });
-    await translator.translateBatch({ items: ['Run npm test'], targetLang: 'zh-CN', engine: 'ai', aiConfig });
-    assert.deepEqual(bodies.map(b => b.reasoning_effort), ['none', 'none', 'none']);
-
-    // Empty stream/completion output (when thinking exhausted budget) must not poison the disk cache.
-    const emptyThenOkTranslator = createThinkingTranslator({ dataDir: join(root, 'tr-empty') });
-    let emptyCalls = 0;
-    const emptyFirst = await emptyThenOkTranslator.translate({
-      text: 'Inspecting cache behavior',
-      targetLang: 'zh-CN',
-      engine: 'ai',
-      aiConfig: {
-        provider: 'openai',
-        baseUrl: 'http://127.0.0.1:11434/v1',
-        model: 'qwen3.5:4b',
-        apiKey: '',
-        thinking: 'default',
-        fetcher: async () => {
-          emptyCalls += 1;
-          return { ok: true, status: 200, headers: new Map([['content-type', 'application/json']]), json: async () => ({ choices: [{ message: { content: '' } }] }) };
-        }
-      }
-    });
-    assert.equal(emptyFirst.text, '');
-    assert.equal(emptyCalls, 1);
-    const recovered = await emptyThenOkTranslator.translate({
-      text: 'Inspecting cache behavior',
-      targetLang: 'zh-CN',
-      engine: 'ai',
-      aiConfig
-    });
-    assert.equal(recovered.cached, false);
-    assert.equal(recovered.text, '继续');
+    assert.deepEqual(bodies.map(b => b.reasoning_effort), ['none']);
 
     // A server that rejects the parameter gets one retry without it.
     const retried = [];
@@ -651,11 +479,10 @@ test('provider thinking "off" sends reasoning_effort none only to OpenAI-compati
     assert.equal(connRes.ok, true);
     assert.equal(bodies[0]?.reasoning_effort, 'none');
 
-    // chat-flow forwards the provider's setting into both translation and prediction aiConfig, and purges caches on provider save.
+    // chat-flow forwards the provider's setting into prediction aiConfig, and purges the prediction cache on provider save.
     const settings = createSettingsStore(dataDir);
     const bus = createHookBus();
     const seen = [];
-    let purgedTranslate = 0;
     let purgedPredict = 0;
     await registerChatFlow(bus, {
       home: root,
@@ -664,21 +491,26 @@ test('provider thinking "off" sends reasoning_effort none only to OpenAI-compati
       appDir: join(root, 'app'),
       settings,
       vault: null,
-      translator: { async translate({ aiConfig: cfg }) { seen.push(cfg.thinking); return { ok: true, text: 'x' }; }, purgeCache() { purgedTranslate += 1; } },
       intentPredictor: { async predict({ aiConfig: cfg }) { seen.push(cfg.thinking); return { ok: true, suggestion: 'x' }; }, purgeCache() { purgedPredict += 1; } }
     });
     const ref = formatModelRef(local.provider.id, 'qwen3.5:4b');
-    settings.set({ betaThinkingTranslate: true, betaThinkingEngine: 'ai', betaComposerPredict: true, betaAiModel: ref });
-    await bus.dispatchRpc('beta.translateThinking', { method: 'beta.translateThinking', reqId: 'tr-1', text: 'Step one' });
-    await bus.dispatchRpc('beta.predictIntent', { method: 'beta.predictIntent', reqId: 'pr-1', turns: [] });
-    assert.deepEqual(seen, ['off', 'off']);
+    settings.set({ betaComposerPredict: true, betaAiPredictModel: ref });
+    const prediction = await bus.dispatchRpc('beta.predictIntent', { method: 'beta.predictIntent', reqId: 'pr-1', turns: [] });
+    assert.equal(prediction.reply.suggestion, 'x');
+    assert.deepEqual(seen, ['off']);
     const saveRes = await bus.dispatchRpc('beta.providerSave', {
       method: 'beta.providerSave',
       provider: { id: local.provider.id, name: 'Ollama', protocol: 'openai', baseUrl: 'http://127.0.0.1:11434/v1', models: ['qwen3.5:4b'], thinking: 'default' }
     });
     assert.equal(saveRes.reply.ok, true);
-    assert.equal(purgedTranslate, 1);
     assert.equal(purgedPredict, 1);
+
+    settings.set({ betaAiModel: ref });
+    const removed = await bus.dispatchRpc('beta.providerDelete', { method: 'beta.providerDelete', providerId: local.provider.id });
+    assert.equal(removed.reply.removed, true);
+    assert.equal(removed.reply.settings.betaAiPredictModel, '');
+    assert.equal(removed.reply.settings.betaAiModel, '');
+    assert.equal(purgedPredict, 2);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

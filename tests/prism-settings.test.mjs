@@ -230,7 +230,7 @@ function createHarness({ initialOptions = {}, requestHandler = async () => ({}),
   };
 }
 
-test('new settings keys validate enums, booleans, prompt cap, and reject invalid inputs', () => {
+test('new settings keys validate enums and booleans and reject invalid inputs', () => {
   const dir = mkdtempSync(join(tmpdir(), 'agy-prism-settings-'));
   try {
     const store = createSettingsStore(dir);
@@ -256,11 +256,7 @@ test('new settings keys validate enums, booleans, prompt cap, and reject invalid
       contextStyle: ['ring', 'vial'],
       scrollBottomMotion: ['native', 'smooth'],
       mascotMode: ['off', 'crab', 'cat', 'pack'],
-      linkTarget: ['builtin', 'external'],
-      thoughtTranslate: ['off', 'machine', 'ai'],
-      thoughtTrigger: ['preload', 'expand'],
-      thoughtView: ['immersive', 'bilingual'],
-      thoughtStyle: ['technical', 'concise', 'custom']
+      linkTarget: ['builtin', 'external']
     };
     for (const [key, values] of Object.entries(validEnumSamples)) {
       for (const v of values) {
@@ -282,11 +278,6 @@ test('new settings keys validate enums, booleans, prompt cap, and reject invalid
       assert.equal(store.set({ [key]: false })[key], false);
     }
 
-    // thoughtCustomPrompt trim & 2000-char cap
-    const longPrompt = `  ${'x'.repeat(2400)}  `;
-    assert.equal(store.set({ thoughtCustomPrompt: longPrompt }).thoughtCustomPrompt.length, 2000);
-    assert.equal(store.set({ thoughtCustomPrompt: '  keep paths  ' }).thoughtCustomPrompt, 'keep paths');
-
     // Invalid types and out-of-range rejections without mutating persisted settings
     const before = readFileSync(join(dir, 'settings.json'), 'utf8');
     const badPayloads = [
@@ -307,12 +298,6 @@ test('new settings keys validate enums, booleans, prompt cap, and reject invalid
       { scrollBottomMotion: 'elastic' },
       { mascotMode: 'dog' },
       { linkTarget: 'new-window' },
-      { thoughtTranslate: 'deepl' },
-      { thoughtTrigger: 'always' },
-      { thoughtView: 'split' },
-      { thoughtStyle: 'casual' },
-      { thoughtCustomPrompt: 123 },
-      { thoughtCustomPrompt: null },
       { smoothCaret: 'true' },
       { homeStudio: 1 }
     ];
@@ -339,7 +324,7 @@ test('SCENE_PRESETS are frozen, transition cleanly across presets, and native pr
       multiAccount: true,
       proxyEnabled: true,
       proxyUrl: 'http://user:pass@127.0.0.1:7897',
-      thoughtTranslate: 'machine'
+      translateSessionTitles: true
     });
 
     const ultra = store.set(SCENE_PRESETS.ultra);
@@ -376,12 +361,12 @@ test('SCENE_PRESETS are frozen, transition cleanly across presets, and native pr
     assert.equal(native.motionLevel, DEFAULT_SETTINGS.motionLevel);
     assert.equal(native.ambientIntensity, DEFAULT_SETTINGS.ambientIntensity);
     assert.equal(native.mascotMode, DEFAULT_SETTINGS.mascotMode);
-    // Preserves language, account, proxy, and thought settings
+    // Preserves language, account, proxy, and session title settings
     assert.equal(native.language, 'ja');
     assert.equal(native.multiAccount, true);
     assert.equal(native.proxyEnabled, true);
     assert.equal(native.proxyUrl, 'http://user:pass@127.0.0.1:7897');
-    assert.equal(native.thoughtTranslate, 'machine');
+    assert.equal(native.translateSessionTitles, true);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -596,75 +581,6 @@ test('prism-panels.js renders CategoryFilter, ScenePresetBar, Optics, and Workbe
   assert.equal(h.headNodes[0].removed, true);
 });
 
-test('ThoughtSettingsSection supports diagnostics, cache clear, custom prompt, and AI provider management', async () => {
-  const h = createHarness({
-    initialOptions: { thoughtTranslate: 'ai', thoughtStyle: 'custom', thoughtCustomPrompt: 'Initial prompt' },
-    requestHandler: async (method, payload) => {
-      if (method === 'thought.diagnose') {
-        return { ok: true, latencyMs: 42, proxyActive: true, proxyUrl: 'http://127.0.0.1:7897', upstreamOk: true, message: 'OK' };
-      }
-      if (method === 'thought.clearCache') {
-        return { ok: true, cleared: 17 };
-      }
-      if (method === 'thought.profiles.get') {
-        return {
-          ok: true,
-          activeProfileId: 'p1',
-          profiles: [{ id: 'p1', name: 'Local Ollama', baseUrl: 'http://127.0.0.1:11434/v1', apiKey: '', model: 'qwen2.5' }],
-          cacheEntries: 3
-        };
-      }
-      if (method === 'thought.models') {
-        return { ok: true, models: ['qwen2.5', 'llama3.2'] };
-      }
-      if (method === 'thought.profiles.save') {
-        return { ok: true, activeProfileId: 'p1', profiles: [{ id: 'p1', ...payload.profile }] };
-      }
-      if (method === 'thought.translate') {
-        return { ok: true, translated: '检查边界条件并验证输出。', model: 'qwen2.5' };
-      }
-      if (method === 'thought.profiles.delete') {
-        return { ok: true, activeProfileId: '', profiles: [] };
-      }
-      return { ok: true };
-    }
-  });
-
-  h.render(h.panels.ThoughtSettingsSection);
-  await h.flushEffects();
-  const tree1 = h.render(h.panels.ThoughtSettingsSection);
-  assert.ok(h.findByTestId(tree1, 'agy-thought-profiles-card'));
-  assert.ok(h.collectText(h.findByTestId(tree1, 'agy-thought-privacy-notice')).includes('0600'));
-
-  const customPromptEl = h.findByTestId(tree1, 'agy-thought-custom-prompt');
-  assert.ok(customPromptEl);
-  customPromptEl.props.onChange({ target: { value: '  concise notes  ' } });
-  await Promise.resolve();
-  assert.equal(h.getOptions().thoughtCustomPrompt, 'concise notes');
-
-  h.findByTestId(tree1, 'agy-thought-diagnose-btn').props.onClick();
-  h.findByTestId(tree1, 'agy-thought-clear-cache-btn').props.onClick();
-  h.findByTestId(tree1, 'agy-thought-fetch-models').props.onClick();
-  h.findByTestId(tree1, 'agy-thought-test-btn').props.onClick();
-  await h.flushMicrotasks();
-
-  const tree2 = h.render(h.panels.ThoughtSettingsSection);
-  const diagText = h.collectText(h.findByTestId(tree2, 'agy-thought-diagnose-result'));
-  assert.ok(diagText.includes('42ms'));
-  assert.ok(diagText.includes('http://127.0.0.1:7897'));
-  assert.ok(h.collectText(h.findByTestId(tree2, 'agy-thought-cache-feedback')).includes('17'));
-  assert.equal(h.findAll(tree2, n => n.props?.['data-testid'] === 'agy-thought-model-chip').length, 2);
-  assert.ok(h.collectText(h.findByTestId(tree2, 'agy-thought-test-result')).includes('检查边界条件并验证输出'));
-
-  h.findByTestId(tree2, 'agy-thought-profile-save').props.onClick();
-  await h.flushMicrotasks();
-  const tree3 = h.render(h.panels.ThoughtSettingsSection);
-  h.findByTestId(tree3, 'agy-thought-profile-delete-p1').props.onClick();
-  await h.flushMicrotasks();
-  assert.ok(h.requests.some(r => r.method === 'thought.profiles.save'));
-  assert.ok(h.requests.some(r => r.method === 'thought.profiles.delete'));
-});
-
 test('BetaAndArchiveSection & ConfigBackupSection invoke archive, export, and import IPC flows', async () => {
   const clipboardLog = [];
   const downloads = [];
@@ -863,7 +779,6 @@ test('5-locale resolution (zh-CN, zh-TW, yue, en, ja), zero middle-dots, no ESM 
       () => h.render(h.panels.ScenePresetBar),
       () => h.render(h.panels.OpticsSettingsSection),
       () => h.render(h.panels.WorkbenchSettingsSection),
-      () => h.render(h.panels.ThoughtSettingsSection),
       () => h.render(h.panels.BetaAndArchiveSection),
       () => h.render(h.panels.ConfigBackupSection)
     ]) {

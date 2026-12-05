@@ -907,18 +907,17 @@ test('Effort Slider never mounts inside non-model popovers (New Project/SSH, Ove
   wb.dispose();
 });
 
-test('Thought Translator supports expand vs preload trigger, immersive vs bilingual views, file pills, and lossless session title restore', async () => {
+test('Old thought options cannot translate chat thinking, but session title translation remains independent', async () => {
   const dom = createMockDom();
   const { document } = dom;
 
   const calls = [];
-  const openEditorCalls = [];
   const opts = {
     enabled: true,
     language: 'zh-CN',
-    thoughtTranslate: 'machine',
-    thoughtTrigger: 'expand',
-    thoughtView: 'bilingual',
+    thoughtTranslate: 'ai',
+    thoughtTrigger: 'preload',
+    thoughtView: 'immersive',
     translateSessionTitles: true
   };
 
@@ -942,6 +941,7 @@ test('Thought Translator supports expand vs preload trigger, immersive vs biling
   rowEn.setAttribute('data-testid', 'conversation-row-sidebar');
   const linkEn = document.createElement('a');
   linkEn.setAttribute('href', '/c/c-en');
+  linkEn.setAttribute('title', 'Original tooltip');
   linkEn.textContent = 'Refactor login middleware';
   rowEn.appendChild(linkEn);
 
@@ -960,18 +960,8 @@ test('Thought Translator supports expand vs preload trigger, immersive vs biling
     state: () => ({ conversationId: 'conv-1', workspaceUri: 'file:///repo' }),
     request: async (method, payload) => {
       calls.push({ method, payload });
-      if (method === 'thought.translate') {
-        return {
-          ok: true,
-          translated: '仔细检查 foo/bar.ts#L12 和 /abs/path.py:42 以及 C:\\src\\100%.ts:19:7 和 D:/project/a#b.ts:42:2，参考 https://example.com/a.ts。\n\n然后验证测试。'
-        };
-      }
       if (method === 'thought.translateTitles') {
         return { ok: true, translations: { 'c-en': '重构登录中间件' } };
-      }
-      if (method === 'file.openEditor') {
-        openEditorCalls.push(payload);
-        return { ok: true };
       }
       return { ok: true };
     }
@@ -979,74 +969,38 @@ test('Thought Translator supports expand vs preload trigger, immersive vs biling
 
   await flush();
 
-  // In 'expand' mode while collapsed -> thought.translate MUST NOT fire
-  assert.equal(calls.filter(c => c.method === 'thought.translate').length, 0);
-
-  // Session titles: non-CJK translated, CJK skipped
-  const titleCall = calls.find(c => c.method === 'thought.translateTitles');
-  assert.ok(titleCall);
-  assert.deepEqual(JSON.parse(JSON.stringify(titleCall.payload.items)), [{ id: 'c-en', title: 'Refactor login middleware' }]);
+  // Legacy preload on a completed, collapsed block must send only the title.
+  assert.deepEqual(JSON.parse(JSON.stringify(calls)), [{
+    method: 'thought.translateTitles',
+    payload: { items: [{ id: 'c-en', title: 'Refactor login middleware' }], mode: 'machine', targetLang: 'zh-CN' }
+  }]);
   assert.equal(linkEn.textContent, '重构登录中间件');
   assert.equal(linkZh.textContent, '修复登录中间件权限');
 
-  // Switch to 'preload' while still collapsed -> auto pre-translates latest finished block!
-  wb.sync({ ...opts, thoughtTrigger: 'preload' });
-  await flush();
-  assert.equal(calls.filter(c => c.method === 'thought.translate').length, 1);
-
-  // Expand thinking block -> displays bilingual pairs with ZERO mutation to originalTextNode!
+  // Neither manual sync nor the old mutation/click triggers may send the body.
+  wb.sync({ ...opts, thoughtTranslate: 'machine', thoughtTrigger: 'expand' });
   trigger.setAttribute('aria-expanded', 'true');
-  wb.sync({ ...opts, thoughtTrigger: 'expand', thoughtView: 'bilingual' });
-  await flush();
+  trigger.click();
+  dom.notifyMutations([{ type: 'attributes', target: trigger }]);
+  await new Promise(resolve => setTimeout(resolve, 30));
+  wb.sync({ ...opts, thoughtTranslate: 'machine', thoughtTrigger: 'expand' });
+  assert.equal(calls.length, 1);
+  assert.equal(body.firstChild, originalTextNode);
   assert.equal(originalTextNode.nodeValue, 'Inspect foo/bar.ts#L12 and /abs/path.py:42 carefully.\n\nThen verify tests.');
-  const box = thinkingContainer.querySelector('[data-agy-thought-box="1"]');
-  assert.ok(box);
-  assert.equal(box.getAttribute('translate'), 'no');
-  assert.equal(box.getAttribute('data-agy-no-translate'), 'true');
-  assert.equal(box.getAttribute('data-view'), 'bilingual');
-  assert.equal(box.querySelectorAll('[data-agy-thought-pair="1"]').length, 2);
-
-  // File path pills clickable and invoke file.openEditor with line numbers (ignoring https URL)
-  const pills = box.querySelectorAll('[data-testid="agy-thought-file-pill"]');
-  assert.equal(pills.length, 4);
-  for (const pill of pills) pill.click();
-  await flush();
-  assert.equal(openEditorCalls.length, 4);
-  assert.equal(openEditorCalls[0].uri, 'file:///repo/foo/bar.ts');
-  assert.equal(openEditorCalls[0].line, 12);
-  assert.equal(openEditorCalls[1].uri, 'file:///abs/path.py');
-  assert.equal(openEditorCalls[1].line, 42);
-  assert.deepEqual(JSON.parse(JSON.stringify(openEditorCalls.slice(2))), [
-    { uri: 'file:///C:/src/100%25.ts', line: 19, column: 7, source: 'git' },
-    { uri: 'file:///D:/project/a%23b.ts', line: 42, column: 2, source: 'git' }
-  ]);
-
-  // Switch to 'immersive' view -> renders single translated body + toggle original button
-  wb.sync({ ...opts, thoughtTrigger: 'expand', thoughtView: 'immersive' });
-  assert.equal(box.getAttribute('data-view'), 'immersive');
-  assert.ok(box.querySelector('[data-testid="agy-thought-immersive-body"]'));
-  assert.equal(body.getAttribute('data-agy-thought-hidden'), '1');
-
-  // Clicking 译文 / 原文切换 reveals original body
-  box.querySelector('[data-testid="agy-thought-view-toggle"]').click();
   assert.equal(body.hasAttribute('data-agy-thought-hidden'), false);
+  assert.equal(thinkingContainer.querySelector('[data-agy-thought-box="1"]'), null);
 
   // Disabling translateSessionTitles restores 100% of original titles losslessly
   wb.sync({ ...opts, translateSessionTitles: false });
   assert.equal(linkEn.textContent, 'Refactor login middleware');
+  assert.equal(linkEn.getAttribute('title'), 'Original tooltip');
 
-  // Re-enable titles and verify thoughtTranslate: 'off' removes all overlays (0 B) and restores titles
-  wb.sync({ ...opts, translateSessionTitles: true });
-  assert.equal(linkEn.textContent, '重构登录中间件');
   wb.sync({ ...opts, thoughtTranslate: 'off' });
-  assert.equal(document.querySelectorAll('[data-agy-thought-box="1"]').length, 0);
-  assert.equal(linkEn.textContent, 'Refactor login middleware');
-
-  // Re-enable and verify dispose() restores original titles too
-  wb.sync({ ...opts, thoughtTranslate: 'machine', translateSessionTitles: true });
   assert.equal(linkEn.textContent, '重构登录中间件');
+  assert.equal(calls.length, 1);
   wb.dispose();
   assert.equal(linkEn.textContent, 'Refactor login middleware');
+  assert.equal(linkEn.getAttribute('title'), 'Original tooltip');
 });
 
 test('Code Block >= 48 lines folds/expands manually with scrollTop anchor compensation, and Inline Step Diff expands hunks', async () => {
@@ -1669,7 +1623,7 @@ test('Home Studio mounts 3 tabs with zero polling and unmounts cleanly; Chat Mod
   assert.equal(sidebar.querySelector('[data-testid="agy-chat-mode-wrap"]'), null);
 });
 
-test('Edge cases: Effort drag/keyboard, Thought retranslate, Binary Inline Diff, Mermaid/Audio/Pagination Omni, Chat DnD & zh-TW', async () => {
+test('Edge cases: Effort drag/keyboard, Binary Inline Diff, Mermaid/Audio/Pagination Omni, Chat DnD & zh-TW', async () => {
   const dom = createMockDom();
   const { document, localStorage } = dom;
 
@@ -1724,20 +1678,6 @@ test('Edge cases: Effort drag/keyboard, Thought retranslate, Binary Inline Diff,
   sidebar.appendChild(sRow);
   document.body.appendChild(sidebar);
 
-  // 3. Thinking block for retranslate force:true
-  const tWrap = document.createElement('div');
-  tWrap.setAttribute('data-testid', 'thinking-block');
-  const tTrig = document.createElement('button');
-  tTrig.setAttribute('data-testid', 'thinking-collapsible-trigger');
-  tTrig.setAttribute('aria-expanded', 'true');
-  tTrig.textContent = 'Thought for 2s';
-  const tBody = document.createElement('div');
-  tBody.setAttribute('data-testid', 'thinking-content');
-  tBody.textContent = 'Analyze binary diff';
-  tWrap.appendChild(tTrig);
-  tWrap.appendChild(tBody);
-  document.body.appendChild(tWrap);
-
   const rpcCalls = [];
   const wb = dom.createWorkbench({
     options: () => ({
@@ -1745,9 +1685,6 @@ test('Edge cases: Effort drag/keyboard, Thought retranslate, Binary Inline Diff,
       language: 'zh-TW',
       effortSlider: true,
       effortMemory: true,
-      thoughtTranslate: 'machine',
-      thoughtTrigger: 'expand',
-      thoughtView: 'immersive',
       inlineStepDiff: true,
       quickContextMenu: true,
       omniViewer: true,
@@ -1756,7 +1693,6 @@ test('Edge cases: Effort drag/keyboard, Thought retranslate, Binary Inline Diff,
     state: () => ({ conversationId: 'conv-edge', workspaceUri: 'file:///ws' }),
     request: async (method, payload) => {
       rpcCalls.push({ method, payload });
-      if (method === 'thought.translate') return { ok: true, translated: payload.force ? '重新分析二進位差異' : '分析二進位差異' };
       if (method === 'diff.inline') return { ok: true, binary: true, untracked: true, truncated: false, lines: [] };
       if (method === 'omni.open') {
         if (String(payload.uriOrPath).endsWith('.mp3')) return { ok: true, kind: 'audio', url: 'http://127.0.0.1:9999/stream/a?token=t', name: 'voice.mp3' };
@@ -1796,13 +1732,6 @@ test('Edge cases: Effort drag/keyboard, Thought retranslate, Binary Inline Diff,
   // Direct native click on High updates localStorage
   eBtns.high.click();
   assert.equal(JSON.parse(localStorage.getItem('agy.effortMemory.v1'))['gpt-astra'], 'high');
-
-  // Thought retranslate sends force: true and zh-TW renders Traditional labels
-  const retryBtn = tWrap.querySelector('[data-testid="agy-thought-retry"]');
-  assert.ok(retryBtn);
-  retryBtn.click();
-  await flush();
-  assert.equal(rpcCalls.some(c => c.method === 'thought.translate' && c.payload.force === true), true);
 
   // Binary + untracked inline diff notice
   binRow.querySelector('[data-testid="agy-inline-diff-toggle"]').click();

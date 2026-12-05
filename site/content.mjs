@@ -24,7 +24,7 @@ export const SITE_CONTENT = {
     lang: 'zh-CN',
     title: 'Antigravity Max — Antigravity 2.0 满血原生全能工作台',
     description:
-      'Antigravity 2.0 满血原生全能工作台增强插件：1 个核心 + 9 个模块，默认内置 agy-fast 加速引擎、原生辅助侧栏文件结构与原地编辑、1:1 Codex PowerSlider、AI 思考翻译与意图预测、双环额度水波浮窗与本地 53 周用量看板；顶栏 SSH 标签和内存优化默认安装，Prism 光学主题、多账号切换和免 TUN 代理按需安装。',
+      'Antigravity 2.0 满血原生全能工作台增强插件：1 个核心 + 9 个模块，默认内置 agy-fast 加速引擎、原生辅助侧栏文件结构与原地编辑、1:1 Codex PowerSlider、输入框意图预测、双环额度水波浮窗与本地 53 周用量看板；顶栏 SSH 标签和内存优化默认安装，Prism 光学主题、多账号切换和免 TUN 代理按需安装。',
     brand: 'Antigravity Max',
     altLangLabel: 'EN',
     altLangHref: '../',
@@ -42,7 +42,7 @@ export const SITE_CONTENT = {
       badgeNote: '零侵入本地插件',
       titleLine1: 'Antigravity 2.0 满血原生工作台',
       titleLine2: '装上即全能',
-      lead: '1 个核心 + 9 个模块，默认安装 6 个：默认内置 agy-fast 加速引擎、右侧原生文件结构与原地编辑、1:1 Codex PowerSlider、AI 思考翻译与意图预测、双环额度水波浮窗与本地 53 周看板；顶栏 SSH 标签和内存优化默认安装，Prism 光学、多账号和免 TUN 代理按需安装。',
+      lead: '1 个核心 + 9 个模块，默认安装 6 个：默认内置 agy-fast 加速引擎、右侧原生文件结构与原地编辑、1:1 Codex PowerSlider、输入框意图预测、双环额度水波浮窗与本地 53 周看板；顶栏 SSH 标签和内存优化默认安装，Prism 光学、多账号和免 TUN 代理按需安装。',
       primaryCta: '复制一句话，让 Agent 自动装好',
       primaryCtaCopied: '已复制安装指令，直接发给 Agent',
       secondaryLink: '查看命令行与 ZIP 安装',
@@ -191,7 +191,7 @@ export const SITE_CONTENT = {
         {
           id: 'codex',
           title: '全套类 Codex 旗舰工作流与 AI 辅助',
-          desc: '毫秒级本地 + SSH 会话全文搜索（⌘+⌥+F）、运行中会话铃铛与「优先事项」、拖拽会话跨项目移动或拖入输入框插入 @ 引用、长文本粘贴收成可编辑胶囊、1:1 Codex PowerSlider、AI 思考与步骤翻译、空闲输入框意图预测、/btw 子对话树与 /goal 悬浮目标栏。'
+          desc: '毫秒级本地 + SSH 会话全文搜索（⌘+⌥+F）、运行中会话铃铛与「优先事项」、拖拽会话跨项目移动或拖入输入框插入 @ 引用、长文本粘贴收成可编辑胶囊、1:1 Codex PowerSlider、空闲输入框意图预测、/btw 子对话树与 /goal 悬浮目标栏。'
         },
         {
           id: 'prism',
@@ -371,7 +371,7 @@ export const SITE_CONTENT = {
           tag: '',
           title: 'AI 思考翻译与意图预测、Codex PowerSlider、双环额度水波浮窗与长文本转附件',
           highlights: [
-            '新增 AI 思考实时流式/双语翻译、步骤与命令摘要批量翻译及空闲输入框灰字意图预测（Tab 填入），支持免登录 Google/Edge 或自定义 OpenAI / Responses / Anthropic / Gemini 供应商（密钥存系统钥匙串）。',
+            '此版本曾加入思考和步骤翻译（后续已移除），以及保留至今的输入框意图预测：配置自选 AI 供应商后，按 Tab 填入建议，不会自动发送。',
             '1:1 复刻 Codex 两段式弹簧 PowerSlider 推理档位弹层与极光粒子动效；模型旁新增 5h / 周限额单环与内外双环指示器及水波纹额度浮窗；长文本粘贴超阈值自动转为会话私有 pasted-N.txt 附件。',
             '把侧栏会话拖进输入框即可插入原生 @ 引用，并修复开启「重塑输入框卡片」后的语音按钮与录音高亮（感谢 @andrew05060414）；新增近期速度折线图、中文「万/亿」与人民币换算、CHECKPOINT 压缩计费及原生 update_steps 进度解析。',
             '新增窄窗口固定右侧概览、设置页搜索与重置二次确认、GitHub 更新限流 Atom 兜底、内置代理隧道与启动器 postUpdateMode；修复分屏与 /btw 未读残留、SSH :line:col 链接，并全面加固模块异常隔离、钥匙串清理与 SSH 远端边界。'
@@ -468,7 +468,7 @@ export const SITE_CONTENT = {
     lang: 'en',
     title: 'Antigravity Max — All-in-One Native Workbench for Antigravity 2.0',
     description:
-      'Flagship native workbench plugin for Antigravity 2.0: 1 core + 9 modules with the built-in agy-fast accelerator, native Side Panel File Tree with inline editing, 1:1 Codex PowerSlider, AI thinking translation & intent prediction, dual-ring wavy quota, and a local 53-week dashboard; native SSH tabs and memory tools ship by default. Prism optics, multi-account switching and the no-TUN proxy install on demand.',
+      'Flagship native workbench plugin for Antigravity 2.0: 1 core + 9 modules with the built-in agy-fast accelerator, native Side Panel File Tree with inline editing, 1:1 Codex PowerSlider, composer intent prediction, dual-ring wavy quota, and a local 53-week dashboard; native SSH tabs and memory tools ship by default. Prism optics, multi-account switching and the no-TUN proxy install on demand.',
     brand: 'Antigravity Max',
     altLangLabel: '中文',
     altLangHref: './zh/',
@@ -486,7 +486,7 @@ export const SITE_CONTENT = {
       badgeNote: 'Non-invasive local plugin',
       titleLine1: 'The flagship native workbench',
       titleLine2: 'for Antigravity 2.0',
-      lead: 'One core and nine modules, six installed by default: the built-in agy-fast accelerator, native Side Panel File Tree with inline editing, 1:1 Codex PowerSlider, AI thinking translation & intent prediction, dual-ring wavy quota, and local 53-week telemetry, with native SSH tabs and memory tools. Add Prism optics, multi-account switching and the no-TUN proxy on demand.',
+      lead: 'One core and nine modules, six installed by default: the built-in agy-fast accelerator, native Side Panel File Tree with inline editing, 1:1 Codex PowerSlider, composer intent prediction, dual-ring wavy quota, and local 53-week telemetry, with native SSH tabs and memory tools. Add Prism optics, multi-account switching and the no-TUN proxy on demand.',
       primaryCta: 'Copy one-line prompt for your Agent',
       primaryCtaCopied: 'Prompt copied — paste it to your Agent',
       secondaryLink: 'View CLI & ZIP install',
@@ -635,7 +635,7 @@ export const SITE_CONTENT = {
         {
           id: 'codex',
           title: 'Codex-style workflow suite & AI Assist',
-          desc: 'Millisecond local + SSH chat search (⌘+⌥+F), active-sessions bell & Priority list, drag chats across projects or into the composer as @ mentions, editable long-paste chips, 1:1 Codex PowerSlider, AI thinking/step translation, ghost-text intent prediction, /btw tree, and /goal bar.'
+          desc: 'Millisecond local + SSH chat search (⌘+⌥+F), active-sessions bell & Priority list, drag chats across projects or into the composer as @ mentions, editable long-paste chips, 1:1 Codex PowerSlider, ghost-text intent prediction, /btw tree, and /goal bar.'
         },
         {
           id: 'prism',
@@ -815,7 +815,7 @@ export const SITE_CONTENT = {
           tag: '',
           title: 'AI thinking translation & intent prediction, Codex PowerSlider, dual-ring wavy quota, and long-paste attachments',
           highlights: [
-            'Added streaming/bilingual thinking translation, batched step and command summary translation, and empty-composer ghost-text intent prediction (Tab to insert), backed by free Google/Edge Translate or custom OpenAI / Responses / Anthropic / Gemini providers in the OS keychain.',
+            'This release introduced thinking and activity translation (since removed), as well as composer intent prediction. Prediction still uses a configured AI provider; Tab inserts a suggestion without sending it.',
             'Replicated the 1:1 Codex two-stage spring-physics PowerSlider with Max aurora & particle effects; added an inline 5h / weekly single- or dual-ring quota indicator with an animated wavy popover; auto-attached long plain-text pastes as private pasted-N.txt files.',
             'Drop sidebar conversations onto the composer to insert @ mentions and fixed voice buttons with "Restyle composer card" on (thanks @andrew05060414); added a 14-request speed sparkline, Chinese 万/亿 units & live CNY rates, CHECKPOINT compaction usage, and native update_steps progress.',
             'Added narrow-window Overview pinning, live settings search & two-step Reset guard, GitHub Atom feed update fallback, built-in HTTP/SOCKS5 proxy tunneling, and launcher postUpdateMode; fixed split-pane and /btw unread state, SSH :line:col links, per-module script isolation, keychain purges, and SSH boundary checks.'

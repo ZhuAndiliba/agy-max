@@ -52,13 +52,13 @@ test('chat-flow package owns inline-images, workbench, chat-tree, and beta-ai sc
   assert.equal(CHAT_FLOW_DEFAULTS.conversationMove, true);
   assert.equal(CHAT_FLOW_DEFAULTS.btwSubtree, true);
   assert.equal(CHAT_FLOW_DEFAULTS.pinOverview, false);
-  assert.equal(CHAT_FLOW_DEFAULTS.betaThinkingTranslate, false);
+  assert.equal(Object.hasOwn(CHAT_FLOW_DEFAULTS, 'betaThinkingTranslate'), false);
   assert.equal(CHAT_FLOW_DEFAULTS.betaComposerPredict, false);
   assert.ok(CHAT_FLOW_KEYS.includes('goalBar'));
   assert.ok(CHAT_FLOW_KEYS.includes('conversationMove'));
   assert.ok(CHAT_FLOW_KEYS.includes('btwSubtree'));
   assert.ok(CHAT_FLOW_KEYS.includes('pinOverview'));
-  assert.ok(CHAT_FLOW_KEYS.includes('betaThinkingTranslate'));
+  assert.equal(CHAT_FLOW_KEYS.includes('betaThinkingTranslate'), false);
   assert.ok(CHAT_FLOW_KEYS.includes('betaComposerPredict'));
 });
 

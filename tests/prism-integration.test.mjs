@@ -21,7 +21,7 @@ test('Powertools includes Prism script factories in one compilable renderer payl
 
 test('renderer integration never enables unconnected services and preserves drafts', () => {
   const calls = [];
-  let options = { enabled: true, contextStyle: 'vial', omniViewer: true, thoughtTranslate: 'ai', translateSessionTitles: true };
+  let options = { enabled: true, contextStyle: 'vial', omniViewer: true, translateSessionTitles: true };
   let draft = 'unsent';
   const composer = {};
   const context = vm.createContext({
@@ -39,7 +39,7 @@ test('renderer integration never enables unconnected services and preserves draf
   integration.syncSettings();
   assert.equal(calls.length, 2);
   assert.equal(calls[0][1].contextStyle, 'ring'); // React owns the trigger; avoid a second injected icon.
-  assert.equal(calls[1][1].thoughtTranslate, 'off');
+  assert.equal(calls[1][1].translateSessionTitles, false);
   assert.equal(calls[1][1].omniViewer, false);
   integration.syncExecution({ conversationId: 'c1', status: 2 });
   const state = { conversationId: 'c1', contextWindow: { usedPercent: 83, maxTokens: 500000 } };
