@@ -276,6 +276,7 @@ function createPanelHarness(accountsData, opts = {}, hooks = {}) {
     nT: 'select-item'
   });
   vm.runInContext(`(() => { ${dashboardCode}\n${helperCode}\nglobalThis.__agyDashboard = { modelIdentity, timestampToMs, resolveWeeklyQuotaWindow, dateRange, summarizeRequests, subscriptionIdentity, distributionModels }; globalThis.__agyAccounts = { quotaGroupMeta, accountBucketStatus, summarizeAccountQuota, formatRelativeTime, formatResetCountdown, formatCompactCountdown, accountInitials }; })();`, context);
+  vm.runInContext(readFileSync(new URL('../lib/prism-panels.js', import.meta.url), 'utf8'), context);
   vm.runInContext(panelsCode, context);
   const currentOpts = { enabled: true, language: 'zh-CN', overviewRange: 'weeklyQuota', multiAccount: true, accountSwitcher: true, accountViewMode: 'list', accountQuotaWindow: '5h', ...opts };
   const panels = context.__agyPanels({
@@ -436,20 +437,12 @@ test('Overview defaults to Current weekly quota (本轮周限额内用量), disp
   assert.ok(settingRow);
   assert.ok(ui.collectText(settingRow).includes('概览默认时间范围'));
   assert.ok(ui.collectText(settingRow).includes('本轮周限额内用量'));
-  // Switch companion drawer in place to optics; user bubble tint defaults to off and hides color swatch row until enabled
+  // Switch companion drawer in place to optics: theme cards only, no fine-tune rows
   ui.find(settingsTree, 'agy-module-configure-optics').props.onClick();
   settingsTree = ui.renderSettings();
   assert.equal(ui.find(settingsTree, 'agy-module-drawer')?.props?.['data-module-id'], 'optics');
-  assert.ok(ui.find(settingsTree, 'agy-setting-row-userBubbleTint'));
-  assert.equal(ui.find(settingsTree, 'agy-setting-row-userBubbleColor'), null);
-  const bubbleUi = createPanelHarness(null, { multiAccount: false, userBubbleTint: true, userBubblePreset: 'ocean' });
-  const bubbleGrid = bubbleUi.renderSettings();
-  bubbleUi.find(bubbleGrid, 'agy-module-configure-optics').props.onClick();
-  const bubbleSettings = bubbleUi.renderSettings();
-  assert.ok(bubbleUi.find(bubbleSettings, 'agy-setting-row-userBubbleColor'));
-  assert.ok(bubbleUi.find(bubbleSettings, 'agy-bubble-preset-accent'));
-  assert.ok(bubbleUi.find(bubbleSettings, 'agy-bubble-preset-ocean'));
-  assert.ok(bubbleUi.find(bubbleSettings, 'agy-bubble-preview'));
+  assert.ok(ui.find(settingsTree, 'agy-theme-dracula'));
+  assert.equal(ui.find(settingsTree, 'agy-setting-row-userBubbleTint'), null);
 
   // Untouched 100% weekly quota across all pools renders explicit 100% untouched label
   const untouchedUi = createPanelHarness(
