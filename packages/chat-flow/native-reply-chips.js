@@ -7,34 +7,36 @@
   const MARK = /\[next-button:([^\]\n]+)\]/g;
   const STRIP = /[ \t]*\[next-button:[^\]\n]*\]?/g; // also eats a half-streamed marker
   const HIDE = 'data-agy-reply-marks';
-  const PLANNER = '[data-testid="planner-response-text"]';
+  const REPLY = '[data-testid="agent-response"]'; // the whole reply: 2.38 no longer tags the answer text itself
   const CSS = `[${HIDE}]{display:none!important}
 .agy-reply-chips{display:flex;flex-wrap:wrap;gap:6px;margin:0 2px 8px}
 .agy-reply-chips>button{max-width:100%;padding:4px 12px;border-radius:999px;border:1px solid var(--border);background:var(--card,var(--background));color:var(--foreground);font:inherit;font-size:12px;line-height:18px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .agy-reply-chips>button:hover{background:color-mix(in srgb,var(--secondary) 45%,var(--card,var(--background)))}`;
-  const parsed = new WeakMap(); // reply element -> its suggestions, kept after markers are stripped from the text
+  const parsed = new WeakMap(); // reply element -> { block, marks } of its last marker line, kept after the markers are cut from the text
   const used = new Set(); // `${conversation}\0${suggestions}\0${clicked}`
   let opts = { enabled: false }, bar = null, style = null, observer = null, timer = 0, recheck = 0;
 
   // Hide the marker line of one reply and remember what it suggested.
   function harvest(el) {
     if (!el.textContent.includes(TOKEN)) return;
-    const found = [];
+    let best = parsed.get(el);
     const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
     const blocks = new Set();
     for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-      if (!n.data.includes(TOKEN) || n.parentElement?.closest('pre,code')) continue;
+      if (!n.data.includes(TOKEN) || n.parentElement?.closest('pre,code,.monaco-editor,.monaco-diff-editor,.xterm')) continue;
       const block = n.parentElement?.closest('p,li') || n.parentElement;
       if (block && el.contains(block)) blocks.add(block);
     }
     for (const block of blocks) {
-      for (const m of block.textContent.matchAll(MARK)) found.push(m[1].trim());
+      const marks = [...new Set([...block.textContent.matchAll(MARK)].map(m => m[1].trim()).filter(Boolean))].slice(0, MAX);
+      // The last marker line wins over any quoted earlier (e.g. in expanded thinking), even after its text was cut.
+      if (marks.length && (!best || best.block === block || !el.contains(best.block) || best.block.compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING)) best = { block, marks };
       if (!block.textContent.replace(STRIP, '').trim()) { block.setAttribute(HIDE, ''); continue; }
       // shortcut: markers sharing a paragraph with prose are cut from the text node itself; a marker split across nodes stays visible.
       const inner = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
       for (let n = inner.nextNode(); n; n = inner.nextNode()) if (n.data.includes(TOKEN)) n.data = n.data.replace(STRIP, '');
     }
-    if (found.length) parsed.set(el, [...new Set(found.filter(Boolean))].slice(0, MAX));
+    if (best) parsed.set(el, best);
   }
 
   function mainComposer() {
@@ -86,7 +88,7 @@
 
   function sync() {
     if (!opts.enabled) return;
-    const replies = [...document.querySelectorAll(PLANNER)];
+    const replies = [...document.querySelectorAll(REPLY)];
     for (const el of replies) harvest(el);
     clearTimeout(recheck);
     if (opts.isTurnRunning?.()) {
@@ -95,10 +97,10 @@
       return;
     }
     const view = document.querySelector('[data-testid="conversation-view"]') || document;
-    const steps = [...view.querySelectorAll(`[data-testid="user-input-step"], ${PLANNER}`)]
+    const steps = [...view.querySelectorAll(`[data-testid="user-input-step"], ${REPLY}`)]
       .filter(el => !el.closest('[data-testid="subagent-tab-conversation"]'));
     const last = steps.at(-1);
-    const list = last?.matches(PLANNER) ? parsed.get(last) || [] : [];
+    const list = last?.matches(REPLY) ? parsed.get(last)?.marks || [] : [];
     const key = `${opts.currentId?.() || ''}\0${list.join('\0')}`;
     render(mainComposer(), key, list.filter(text => !used.has(`${key}\0${text}`)));
   }
