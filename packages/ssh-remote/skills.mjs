@@ -1,6 +1,6 @@
 import { execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
@@ -47,15 +47,13 @@ function skillDescription(text) {
 
 export function listLocalSkills({ home = homedir() } = {}) {
   const root = skillsDir(home);
-  if (!existsSync(root)) return [];
+  let names;
+  try { names = readdirSync(root); } catch { return []; }
   const skills = [];
-  for (const name of readdirSync(root)) {
+  for (const name of names) {
     if (!SKILL_NAME.test(name)) continue;
-    const manifest = join(root, name, 'SKILL.md');
-    try {
-      if (!statSync(manifest).isFile()) continue;
-      skills.push({ name, description: skillDescription(readFileSync(manifest, 'utf8')), ...digestSkill(root, name) });
-    } catch { /* a broken link or unreadable skill is left out */ }
+    // Read directly (no stat pre-check): a folder named SKILL.md, a broken link or an unreadable skill just throws and is left out.
+    try { skills.push({ name, description: skillDescription(readFileSync(join(root, name, 'SKILL.md'), 'utf8')), ...digestSkill(root, name) }); } catch {}
   }
   return skills.sort((a, b) => a.name.localeCompare(b.name));
 }
