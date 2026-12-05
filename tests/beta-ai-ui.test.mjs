@@ -543,21 +543,39 @@ test('Settings & Page persist tab memory in localStorage, render 4-protocol AI p
   assert.ok(findByTestId(telTree, 'agy-setting-row-composerQuotaWindow'));
   assert.equal(findByTestId(telTree, 'agy-setting-row-composerCachePill'), null);
 
-  // Dedicated 'context' category ('上下文与缓存') unifies cache warmth, Page-1 prefixLock, keep-alive thresholds, and contextLimit
+  // Telemetry cache sub-tab ('telemetry:cache' / legacy 'context') collapses 6 keep-alive sub-rows when cacheKeepAlive is OFF, and omits chat-flow keys
   storage.set('agy-max:settings-cat', 'context');
+  states = [];
+  const pCtxCollapsed = makePanels();
+  const ctxCollapsedTree = renderTree(pCtxCollapsed.Settings);
+  assert.ok(findByTestId(ctxCollapsedTree, 'agy-setting-row-composerCachePill'));
+  assert.ok(findByTestId(ctxCollapsedTree, 'agy-setting-row-cacheKeepAlive'));
+  assert.equal(findByTestId(ctxCollapsedTree, 'agy-setting-row-prefixLock'), null, 'chat-flow keys stay strictly inside chat-flow drawer');
+  assert.equal(findByTestId(ctxCollapsedTree, 'agy-setting-row-cacheKeepAliveMinTokens'), null, 'keep-alive sub-rows collapse when cacheKeepAlive is off');
+
+  // Modified filter pill reflects modified keys compared against defaults
+  assert.ok(findByTestId(ctxCollapsedTree, 'agy-settings-modified-filter'));
+
+  // Chat-flow efficiency sub-tab owns prefixLock, contextLimit, and actualMaxTokens
+  storage.set('agy-max:settings-cat', 'chat-flow:efficiency');
+  states = [];
+  const pChatEff = makePanels();
+  const chatEffTree = renderTree(pChatEff.Settings);
+  assert.ok(findByTestId(chatEffTree, 'agy-setting-row-prefixLock'));
+  assert.ok(findByTestId(chatEffTree, 'agy-setting-row-contextLimit'));
+  assert.ok(findByTestId(chatEffTree, 'agy-setting-row-actualMaxTokens'));
+  assert.equal(collectText(chatEffTree).includes('\u00b7'), false);
+
+  storage.set('agy-max:settings-cat', 'telemetry:cache');
+  curOpts = { ...curOpts, cacheKeepAlive: true };
   states = [];
   const pCtx = makePanels();
   const ctxCatTree = renderTree(pCtx.Settings);
-  assert.ok(findByTestId(ctxCatTree, 'agy-setting-row-composerCachePill'));
-  assert.ok(findByTestId(ctxCatTree, 'agy-setting-row-prefixLock'));
-  assert.ok(findByTestId(ctxCatTree, 'agy-setting-row-cacheKeepAlive'));
   assert.ok(findByTestId(ctxCatTree, 'agy-setting-row-cacheKeepAliveMinTokens'));
   assert.ok(findByTestId(ctxCatTree, 'agy-setting-row-cacheKeepAliveMaxPings'));
   assert.ok(findByTestId(ctxCatTree, 'agy-setting-row-cacheKeepAliveMaxSessions'));
   assert.ok(findByTestId(ctxCatTree, 'agy-setting-row-cacheHotCompactMinTokens'));
   assert.ok(findByTestId(ctxCatTree, 'agy-setting-row-cacheHotCompactMaxSessions'));
-  assert.ok(findByTestId(ctxCatTree, 'agy-setting-row-contextLimit'));
-  assert.ok(findByTestId(ctxCatTree, 'agy-setting-row-actualMaxTokens'));
   assert.equal(collectText(ctxCatTree).includes('\u00b7'), false);
 
   // Numeric inputs pre-fill defaults and commit custom values (including 0 for off).
@@ -594,6 +612,15 @@ test('Settings & Page persist tab memory in localStorage, render 4-protocol AI p
   const pBeta = makePanels();
   const betaCatTree = renderTree(pBeta.Settings);
   assert.equal(findByTestId(betaCatTree, 'agy-setting-row-contextLimit'), null);
+
+  // AI Assist progressive disclosure: collapses Custom Providers & Model Assignment when neither custom AI translate nor intent prediction is active
+  curOpts = { ...curOpts, betaComposerPredict: false, betaThinkingEngine: 'free' };
+  storage.set('agy-max:settings-cat', 'thought');
+  states = [];
+  const pThoughtQuiet = makePanels();
+  const thoughtQuietTree = renderTree(pThoughtQuiet.Settings);
+  assert.ok(findByTestId(thoughtQuietTree, 'agy-beta-providers-disclosure'));
+  assert.equal(findByTestId(thoughtQuietTree, 'agy-ai-providers-list'), null);
 
   // 2. Verify native-ui.js pinOverview narrow-window breakpoint override & Md3WavyBar quota trigger
   let overviewBp = 'small';
@@ -941,13 +968,15 @@ test('Settings enforces two-step confirmation on reset and supports cross-catego
   assert.ok(providersWrap && findByTestId(providersWrap, 'agy-ai-providers-section'), 'providers block is a searchable section so search can hide it');
   assert.ok(findByTestId(tree, 'agy-settings-search-clear'));
 
-  // Escape clears search back to active category
+  // Escape clears search back to Module Bento Grid + active companion drawer
   findByTestId(tree, 'agy-settings-search').props.onKeyDown({ key: 'Escape', stopPropagation() {} });
   tree = renderTree(panels.Settings);
-  assert.equal(findByTestId(tree, 'agy-settings-sections').props['data-searching'], undefined);
+  assert.equal(findByTestId(tree, 'agy-settings-sections'), null);
+  assert.ok(findByTestId(tree, 'agy-modules-center'));
+  assert.equal(findByTestId(tree, 'agy-module-drawer')?.props?.['data-module-id'], 'telemetry');
   assert.equal(findByTestId(tree, 'agy-setting-row-proxyEnabled'), null);
 
-  // 3. DOM search filter accurately matches multi-token queries, hides non-matching rows/sections, and resets cleanly
+  // 3. DOM search filter accurately matches multi-token queries, hides non-matching rows/sections/mod-groups, and resets cleanly
   const makeEl = (attrs = {}, textContent = '', children = []) => {
     const map = new Map(Object.entries(attrs));
     return {
@@ -960,6 +989,10 @@ test('Settings enforces two-step confirmation on reset and supports cross-catego
         if (sel === '.agy-card') return children.find(c => c.getAttribute('class') === 'agy-card') || null;
         if (sel === '[data-testid^="agy-setting-row-"]') return children.find(c => String(c.getAttribute('data-testid') || '').startsWith('agy-setting-row-')) || null;
         return null;
+      },
+      querySelectorAll: sel => {
+        if (sel === '[data-agy-settings-section]') return children.filter(c => c.getAttribute('data-agy-settings-section') != null);
+        return [];
       }
     };
   };
@@ -967,16 +1000,19 @@ test('Settings enforces two-step confirmation on reset and supports cross-catego
   const rowTint = makeEl({ 'data-testid': 'agy-setting-row-userBubbleTint' }, '用户消息气泡着色 气泡底色');
   const cardDisplay = makeEl({ class: 'agy-card' }, '', [rowBell, rowTint]);
   const secDisplay = makeEl({ 'data-agy-settings-section': '界面与显示' }, '', [cardDisplay]);
+  const modNav = makeEl({ 'data-agy-mod-group': 'workspace-nav' }, '', [secDisplay]);
 
   const rowProxy = makeEl({ 'data-testid': 'agy-setting-row-proxyEnabled' }, '启用本地代理 HTTP SOCKS5');
   const cardProxy = makeEl({ class: 'agy-card' }, '', [rowProxy]);
   const secProxy = makeEl({ 'data-agy-settings-section': '网络代理' }, '', [cardProxy]);
+  const modProxy = makeEl({ 'data-agy-mod-group': 'proxy' }, '', [secProxy]);
 
-  const allNodes = [secDisplay, cardDisplay, rowBell, rowTint, secProxy, cardProxy, rowProxy];
+  const allNodes = [modNav, secDisplay, cardDisplay, rowBell, rowTint, modProxy, secProxy, cardProxy, rowProxy];
   const mockRoot = {
     querySelectorAll: sel => {
       if (sel === '[data-agy-search-hidden="1"]') return allNodes.filter(n => n.getAttribute('data-agy-search-hidden') === '1');
       if (sel === '[data-agy-settings-section]') return [secDisplay, secProxy];
+      if (sel === '[data-agy-mod-group]') return [modNav, modProxy];
       return [];
     }
   };
@@ -985,11 +1021,15 @@ test('Settings enforces two-step confirmation on reset and supports cross-catego
   assert.equal(rowBell.getAttribute('data-agy-search-hidden'), null);
   assert.equal(rowTint.getAttribute('data-agy-search-hidden'), '1');
   assert.equal(secDisplay.getAttribute('data-agy-search-hidden'), null);
+  assert.equal(modNav.getAttribute('data-agy-search-hidden'), null);
   assert.equal(secProxy.getAttribute('data-agy-search-hidden'), '1');
+  assert.equal(modProxy.getAttribute('data-agy-search-hidden'), '1');
 
   assert.equal(panels.applySettingsSearchDom(mockRoot, '不存在的关键词xyz'), 0);
   assert.equal(secDisplay.getAttribute('data-agy-search-hidden'), '1');
+  assert.equal(modNav.getAttribute('data-agy-search-hidden'), '1');
   assert.equal(secProxy.getAttribute('data-agy-search-hidden'), '1');
+  assert.equal(modProxy.getAttribute('data-agy-search-hidden'), '1');
 
   assert.equal(panels.applySettingsSearchDom(mockRoot, ''), null);
   assert.equal(allNodes.every(n => n.getAttribute('data-agy-search-hidden') == null), true);

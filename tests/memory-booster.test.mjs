@@ -569,21 +569,27 @@ test('native-panels Page mounts the dedicated 内存优化 tab when memory-guard
   assert.equal(pageWithMemory.includes('agy-memory-panel'), true);
   assert.equal(pageWithMemory.includes('1.81 GB'), true);
 
-  // 2. Settings (telemetry category) includes Memory Booster settings
+  // 2. Settings isolates Memory Booster settings inside its dedicated memory-guard companion drawer (not mixed into telemetry)
   hookIdx = 0; stateSlots = [false, 'telemetry'];
+  const settingsTelemetryOnly = renderTree(h(panels.Settings));
+  assert.equal(settingsTelemetryOnly.includes('agy-setting-row-memoryOrb'), false);
+
+  hookIdx = 0; stateSlots = [false, 'memory-guard'];
   const settingsWithMemory = renderTree(h(panels.Settings));
+  assert.equal(settingsWithMemory.includes('agy-module-drawer'), true);
   assert.equal(settingsWithMemory.includes('agy-setting-row-memoryOrb'), true);
   assert.equal(settingsWithMemory.includes('agy-setting-row-memoryEcoCss'), true);
 
-  // 3. Uninstalling memory-guard hides both the 内存优化 tab and settings rows
+  // 3. Uninstalling memory-guard hides both the 内存优化 tab and its module drawer
   activeSet.delete('memory-guard');
   hookIdx = 0; stateSlots = [];
   const pageWithoutMemory = renderTree(h(panels.Page));
   assert.equal(pageWithoutMemory.includes('内存优化'), false);
   assert.equal(pageWithoutMemory.includes('agy-memory-panel'), false);
 
-  hookIdx = 0; stateSlots = [false, 'telemetry'];
+  hookIdx = 0; stateSlots = [false, 'memory-guard'];
   const settingsWithoutMemory = renderTree(h(panels.Settings));
+  assert.equal(settingsWithoutMemory.includes('agy-module-drawer'), false);
   assert.equal(settingsWithoutMemory.includes('agy-setting-row-memoryOrb'), false);
 
   guard.dispose();

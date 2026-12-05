@@ -342,180 +342,36 @@ function createPanelHarness(accountsData, opts = {}, hooks = {}) {
   };
 }
 
-test('AccountSwitcher, Quotas, and Settings implement master switch risk warning, Argon group, integrated native settings, and refresh controls', () => {
-  const now = Date.now();
-  const realAccounts = [
-    {
-      id: 'acct-1',
-      email: 'alice@example.com',
-      name: 'Alice Chen',
-      alias: '主力号',
-      avatarUrl: 'data:image/jpeg;base64,AAAA',
-      tier: { id: 'g1-ultra-tier', name: 'Google AI Ultra' },
-      disabled: false,
-      hasCredential: true,
-      syncedAtMs: now,
-      lastUsedAtMs: now,
-      groups: [
-        { displayName: 'Gemini Models', buckets: [{ bucketId: 'g-5h', window: '5h', remainingFraction: 0.86, resetTimeMs: now + 3600_000 }, { bucketId: 'g-w', window: 'weekly', remainingFraction: 0.42, resetTimeMs: now + 4 * 86400_000 }] },
-        { displayName: 'Claude and GPT models', buckets: [{ bucketId: 'c-5h', window: '5h', remainingFraction: 0.94, resetTimeMs: now + 3600_000 }, { bucketId: 'c-w', window: 'weekly', remainingFraction: 0.77, resetTimeMs: now + 5 * 86400_000 }] }
-      ]
-    },
-    {
-      id: 'acct-2',
-      email: 'bob@example.com',
-      name: 'Bob Lin',
-      alias: '',
-      avatarUrl: '',
-      tier: { id: 'g1-pro-tier', name: 'Google AI Pro' },
-      disabled: false,
-      hasCredential: true,
-      syncedAtMs: now - 300_000,
-      lastUsedAtMs: now - 300_000,
-      groups: [
-        { displayName: 'Gemini Models', buckets: [{ bucketId: 'g-5h', window: '5h', remainingFraction: 1, resetTimeMs: now + 3600_000 }] },
-        { displayName: 'Claude and GPT models', buckets: [{ bucketId: 'c-5h', window: '5h', remainingFraction: 1, resetTimeMs: now + 3600_000 }] },
-        { displayName: 'Gemini 4 Argon', buckets: [{ bucketId: 'gemini-argon-wtu-weekly', window: 'weekly', remainingFraction: 1, resetTimeMs: now + 6 * 86400_000 }] }
-      ]
-    },
-    {
-      id: 'acct-3',
-      email: 'backup@example.com',
-      name: 'Backup Dev',
-      alias: '',
-      avatarUrl: '',
-      tier: { id: 'g1-plus-tier', name: 'Google AI Plus' },
-      disabled: true,
-      hasCredential: true,
-      syncedAtMs: now - 600_000,
-      lastUsedAtMs: now - 600_000,
-      groups: [
-        { displayName: 'Gemini Models', buckets: [{ bucketId: 'g-5h', window: '5h', remainingFraction: 0.1, resetTimeMs: now - 60_000 }] }
-      ]
-    }
-  ];
-
-  // Master switch OFF: hides switcher & accounts management, Settings opens risk confirmation dialog before enabling
-  const changes = [];
-  const offUi = createPanelHarness({ activeId: 'acct-1', accounts: realAccounts }, { multiAccount: false }, { onChange: p => changes.push(p) });
-  assert.equal(offUi.renderSwitcher(), null);
-  assert.equal(offUi.find(offUi.renderQuotas(), 'agy-accounts-overview'), null);
-  let settingsTree = offUi.renderSettings();
-  const masterToggle = offUi.find(settingsTree, 'agy-setting-multiAccount');
-  assert.ok(masterToggle);
-  assert.equal(offUi.find(settingsTree, 'agy-setting-accountSwitcher'), null);
-  masterToggle.props.onCheckedChange(true);
-  assert.equal(changes.length, 0);
-  settingsTree = offUi.renderSettings();
-  const riskDialog = offUi.find(settingsTree, 'agy-multi-account-risk-dialog');
-  assert.ok(riskDialog);
-  assert.ok(offUi.collectText(riskDialog).includes('Google'));
-  offUi.find(riskDialog, 'agy-multi-account-risk-confirm').props.onClick();
-  assert.deepEqual(changes.map(c => ({ ...c })), [{ multiAccount: true }]);
-
-  // Master switch ON: test Switcher trigger & popover
-  let settingsOpened = 0;
+test('AccountSwitcher is disabled, Settings omits multi-account switching, and OverviewQuotaBanner shows only active account', () => {
   const refreshedQuotas = [];
-  const refreshedCreds = [];
-  const listUi = createPanelHarness(
-    { activeId: 'acct-1', accounts: realAccounts },
-    { multiAccount: true, accountViewMode: 'list' },
+  const now = Date.now();
+  const ui = createPanelHarness(
+    null,
+    { multiAccount: true },
     {
-      onOpenSettings: () => settingsOpened++,
       onRefreshQuotas: id => refreshedQuotas.push(id),
-      onRefreshCredentials: id => refreshedCreds.push(id)
+      account: {
+        groups: [
+          { displayName: 'Gemini Models', buckets: [{ bucketId: 'g-5h', window: '5h', remaining: { case: 'remainingFraction', value: 0.86 }, resetTime: null }] }
+        ]
+      },
+      accountFetchedAt: now
     }
   );
-  let swTree = listUi.renderSwitcher();
-  const trigger = listUi.find(swTree, 'agy-account-switcher-trigger');
-  assert.ok(trigger);
-  const triggerImgs = listUi.findAll(trigger, n => n.type === 'img');
-  assert.equal(triggerImgs.length, 1);
-  assert.equal(triggerImgs[0].props.src, 'data:image/jpeg;base64,AAAA');
-  const triggerText = listUi.collectText(trigger);
-  assert.ok(triggerText.includes('Alice Chen'));
-  assert.ok(triggerText.includes('主力号'));
-  assert.equal(/\b周\s*\d+%/.test(triggerText), false);
-  assert.equal(triggerText.includes('20x'), false);
-  assert.equal(triggerText.includes('\u00b7'), false);
+  assert.equal(ui.renderSwitcher(), null);
+  const settingsTree = ui.renderSettings();
+  assert.equal(ui.find(settingsTree, 'agy-setting-multiAccount'), null);
+  assert.equal(ui.find(settingsTree, 'agy-setting-accountSwitcher'), null);
 
-  // Open switcher popover: verify Argon + inline 5h/周 tags, window toggle + icon-only refresh button, native Settings entry, disabled row non-clickable
-  trigger.props.onClick();
-  swTree = listUi.renderSwitcher();
-  const popText = listUi.collectText(swTree);
-  assert.ok(popText.includes('Alice Chen'));
-  assert.ok(popText.includes('Bob Lin'));
-  assert.ok(popText.includes('Argon'));
-  assert.ok(popText.includes('5h'));
-  assert.ok(popText.includes('周'));
-  assert.ok(popText.includes('86%'));
-  assert.ok(popText.includes('更新于 '));
-  assert.ok(popText.includes('设置'));
-  assert.equal(popText.includes('刷新全部额度'), false);
-  assert.equal(popText.includes('切换账号'), false);
-  assert.equal(popText.includes('5H 限额'), false);
-  assert.equal(popText.includes('实时同步'), false);
-  assert.equal(popText.includes('已重置'), false);
-  assert.equal(listUi.find(swTree, 'agy-account-row-acct-3').props.disabled, true);
-  assert.equal(listUi.collectText(listUi.find(swTree, 'agy-account-row-acct-2')).includes('切换'), false);
-  const popWinTabs = listUi.find(swTree, 'agy-popover-window-tabs');
-  assert.ok(popWinTabs);
-  // Switching popover window to weekly updates both popover and list view immediately
-  popWinTabs.children[1].props.onClick();
-  swTree = listUi.renderSwitcher();
-  assert.ok(listUi.collectText(swTree).includes('42%'));
-  const weeklyListText = listUi.collectText(listUi.renderQuotas());
-  assert.ok(weeklyListText.includes('42%'));
-  popWinTabs.children[0].props.onClick();
-  swTree = listUi.renderSwitcher();
-  assert.ok(listUi.collectText(swTree).includes('86%'));
-  assert.ok(listUi.find(listUi.renderSettings(), 'agy-account-quota-window'));
-
-  listUi.find(swTree, 'agy-popover-refresh-quotas').props.onClick();
-  listUi.find(swTree, 'agy-account-open-settings').props.onClick();
-  assert.deepEqual(refreshedQuotas, ['acct-1']);
-  assert.equal(settingsOpened, 1);
-  assert.equal(listUi.findAll(swTree, n => n.type === 'icon' && (n.props?.name === 'person_add' || n.props?.name === 'tune')).length, 0);
-
-  // Quotas list view: Argon label, disabled hides switch button, active-only quota refresh without redundant cred/inactive refresh buttons
-  const listQuotas = listUi.renderQuotas();
-  assert.ok(listUi.find(listQuotas, 'agy-accounts-table'));
-  assert.equal(listUi.find(listQuotas, 'agy-accounts-cards'), null);
-  assert.equal(listUi.find(listQuotas, 'agy-accounts-refresh-quotas'), null);
-  assert.equal(listUi.find(listQuotas, 'agy-accounts-refresh-creds'), null);
-  assert.ok(listUi.find(listQuotas, 'agy-refresh-quota-acct-1'));
-  assert.equal(listUi.find(listQuotas, 'agy-refresh-cred-acct-1'), null);
-  assert.equal(listUi.find(listQuotas, 'agy-refresh-quota-acct-2'), null);
-  assert.equal(listUi.find(listQuotas, 'agy-refresh-cred-acct-2'), null);
-  assert.ok(listUi.find(listQuotas, 'agy-switch-account-acct-2'));
-  assert.equal(listUi.find(listQuotas, 'agy-switch-account-acct-3'), null);
-  const listText = listUi.collectText(listQuotas);
-  assert.ok(listText.indexOf('当前账号额度') < listText.indexOf('账号管理与切换'));
-  assert.ok(listText.includes('Argon'));
-  assert.ok(listText.includes('Plus 1'));
-  assert.ok(listText.includes('账号已禁用'));
-  assert.equal(listText.includes('实时同步'), false);
-  assert.equal(listText.includes('\u00b7'), false);
-  listUi.find(listQuotas, 'agy-refresh-quota-acct-1').props.onClick();
-  assert.deepEqual(refreshedQuotas, ['acct-1', 'acct-1']);
-
-  // Quotas card view: icon-only action buttons (no mixed text labels), Argon label, disabled hides switch button, zero middle dots
-  const cardUi = createPanelHarness({ activeId: 'acct-1', accounts: realAccounts }, { multiAccount: true, accountViewMode: 'card' });
-  const cardQuotas = cardUi.renderQuotas();
-  assert.ok(cardUi.find(cardQuotas, 'agy-accounts-cards'));
-  assert.equal(cardUi.find(cardQuotas, 'agy-accounts-table'), null);
-  assert.ok(cardUi.find(cardQuotas, 'agy-refresh-quota-acct-1'));
-  assert.equal(cardUi.find(cardQuotas, 'agy-refresh-quota-acct-2'), null);
-  assert.equal(cardUi.find(cardQuotas, 'agy-refresh-cred-acct-2'), null);
-  assert.equal(cardUi.find(cardQuotas, 'agy-switch-account-acct-3'), null);
-  assert.equal(cardUi.collectText(cardUi.find(cardQuotas, 'agy-switch-account-acct-2')), '');
-  assert.equal(cardUi.collectText(cardUi.find(cardQuotas, 'agy-rename-account-acct-2')), '');
-  const cardText = cardUi.collectText(cardQuotas);
-  assert.ok(cardText.includes('Argon'));
-  assert.ok(cardText.includes('更新于 '));
-  for (const banned of ['实时同步', '额度充裕', '部分限额接近耗尽', '切入后自动刷新最新额度', '5 小时已回满', '已重置（预计 100%）', '\u00b7']) {
-    assert.equal(cardText.includes(banned), false, `Unexpected text: ${banned}`);
-  }
+  const ovTree = ui.renderOverview({ activeAccountEmail: 'alice@example.com', requests: [] });
+  const quotaHub = ui.find(ovTree, 'agy-overview-quota-hub');
+  assert.ok(quotaHub);
+  assert.equal(ui.find(quotaHub, 'agy-overview-accounts-toggle'), null);
+  const hubText = ui.collectText(quotaHub);
+  assert.ok(hubText.includes('Alice Chen'));
+  assert.ok(hubText.includes('alice@example.com'));
+  ui.find(quotaHub, 'agy-overview-refresh-quota').props.onClick();
+  assert.deepEqual(refreshedQuotas, ['']);
 });
 
 
@@ -570,15 +426,25 @@ test('Overview defaults to Current weekly quota (本轮周限额内用量), disp
   const tokenTotal = ui.collectText(ui.find(overviewTree, 'agy-distribution-tokens-total'));
   assert.equal(tokenTotal, '200K');
 
-  const settingsTree = ui.renderSettings();
+  let settingsTree = ui.renderSettings();
+  assert.ok(ui.find(settingsTree, 'agy-modules-center'));
+  assert.equal(ui.find(settingsTree, 'agy-module-drawer'), null);
+  ui.find(settingsTree, 'agy-module-configure-telemetry').props.onClick();
+  settingsTree = ui.renderSettings();
+  assert.equal(ui.find(settingsTree, 'agy-module-drawer')?.props?.['data-module-id'], 'telemetry');
   const settingRow = ui.find(settingsTree, 'agy-setting-row-overviewRange');
   assert.ok(settingRow);
   assert.ok(ui.collectText(settingRow).includes('概览默认时间范围'));
   assert.ok(ui.collectText(settingRow).includes('本轮周限额内用量'));
-  // User bubble tint defaults to off and hides color swatch row until enabled
+  // Switch companion drawer in place to optics; user bubble tint defaults to off and hides color swatch row until enabled
+  ui.find(settingsTree, 'agy-module-configure-optics').props.onClick();
+  settingsTree = ui.renderSettings();
+  assert.equal(ui.find(settingsTree, 'agy-module-drawer')?.props?.['data-module-id'], 'optics');
   assert.ok(ui.find(settingsTree, 'agy-setting-row-userBubbleTint'));
   assert.equal(ui.find(settingsTree, 'agy-setting-row-userBubbleColor'), null);
   const bubbleUi = createPanelHarness(null, { multiAccount: false, userBubbleTint: true, userBubblePreset: 'ocean' });
+  const bubbleGrid = bubbleUi.renderSettings();
+  bubbleUi.find(bubbleGrid, 'agy-module-configure-optics').props.onClick();
   const bubbleSettings = bubbleUi.renderSettings();
   assert.ok(bubbleUi.find(bubbleSettings, 'agy-setting-row-userBubbleColor'));
   assert.ok(bubbleUi.find(bubbleSettings, 'agy-bubble-preset-accent'));
@@ -677,57 +543,48 @@ test('quota tracker account timeline isolates multi-account quota estimates and 
   }
 });
 
-test('EventTable and Overview filter requests by account when multiple accounts exist and stay clean for single account', () => {
+test('EventTable and Overview automatically scope to the active logged-in account without account switcher dropdowns while preserving each account history', () => {
   const now = Date.now();
-  const accountsData = {
-    activeId: 'a1',
-    accounts: [
-      { id: 'a1', email: 'alice@example.com', name: 'Alice', alias: '主力号' },
-      { id: 'a2', email: 'bob@example.com', name: 'Bob', alias: '备用号' }
-    ]
-  };
-  const ui = createPanelHarness(accountsData, { multiAccount: true });
+  const ui = createPanelHarness(null, { overviewRange: 'today' });
   const multiDash = {
     activeAccountEmail: 'alice@example.com',
     accountEmails: ['alice@example.com', 'bob@example.com'],
     requests: [
       { id: 'r1', model: 'Gemini 4 Neon', timestampMs: now - 20_000, status: 'success', inputTokens: 1000, cacheReadTokens: 0, outputTokens: 200, costUsd: 0.01, accountEmail: 'alice@example.com' },
-      { id: 'r2', model: 'Claude Opus 5.5', timestampMs: now - 10_000, status: 'success', inputTokens: 2000, cacheReadTokens: 0, outputTokens: 300, costUsd: 0.02, accountEmail: 'bob@example.com' }
+      { id: 'r2', model: 'Claude Opus 5.5', timestampMs: now - 10_000, status: 'success', inputTokens: 2000, cacheReadTokens: 0, outputTokens: 300, costUsd: 0.02, accountEmail: 'bob@example.com' },
+      { id: 'r-old', model: 'Gemini 4 Neon', timestampMs: now - 5 * 86400_000, status: 'error', error: 'old error', inputTokens: 500, cacheReadTokens: 0, outputTokens: 0, accountEmail: 'alice@example.com' }
+    ],
+    errors: [
+      { id: 'r-old', model: 'Gemini 4 Neon', timestampMs: now - 5 * 86400_000, status: 'error', error: 'old error', accountEmail: 'alice@example.com' },
+      { id: 'err-bob', model: 'Claude Opus 5.5', timestampMs: now - 5_000, status: 'error', error: 'bob error', accountEmail: 'bob@example.com' }
     ]
   };
 
-  // Defaults to active account (alice@example.com) when active account has rows (hides redundant per-row account subtitle)
+  // No account switcher dropdowns rendered; active account pill shown and strictly scoped to alice@example.com + today
   const reqTree = ui.renderEventTable(multiDash, false);
-  const acctFilter = ui.find(reqTree, 'agy-account-filter');
-  assert.ok(acctFilter);
-  assert.ok(ui.collectText(acctFilter).includes('主力号 (alice@example.com)'));
-  assert.equal(ui.findAll(reqTree, n => n.type === 'tr' && typeof n.props?.key === 'string' && n.props.key.startsWith('req:')).length, 1);
-  assert.equal(ui.findAll(reqTree, n => n.props?.['data-testid'] === 'agy-request-account').length, 0);
+  assert.equal(ui.find(reqTree, 'agy-account-filter'), null);
+  assert.equal(ui.findAll(reqTree, n => n.type === 'tr' && typeof n.props?.key === 'string' && n.props.key.startsWith('req:')).length, 2);
 
-  // Switching account filter to all shows both accounts with their aliases
-  const allOption = ui.find(reqTree, 'agy-account-filter-all');
-  assert.ok(allOption);
-  allOption.props.onClick();
-  const reqTreeAll = ui.renderEventTable(multiDash, false);
-  const badges = ui.findAll(reqTreeAll, n => n.props?.['data-testid'] === 'agy-request-account').map(n => ui.collectText(n));
-  assert.deepEqual(badges, ['主力号', '备用号']);
+  const ovAlice = ui.renderOverview(multiDash);
+  assert.equal(ui.find(ovAlice, 'agy-overview-account-filter'), null);
+  assert.equal(ui.collectText(ui.find(ovAlice, 'agy-overview-current-account')), 'alice@example.com');
+  assert.equal(ui.collectText(ui.find(ovAlice, 'agy-distribution-tokens-total')), '1.2K');
+  // Out-of-range r-old and other-account err-bob must NOT leak into today's error drill button!
+  assert.equal(ui.find(ovAlice, 'agy-overview-drill-errors'), null);
 
-  // Single-account mode hides account filter cleanly
-  const singleUi = createPanelHarness(null, { multiAccount: false });
-  const singleTree = singleUi.renderEventTable({
-    activeAccountEmail: 'alice@example.com',
-    accountEmails: ['alice@example.com'],
-    requests: [{ id: 'r1', model: 'Gemini 4 Neon', timestampMs: now - 5_000, status: 'success', inputTokens: 1000, cacheReadTokens: 0, outputTokens: 100, accountEmail: 'alice@example.com' }]
-  }, false);
-  assert.equal(singleUi.find(singleTree, 'agy-account-filter'), null);
+  // When signed into bob@example.com, bob's preserved history (2.3K tokens) appears automatically
+  const ovBob = ui.renderOverview({ ...multiDash, activeAccountEmail: 'bob@example.com' });
+  assert.equal(ui.collectText(ui.find(ovBob, 'agy-overview-current-account')), 'bob@example.com');
+  assert.equal(ui.collectText(ui.find(ovBob, 'agy-distribution-tokens-total')), '2.3K');
+  assert.ok(ui.find(ovBob, 'agy-overview-drill-errors'));
 });
 
-test('Overview weekly view falls back to all accounts when SSH remote rows carry no account email (#68)', () => {
+test('Overview weekly view preserves SSH remote rows that carry no account email (#68)', () => {
   const now = Date.now();
   const resetSec = Math.floor((now + 3 * 86400_000) / 1000);
   const ui = createPanelHarness(
-    { activeId: 'a1', accounts: [{ id: 'a1', email: 'alice@example.com', name: 'Alice', alias: '主力号' }] },
-    { multiAccount: true, overviewRange: 'weeklyQuota' },
+    null,
+    { overviewRange: 'weeklyQuota' },
     {
       account: { groups: [{ displayName: 'Gemini Models', buckets: [{ bucketId: 'gemini-weekly', window: 'weekly', remaining: { case: 'remainingFraction', value: 0.9 }, resetTime: { seconds: BigInt(resetSec), nanos: 0 } }] }] },
       accountFetchedAt: now
@@ -737,7 +594,7 @@ test('Overview weekly view falls back to all accounts when SSH remote rows carry
     activeAccountEmail: 'alice@example.com',
     requests: [{ id: 'ssh-1', model: 'Gemini 4 Carbon (High)', timestampMs: now - 60_000, durationMs: 1000, inputTokens: 100_000, cacheReadTokens: 50_000, outputTokens: 50_000, costUsd: 0.5, status: 'success' }]
   });
-  assert.ok(ui.collectText(ui.find(tree, 'agy-overview-account-filter')).includes('全部账号'));
+  assert.equal(ui.find(tree, 'agy-overview-account-filter'), null);
   assert.equal(ui.collectText(ui.find(tree, 'agy-distribution-tokens-total')), '200K');
 });
 
@@ -1349,6 +1206,202 @@ test('resolveModelQuotaGroup maps models to pools and quota tracker ignores upwa
     const after = tracker.observe([{ buckets: [{ bucketId: 'gemini-5h', window: '5h', remainingFraction: 0.70, resetTimeMs: reset }] }], reqs, rates, now + 90_000, 'a@example.com');
     // True local delta from 0.80 -> 0.70 is 0.10 ($6 / 0.10 = $60), NOT 0.12 ($50)
     assert.ok(Math.abs(after.estimates[0].estimateUsd - 60) < 0.01, `Expected ~$60, got ${after.estimates[0].estimateUsd}`);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('OverviewQuotaBanner and Cost KPI render weekly USD estimates (remaining and full cap) without mixed-model Token estimates or middle dots', () => {
+  const now = Date.now();
+  const resetSec = Math.floor((now + 6 * 86400_000) / 1000);
+  const partialUi = createPanelHarness(
+    null,
+    { multiAccount: false },
+    {
+      account: {
+        groups: [
+          {
+            displayName: 'Gemini Models',
+            buckets: [
+              { bucketId: 'gemini-5h', window: '5h', remaining: { case: 'remainingFraction', value: 0.764 }, resetTime: { seconds: BigInt(Math.floor((now + 3600_000) / 1000)), nanos: 0 } },
+              { bucketId: 'gemini-weekly', window: 'weekly', remaining: { case: 'remainingFraction', value: 0.8146 }, resetTime: { seconds: BigInt(resetSec), nanos: 0 } }
+            ]
+          },
+          {
+            displayName: 'Claude and GPT models',
+            buckets: [
+              { bucketId: 'claude-5h', window: '5h', remaining: { case: 'remainingFraction', value: 1 }, resetTime: null },
+              { bucketId: 'claude-weekly', window: 'weekly', remaining: { case: 'remainingFraction', value: 1 }, resetTime: null }
+            ]
+          }
+        ]
+      },
+      estimates: [
+        // Different 5h cap ($25) vs weekly cap ($107.40) proves pool footer binds strictly to weekly bucket
+        { bucketId: 'gemini-5h', estimateUsd: 25, remainingUsd: 19.1, estimateTokens: 45_000_000, observedCostUsd: 5.9, observedRequests: 40 },
+        { bucketId: 'gemini-weekly', estimateUsd: 107.4, remainingUsd: 87.49, estimateTokens: 191_200_000, observedCostUsd: 19.91, observedRequests: 151 },
+        { bucketId: 'claude-weekly', estimateUsd: null, remainingUsd: null, estimateTokens: null, observedCostUsd: 0, observedRequests: 0 }
+      ],
+      accountFetchedAt: now
+    }
+  );
+
+  const ovPartial = partialUi.renderOverview({
+    activeAccountEmail: 'alice@example.com',
+    requests: [
+      { id: 'g1', model: 'Gemini 4 Carbon (High)', timestampMs: now - 30_000, durationMs: 1000, inputTokens: 10_000, cacheReadTokens: 400_000, outputTokens: 2000, costUsd: 19.91, status: 'success', accountEmail: 'alice@example.com' }
+    ]
+  });
+
+  const quotaHub = partialUi.find(ovPartial, 'agy-overview-quota-hub');
+  const hubText = partialUi.collectText(quotaHub);
+  assert.ok(!hubText.includes('\u00B7'), 'must never render middle dot separator');
+  assert.ok(!hubText.includes('191.2M') && !hubText.includes('45M') && !hubText.includes('Token /'), 'must never show mixed-model Token quota estimates');
+  assert.ok(hubText.includes('剩余约 $87.49') && hubText.includes('满额 $107.40'), `pool footer must show weekly USD, got: ${hubText}`);
+  assert.ok(hubText.includes('本轮已用 $19.91'), 'pool header shows settled weekly spend');
+  assert.ok(hubText.includes('本轮未消耗（满 1% 后推算）'), 'untouched 100% pool shows clear pending guidance');
+
+  const headerTotal = partialUi.collectText(partialUi.find(ovPartial, 'agy-overview-weekly-usd-total'));
+  assert.ok(headerTotal.includes('已校准周预估 (Gemini)') && headerTotal.includes('$87.49') && headerTotal.includes('$107.40'), `got: ${headerTotal}`);
+
+  const kpiWeekly = partialUi.collectText(partialUi.find(ovPartial, 'agy-overview-kpi-weekly-usd'));
+  assert.ok(kpiWeekly.includes('Gemini 周剩 $87.49 / 满 $107.40'), `Cost KPI must display calibrated weekly USD, got: ${kpiWeekly}`);
+
+  // When both pools are calibrated, header and Cost KPI sum remaining and full USD across all pools ($87.49+$85=$172.49 / $107.40+$85=$192.40)
+  const fullUi = createPanelHarness(
+    null,
+    { multiAccount: false },
+    {
+      account: {
+        groups: [
+          { displayName: 'Gemini Models', buckets: [{ bucketId: 'gemini-weekly', window: 'weekly', remainingFraction: 0.8146, resetTimeMs: resetSec * 1000 }] },
+          { displayName: 'Claude and GPT models', buckets: [{ bucketId: 'claude-weekly', window: 'weekly', remainingFraction: 0.90, resetTimeMs: resetSec * 1000 }] }
+        ]
+      },
+      estimates: [
+        { bucketId: 'gemini-weekly', estimateUsd: 107.4, remainingUsd: 87.49, observedCostUsd: 19.91, observedRequests: 151 },
+        { bucketId: 'claude-weekly', estimateUsd: 85, remainingUsd: 76.5, observedCostUsd: 8.5, observedRequests: 12 }
+      ],
+      accountFetchedAt: now
+    }
+  );
+  const ovFull = fullUi.renderOverview({ activeAccountEmail: 'alice@example.com', requests: [] });
+  const fullHeaderText = fullUi.collectText(fullUi.find(ovFull, 'agy-overview-weekly-usd-total'));
+  assert.ok(fullHeaderText.includes('每周总预估：剩 $163.99 / 满 $192.40'), `got: ${fullHeaderText}`);
+  const fullKpiText = fullUi.collectText(fullUi.find(ovFull, 'agy-overview-kpi-weekly-usd'));
+  assert.ok(fullKpiText.includes('周预估剩 $163.99 / 满 $192.40'), `got: ${fullKpiText}`);
+});
+
+test('quota tracker heals SSH 60s ping-pong timeline bursts, preserves clean segments across >64 checkpoints & overnight mixed gaps, and supports same-plan prior-cycle fallback', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'agy-quota-grill-'));
+  try {
+    const day0 = Date.parse('2026-12-03T08:00:00Z');
+    const midCycleStart = Date.parse('2026-12-03T16:34:25Z');
+    const midCycleReset = midCycleStart + 5 * 3600_000;
+    const pingStart = Date.parse('2026-12-03T19:10:00Z');
+    const rawTimeline = [{ email: 'other@example.com', sinceMs: day0 }];
+    for (let i = 0; i < 30; i++) {
+      rawTimeline.push({
+        email: i % 2 === 0 ? 'ssh@example.com' : 'main@example.com',
+        sinceMs: pingStart + i * 60_000
+      });
+    }
+    rawTimeline.push({ email: 'main@example.com', sinceMs: pingStart + 31 * 60_000 });
+    writeFileSync(join(dir, 'account-timeline.json'), JSON.stringify(rawTimeline, null, 2));
+    writeFileSync(join(dir, 'quota-samples.json'), JSON.stringify([
+      {
+        id: 'other@example.com::gemini-5h',
+        resetTimeMs: midCycleStart - 600_000,
+        active: true,
+        lastAt: midCycleStart - 1200_000,
+        checkpoints: [
+          { atMs: midCycleStart - 2400_000, fraction: 0.90, observedCost: 1, observedTokens: 100_000, observedRequests: 2 },
+          { atMs: midCycleStart - 1200_000, fraction: 0.85, observedCost: 2, observedTokens: 200_000, observedRequests: 4 }
+        ]
+      },
+      {
+        id: 'main@example.com::gemini-5h',
+        resetTimeMs: midCycleReset,
+        active: true,
+        lastAt: midCycleStart + 3600_000,
+        checkpoints: [
+          { atMs: midCycleStart + 30_000, fraction: 1, observedCost: 0, observedTokens: 0, observedRequests: 0 },
+          { atMs: midCycleStart + 600_000, fraction: 0.98, observedCost: 4, observedTokens: 500_000, observedRequests: 10 },
+          { atMs: midCycleStart + 3600_000, fraction: 0.94, observedCost: 12, observedTokens: 1_500_000, observedRequests: 30 }
+        ]
+      }
+    ], null, 2));
+
+    const tracker = createQuotaTracker(dir);
+    // Ping-pong stripped and midCycleStart (16:34:25Z) restored to main@example.com!
+    assert.equal(tracker.emailAt(midCycleStart + 120_000), 'main@example.com');
+    assert.equal(tracker.emailAt(day0 + 60_000), 'other@example.com');
+    assert.ok(tracker.timeline().length <= 4, `ping-pong burst should collapse, got ${tracker.timeline().length}`);
+
+    // Clean-segment accumulator survives >64 checkpoints, mid-cycle prefix distortion, and a 12h overnight mixed-device drop
+    const wkReset = Date.parse('2026-12-11T00:00:00Z');
+    const wkStart = wkReset - 7 * 86400_000;
+    const rates = [{ model: 'gemini-4-carbon', input: 4, cache: 0.2, output: 20 }];
+    const reqs = [];
+    // Prefix: 1 local request ($4) at start while remote burned 20% before tracking began -> distorted prefix ($4 / 20% = $20/wk)
+    reqs.push({ id: 'p0', model: 'Gemini 4 Carbon', timestampMs: wkStart + 10_000, durationMs: 500, inputTokens: 1_000_000, cacheReadTokens: 0, outputTokens: 0, accountEmail: 'main@example.com' });
+    let frac = 0.80;
+    let curTs = wkStart + 3600_000;
+    tracker.observe([{ displayName: 'Gemini Models', buckets: [{ bucketId: 'gemini-weekly', window: 'weekly', remainingFraction: frac, resetTimeMs: wkReset }] }], reqs, rates, curTs, 'main@example.com', { planKey: 'g1-ultra-tier' });
+
+    // Push 70 clean local steps: each step spends $0.80 (200K input) and drops 0.001 (0.1%) -> true cap = $800/wk
+    for (let step = 1; step <= 70; step++) {
+      curTs += 120_000;
+      frac = Number((frac - 0.001).toFixed(6));
+      reqs.push({ id: `s${step}`, model: 'Gemini 4 Carbon', timestampMs: curTs - 5000, durationMs: 500, inputTokens: 200_000, cacheReadTokens: 0, outputTokens: 0, accountEmail: 'main@example.com' });
+      tracker.observe([{ displayName: 'Gemini Models', buckets: [{ bucketId: 'gemini-weekly', window: 'weekly', remainingFraction: frac, resetTimeMs: wkReset }] }], reqs, rates, curTs, 'main@example.com', { planKey: 'g1-ultra-tier' });
+    }
+    // Overnight 12h sleep gap: remote burns 2% while local only runs 1 tiny request ($0.20 => $10/wk outlier rate < 25% of $800)
+    curTs += 12 * 3600_000;
+    frac = Number((frac - 0.02).toFixed(6));
+    reqs.push({ id: 'overnight-1', model: 'Gemini 4 Carbon', timestampMs: curTs - 2000, durationMs: 500, inputTokens: 50_000, cacheReadTokens: 0, outputTokens: 0, accountEmail: 'main@example.com' });
+    const afterOvernight = tracker.observe(
+      [{ displayName: 'Gemini Models', buckets: [{ bucketId: 'gemini-weekly', window: 'weekly', remainingFraction: frac, resetTimeMs: wkReset }] }],
+      reqs,
+      rates,
+      curTs,
+      'main@example.com',
+      { planKey: 'g1-ultra-tier' }
+    ).estimates[0];
+    assert.ok(Math.abs(afterOvernight.estimateUsd - 800) < 5, `Expected ~$800 clean cap, got ${afterOvernight.estimateUsd}`);
+    assert.equal(afterOvernight.hadGap, true);
+
+    // Next week resets to 100%: same planKey falls back to priorEstimateUsd (~$800), while changed planKey invalidates it
+    const nextWkReset = wkReset + 7 * 86400_000;
+    const samePlanReset = tracker.observe(
+      [{ displayName: 'Gemini Models', buckets: [{ bucketId: 'gemini-weekly', window: 'weekly', remainingFraction: 1, resetTimeMs: nextWkReset }] }],
+      [],
+      rates,
+      wkReset + 60_000,
+      'main@example.com',
+      { planKey: 'g1-ultra-tier' }
+    ).estimates[0];
+    assert.equal(samePlanReset.estimateUsd, null);
+    assert.ok(Math.abs(samePlanReset.priorEstimateUsd - 800) < 5);
+    assert.equal(samePlanReset.confidence, 'prior');
+
+    const uiPrior = createPanelHarness(null, { multiAccount: false }, {
+      account: { groups: [{ displayName: 'Gemini Models', buckets: [{ bucketId: 'gemini-weekly', window: 'weekly', remainingFraction: 1, resetTimeMs: nextWkReset }] }] },
+      estimates: [samePlanReset],
+      accountFetchedAt: wkReset + 60_000
+    });
+    const priorHubText = uiPrior.collectText(uiPrior.find(uiPrior.renderOverview({ activeAccountEmail: 'main@example.com', requests: [] }), 'agy-overview-quota-hub'));
+    assert.ok(priorHubText.includes('上轮参考') && priorHubText.includes('$800.00'), `Expected prior reference in UI, got: ${priorHubText}`);
+
+    const changedPlanReset = tracker.observe(
+      [{ displayName: 'Gemini Models', buckets: [{ bucketId: 'gemini-weekly', window: 'weekly', remainingFraction: 1, resetTimeMs: nextWkReset }] }],
+      [],
+      rates,
+      wkReset + 120_000,
+      'main@example.com',
+      { planKey: 'g1-ultra-lite-tier' }
+    ).estimates[0];
+    assert.equal(changedPlanReset.priorEstimateUsd, null);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

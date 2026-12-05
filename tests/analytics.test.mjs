@@ -115,23 +115,109 @@ test('Orchestrator planner and execution requests price by underlying model and 
  }finally{rmSync(dir,{recursive:true,force:true});}
 });
 
-test('parsePartnerPricing dynamically parses current and future Claude models without bleeding sections',()=>{
+test('parsePartnerPricing dynamically parses Antigravity Claude Opus/Sonnet 5+ models and excludes Haiku, Fable, and legacy 4.x rows',()=>{
   const html=`
     <nav><a href="#opus">Opus 5.5</a><a href="#future">Claude Opus 6</a></nav>
-    <h3 id="opus">Opus 5.5</h3>
-    <table><tr><td>Input $4.00</td><td>Output $20.00</td><td>Cache Hit $0.20</td><td>5m Cache Write $5.00</td></tr></table>
-    <h3>Claude Haiku 5.5</h3>
-    <table><tr><td>Input $0.10</td><td>Output $0.50</td><td>Cache Hit $0.01</td><td>5m Cache Write $0.125</td></tr></table>
-    <h3>Claude Opus 4.7</h3>
-    <table><tr><td>Input $5.00</td><td>Output $25.00</td><td>5m Cache Write $6.25</td></tr></table>
+    <table>
+      <tbody>
+        <tr><td id="opus">Opus 5.5</td><td>Input</td><td>$4.00</td><td></td></tr>
+        <tr><td></td><td>Output</td><td>$20.00</td><td>$20.00</td></tr>
+        <tr><td></td><td>Batch Cache Hit</td><td>$0.10</td><td></td></tr>
+        <tr><td></td><td>Cache Hit</td><td>$0.20</td><td>$0.20</td></tr>
+        <tr><td></td><td>5m Cache Write</td><td>$5.00</td><td>$5.00</td></tr>
+        <tr><td>Sonnet 5.5</td><td>Input</td><td>$2.00</td><td>$2.00</td></tr>
+        <tr><td></td><td>Output</td><td>$10.00</td><td>$10.00</td></tr>
+        <tr><td></td><td>Cache Hit</td><td>$0.10</td><td>$0.10</td></tr>
+        <tr><td></td><td>5m Cache Write</td><td>$2.50</td><td>$2.50</td></tr>
+        <tr><td>Claude Haiku 5.5</td><td>Input</td><td>$0.10</td><td>$0.50</td></tr>
+        <tr><td></td><td>Output</td><td>$0.50</td><td>$2.50</td></tr>
+        <tr><td></td><td>Cache Hit</td><td>$0.01</td><td>$0.05</td></tr>
+        <tr><td>Claude Fable 5.2</td><td>Input</td><td>$8.00</td><td>$8.00</td></tr>
+        <tr><td></td><td>Output</td><td>$40.00</td><td>$40.00</td></tr>
+        <tr><td></td><td>Cache Hit</td><td>$0.20</td><td>$0.20</td></tr>
+        <tr><td>Claude Opus 4.8</td><td>Input</td><td>$5.00</td><td>$5.00</td></tr>
+        <tr><td></td><td>Output</td><td>$25.00</td><td>$25.00</td></tr>
+        <tr><td></td><td>Cache Hit</td><td>$0.50</td><td>$0.50</td></tr>
+      </tbody>
+    </table>
     <h3 id="future">Claude Opus 6</h3>
     <table><tr><td>Input $6.00</td><td>Output $30.00</td><td>Cache Read $0.30</td></tr></table>
   `;
   const rates=parsePartnerPricing(html,'2026-11-21');
-  assert.deepEqual(rates.map(r=>r.model),['claude-opus-5-5','claude-haiku-5-5','claude-opus-6']);
+  assert.deepEqual(rates.map(r=>r.model),['claude-opus-5-5','claude-sonnet-5-5','claude-haiku-5-5','claude-fable-5-2','claude-opus-4-8','claude-opus-6']);
   assert.equal(rates[0].input,4);assert.equal(rates[0].output,20);assert.equal(rates[0].cache,0.2);assert.equal(rates[0].cacheWrite,5);
-  assert.equal(rates[1].cacheWrite,0.125);
-  assert.equal(rates[2].input,6);assert.equal(rates[2].cache,0.3);assert.equal(rates[2].cacheWrite,undefined);
+  assert.equal(rates[1].input,2);assert.equal(rates[1].cache,0.1);assert.equal(rates[1].cacheWrite,2.5);
+  assert.equal(rates[5].input,6);assert.equal(rates[5].cache,0.3);assert.equal(rates[5].cacheWrite,undefined);
+});
+
+test('mid-stream error rows with real tokens bill normally while zero-token errors bill $0 without diluting denominators, and live refresh dynamically overrides snapshot prices', async () => {
+  const md = [
+    '## Gemini 4 Carbon {% id="gemini-4-carbon" %}',
+    '{% tab title="Standard" %}',
+    '* Input price\n* Not available\n* $3.50\n---',
+    '* Output price\n* Not available\n* $18.00\n---',
+    '* Context caching price\n* Not available\n* $0.18\n$1.00 / 1,000,000 tokens per hour (storage price)\n---',
+    '{% /tab %}',
+    '## Gemini 4 Live {% id="gemini-4-live-test" %}',
+    '{% tab title="Standard" %}',
+    '* Input price\n* $0.75 (text)\n$3.00 or $0.005/min (audio)\n---',
+    '* Output price\n* $4.50 (text)\n$12.00 (audio)\n---',
+    '* Context caching price\n* $0.075\n---',
+    '{% /tab %}'
+  ].join('\n');
+  const parsed = parseOfficialPricing(md, '2026-12-04');
+  assert.deepEqual(parsed.map(r => r.model), ['gemini-4-carbon']);
+  assert.deepEqual({ input: parsed[0].input, output: parsed[0].output, cache: parsed[0].cache }, { input: 3.5, output: 18, cache: 0.18 });
+
+  // Live refresh overrides built-in snapshot prices dynamically when Google changes official rates
+  const dynDir = mkdtempSync(join(tmpdir(), 'agy-dyn-price-'));
+  try {
+    const store = createPricingStore(dynDir, {
+      fetcher: async url => ({
+        ok: true,
+        status: 200,
+        text: async () => String(url).includes('partner-models')
+          ? '<table><tr><td>Opus 5.5</td><td>Input</td><td>$3.20</td></tr><tr><td></td><td>Output</td><td>$16.00</td></tr><tr><td></td><td>Cache Hit</td><td>$0.16</td></tr></table>'
+          : md
+      })
+    });
+    await store.refresh();
+    const liveRates = store.get().rates;
+    const liveCarbon = liveRates.find(r => r.model === 'gemini-4-carbon');
+    const liveOpus = liveRates.find(r => r.model === 'claude-opus-5-5');
+    assert.deepEqual({ input: liveCarbon.input, output: liveCarbon.output, cache: liveCarbon.cache }, { input: 3.5, output: 18, cache: 0.18 });
+    assert.deepEqual({ input: liveOpus.input, output: liveOpus.output, cache: liveOpus.cache }, { input: 3.2, output: 16, cache: 0.16 });
+  } finally { rmSync(dynDir, { recursive: true, force: true }); }
+
+  // 1) Zero-token pre-stream error -> $0, excluded from summarizeRequests.priced and quota.observe
+  // 2) Mid-stream EOF/canceled error WITH streamed tokens -> real USD cost, included in both summarizeRequests and quota.observe
+  const carbon4 = [{ model: 'gemini-4-carbon', input: 4, output: 20, cache: 0.2 }];
+  const zeroErr = { model: 'Gemini 4 Carbon (High)', timestampMs: 2000, durationMs: 200, status: 'error', error: '429 Too Many Requests', inputTokens: 0, cacheReadTokens: 0, outputTokens: 0 };
+  const streamErr = { model: 'Gemini 4 Carbon (High)', timestampMs: 2500, durationMs: 500, status: 'error', error: 'stream reading error: unexpected EOF', inputTokens: 50_000, cacheReadTokens: 0, outputTokens: 0 };
+  assert.equal(estimateCost(zeroErr, carbon4), 0);
+  assert.ok(Math.abs(estimateCost(streamErr, carbon4) - 0.2) < 1e-9);
+  const ok1 = { model: 'Gemini 4 Carbon (High)', timestampMs: 1500, durationMs: 500, status: 'success', inputTokens: 50_000, cacheReadTokens: 0, outputTokens: 0, costUsd: 0.2 };
+  const ok2 = { model: 'Gemini 4 Carbon (High)', timestampMs: 1800, durationMs: 500, status: 'success', inputTokens: 50_000, cacheReadTokens: 0, outputTokens: 0, costUsd: 0.2 };
+  const sum = summarizeRequests([ok1, ok2, { ...zeroErr, costUsd: 0 }, { ...streamErr, costUsd: 0.2 }], { start: 1000, end: 5000 });
+  assert.ok(Math.abs(sum.cost - 0.6) < 1e-9, 'streamed error cost counts toward total spend');
+  assert.equal(sum.priced, 3, 'zero-token error must not dilute priced count while token-bearing error counts');
+  assert.equal(sum.errors, 2);
+
+  // Quota tracker includes token-bearing mid-stream errors (matching real quota drop) and skips 0-token errors
+  const qDir = mkdtempSync(join(tmpdir(), 'agy-quota-err-'));
+  try {
+    const tracker = createQuotaTracker(qDir);
+    const est = tracker.observe(
+      [{ displayName: 'Gemini Models', buckets: [{ bucketId: 'gemini-weekly', window: 'weekly', remainingFraction: 0.94, resetTimeMs: 100_000 }] }],
+      [ok1, ok2, zeroErr, streamErr],
+      carbon4,
+      4000,
+      'u@example.com'
+    ).estimates[0];
+    assert.equal(est.observedRequests, 3, 'zero-token error skipped while token-bearing error counts');
+    assert.ok(Math.abs(est.observedCostUsd - 0.6) < 1e-9);
+    assert.ok(Math.abs(est.estimateUsd - 10) < 1e-9);
+  } finally { rmSync(qDir, { recursive: true, force: true }); }
 });
 
 test('estimateCost prefers exact match then longest prefix and guards missing tokens or NaN rates', () => {

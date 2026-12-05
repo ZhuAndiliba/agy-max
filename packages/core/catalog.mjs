@@ -128,25 +128,6 @@ export const MODULE_CATALOG = Object.freeze([
     clientScripts: Object.freeze(['prism-optics.js'])
   }),
   Object.freeze({
-    id: 'accounts',
-    order: 60,
-    defaultInstalled: false,
-    category: 'optional-pack',
-    displayName: Object.freeze({ 'zh-CN': '多账号切换', 'zh-TW': '多帳號切換', en: 'Multi-Account Switcher' }),
-    description: Object.freeze({
-      'zh-CN': '通过系统原生钥匙串安全备份多个账号凭据，支持侧栏快捷切号。',
-      'zh-TW': '透過系統原生鑰匙圈安全備份多個帳號憑據，支援側欄快捷切號。',
-      en: 'Back up and switch multiple accounts via OS keyring with a sidebar quick switcher.'
-    }),
-    settingsKeys: Object.freeze([
-      'multiAccount', 'accountSwitcher',
-      'accountViewMode', 'accountQuotaWindow'
-    ]),
-    clientHelpers: Object.freeze(['account-helpers.mjs']),
-    clientScripts: Object.freeze([]),
-    dataFiles: Object.freeze(['accounts.json'])
-  }),
-  Object.freeze({
     id: 'proxy',
     order: 70,
     defaultInstalled: false,
@@ -231,7 +212,6 @@ export function detectLegacyUsedOptionalModules(rawSettings = {}, { hasSavedAcco
     Boolean(defaults && MODULE_BY_ID.get('optics').settingsKeys.some(key => key in s && key in defaults && !sameSetting(s[key], defaults[key])))
   );
   if (usedOptics) detected.add('optics');
-  if (s.multiAccount === true || hasSavedAccounts) detected.add('accounts');
   if (s.proxyEnabled === true || (typeof s.proxyUrl === 'string' && s.proxyUrl.trim() !== '')) detected.add('proxy');
   if (hasSavedSsh) detected.add('ssh-remote');
   return [...detected];

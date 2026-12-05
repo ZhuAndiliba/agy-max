@@ -478,6 +478,16 @@ test('prism-panels.js renders CategoryFilter, ScenePresetBar, Optics, and Workbe
   h.findByTestId(catTree, 'agy-settings-aside-version').props.onClick();
   assert.equal(pickedCategory, 'beta');
 
+  const modCatTree = h.render(h.panels.SettingsCategoryFilter, {
+    value: 'modules',
+    includeModules: true,
+    moduleBadge: '7/8'
+  });
+  const modBtn = h.findByTestId(modCatTree, 'agy-settings-cat-modules');
+  assert.ok(modBtn);
+  assert.ok(h.collectText(modBtn).includes('功能模块') && h.collectText(modBtn).includes('7/8'));
+  assert.equal(h.findByTestId(modCatTree, 'agy-settings-cat-optics').props['data-group-start'], 'daily');
+
   // Scene preset bar applies in <10ms
   const presetTree = h.render(h.panels.ScenePresetBar);
   const start = performance.now();
