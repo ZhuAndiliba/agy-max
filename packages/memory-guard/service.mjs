@@ -10,11 +10,9 @@ export async function registerModule(bus, ctx) {
   const importCoreLib = name => import(pathToFileURL(join(ctx.pluginRoot, 'lib', name)).href);
   const [
     { collectMemoryResources, collectMemorySnapshot, restartLanguageServerSafely, runSafeMemoryBoost, setLsCooldownFile },
-    { pruneDatabaseCache },
     { isRemoteSshEnvironment }
   ] = await Promise.all([
     importCoreLib('memory-booster.mjs'),
-    importCoreLib('database.mjs'),
     importCoreLib('launcher.mjs')
   ]);
   if (ctx.dataDir) setLsCooldownFile(join(ctx.dataDir, 'memory-guard-ls-restart.txt'));
@@ -54,16 +52,11 @@ export async function registerModule(bus, ctx) {
       appDir: ctx.appDir,
       activeConversationId,
       isRemoteSsh: rpcCtx?.sshKind === 'ssh' || isRemoteSshEnvironment(),
-      onDiscardCaches: async ({ activeConversationId: keepCid }) => {
-        const dbCachePruned = pruneDatabaseCache({
-          appDataDir: ctx.appDir,
-          keepConversationId: keepCid
-        });
-        const consoleCleared = typeof ctx.discardConsoleEntries === 'function'
-          ? await ctx.discardConsoleEntries()
-          : 0;
-        return { consoleCleared, dbCachePruned };
-      }
+      // Bounded data caches stay: measured they refill within minutes and freed nothing visible.
+      onDiscardCaches: async () => ({
+        consoleCleared: await ctx.discardConsoleEntries?.() || 0,
+        gcWindows: await ctx.collectGarbage?.() || 0
+      })
     });
     invalidateSnapshot();
     return result;
