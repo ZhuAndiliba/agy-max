@@ -51,6 +51,8 @@ function createAuxTreeHarness({ conversationId = 'conv-1', workspaceUri = '', re
   const contextMenus = [];
   const attachedFiles = [];
   const listeners = new Set();
+  const intervals = new Map();
+  let intervalSeq = 0;
 
   const R = {
     createElement(type, props, ...children) {
@@ -86,6 +88,7 @@ function createAuxTreeHarness({ conversationId = 'conv-1', workspaceUri = '', re
   };
 
   const doc = {
+    visibilityState: 'visible',
     documentElement: {
       setAttribute(k, v) { rootAttrs.set(k, v); },
       removeAttribute(k) { rootAttrs.delete(k); }
@@ -124,6 +127,9 @@ function createAuxTreeHarness({ conversationId = 'conv-1', workspaceUri = '', re
     document: doc,
     setTimeout,
     clearTimeout,
+    // Fake timers: tests fire them with runIntervals() instead of waiting.
+    setInterval: fn => { intervals.set(++intervalSeq, fn); return intervalSeq; },
+    clearInterval: id => { intervals.delete(id); },
     decodeURIComponent,
     confirm
   });
@@ -148,6 +154,7 @@ function createAuxTreeHarness({ conversationId = 'conv-1', workspaceUri = '', re
   return {
     auxTree,
     render,
+    runIntervals: () => { for (const fn of intervals.values()) fn(); },
     rootAttrs,
     customSidePanels,
     contextMenus,
@@ -784,4 +791,40 @@ test('aux-file-tree ignores stale search and preview responses arriving out of o
   });
   tree = await h.render();
   assert.equal(findByTestId(tree, 'agy-ftree-preview'), null);
+});
+
+test('aux-file-tree re-reads the root and open folders on refresh and every 10 s while shown', async () => {
+  let files = ['a.txt'];
+  const listed = [];
+  const h = createAuxTreeHarness({
+    workspaceUri: 'file:///home/me/proj',
+    async requestHandler(method, payload) {
+      if (method !== 'workspace.listDir') return { ok: true };
+      listed.push(payload.relPath);
+      if (payload.relPath === 'src') return { ok: true, entries: files.map(name => ({ name, relPath: `src/${name}`, uri: `${payload.rootUri}/src/${name}`, isDirectory: false })) };
+      return { ok: true, entries: [{ name: 'src', relPath: 'src', uri: `${payload.rootUri}/src`, isDirectory: true }] };
+    }
+  });
+  h.auxTree.sync({ enabled: true });
+  let tree = await h.render();
+  findByTestId(tree, 'agy-ftree-dir-row').props.onClick();
+  tree = await h.render();
+  assert.match(collectText(findByTestId(tree, 'agy-ftree-file-row')), /a\.txt/);
+
+  // A file made in the terminal shows up on the next timed sync, and the tree never drops to "Loading".
+  files = ['a.txt', 'new.txt'];
+  listed.length = 0;
+  h.runIntervals();
+  tree = await h.render();
+  assert.deepEqual(listed.sort(), ['', 'src']);
+  assert.match(collectText(tree), /new\.txt/);
+  assert.doesNotMatch(collectText(tree), /正在加载/);
+
+  // The refresh button does the same at once.
+  files = ['new.txt'];
+  listed.length = 0;
+  await findByTestId(tree, 'agy-ftree-refresh').props.onClick();
+  tree = await h.render();
+  assert.deepEqual(listed.sort(), ['', 'src']);
+  assert.doesNotMatch(collectText(tree), /a\.txt/);
 });

@@ -166,6 +166,7 @@
       const [loadingPreview, setLoadingPreview] = R.useState(false);
       const [draft, setDraft] = R.useState(null);
       const [saving, setSaving] = R.useState(false);
+      const [refreshing, setRefreshing] = R.useState(false);
 
       const activeWsUri = mountedWorkspaces.get(sessionKey) || nativeWsUri || '';
       const rootCacheKey = dirKey(activeWsUri);
@@ -187,7 +188,8 @@
         if (!wsUri) return;
         const key = dirKey(wsUri, relPath);
         if (!force && dirCache.has(key)) { bump(); return; }
-        if (!relPath) setLoadingTree(true);
+        // Only a first read shows "Loading"; a refresh replaces the listing in place.
+        if (!relPath && !dirCache.has(key)) setLoadingTree(true);
         setTreeError('');
         try {
           let res;
@@ -378,13 +380,27 @@
         }
       };
 
+      const refreshTree = async () => {
+        if (!activeWsUri || choosingFolder) return;
+        await Promise.all(['', ...expandedDirs].map(relPath => loadDirectory(activeWsUri, relPath, true)));
+      };
+      const refreshTreeRef = R.useRef(refreshTree);
+      refreshTreeRef.current = refreshTree;
+      R.useEffect(() => {
+        // Files change under the tree (terminal, agents), so re-read what is on screen while it is visible.
+        const timer = setInterval(() => {
+          if (typeof document === 'undefined' || document.visibilityState === 'visible') void refreshTreeRef.current();
+        }, 10000);
+        return () => clearInterval(timer);
+      }, []);
+
       const toggleDirectory = relPath => {
         const next = new Set(expandedDirs);
         if (next.has(relPath)) {
           next.delete(relPath);
         } else {
           next.add(relPath);
-          void loadDirectory(activeWsUri, relPath);
+          void loadDirectory(activeWsUri, relPath, true);
         }
         setExpandedDirs(next);
       };
@@ -660,13 +676,14 @@
             activeWsUri && !choosingFolder && !preview && h('button', {
               type: 'button',
               className: 'agy-ftree-iconbtn',
-              title: uiText('刷新目录', 'Refresh'),
+              title: uiText('刷新文件列表（打开时每 10 秒也会自动同步）', 'Refresh (also syncs every 10 s while open)'),
               'data-testid': 'agy-ftree-refresh',
-              onClick: () => {
-                for (const k of dirCache.keys()) if (k.startsWith(rootCacheKey)) dirCache.delete(k);
-                void loadDirectory(activeWsUri, '', true);
+              disabled: refreshing,
+              onClick: async () => {
+                setRefreshing(true);
+                try { await refreshTree(); } finally { setRefreshing(false); }
               }
-            }, icon('refresh', 15)))),
+            }, h('span', { className: refreshing ? 'inline-flex animate-spin' : 'inline-flex' }, icon('refresh', 15))))),
         renderTreeBody());
     }
 

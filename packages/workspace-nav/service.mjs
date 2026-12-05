@@ -92,11 +92,31 @@ export async function registerModule(bus, ctx) {
     return { ok: true, path: sshHost ? resolveRemotePosixPath(request.uri) : await resolveVerifiedLocalFilePath(request.uri) };
   });
 
+  const downloads = new Map(); // progressId -> { controller, clientId } while a download runs
+  bus.registerRpc('workspace-nav', 'file.downloadCancel', async (request, rpcCtx) => {
+    const active = downloads.get(String(request.progressId || ''));
+    // Only the window that started a download may stop it.
+    if (active && active.clientId === rpcCtx.clientId) active.controller.abort();
+    return { ok: true, cancelled: Boolean(active) };
+  });
+
   bus.registerRpc('workspace-nav', 'file.download', async (request, rpcCtx) => {
     if (!ctx.settings.get().fileContextMenu && request.source !== 'file-tree') throw new Error('文件右键菜单已关闭');
     const sshHost = await rpcCtx.resolveHost();
     if (!sshHost) throw new Error('只有 SSH 窗口里的服务器文件需要下载');
-    return ctx.remote.download(sshHost, resolveRemotePosixPath(request.uri), { isDirectory: Boolean(request.isDirectory) });
+    // Progress goes back to the window that asked, keyed by its own id for the download.
+    const progressId = typeof request.progressId === 'string' ? request.progressId.slice(0, 40) : '';
+    const onProgress = progressId && rpcCtx.clientId && ctx.hubWindows?.evalIn
+      ? ({ received, total }) => void ctx.hubWindows.evalIn(rpcCtx.clientId,
+        `globalThis.__agyDownloadProgress?.(${JSON.stringify({ id: progressId, received, total })})`, { awaitPromise: false }).catch(() => {})
+      : undefined;
+    const controller = new AbortController();
+    if (progressId) downloads.set(progressId, { controller, clientId: rpcCtx.clientId });
+    try {
+      return await ctx.remote.download(sshHost, resolveRemotePosixPath(request.uri), { isDirectory: Boolean(request.isDirectory), onProgress, signal: controller.signal });
+    } finally {
+      if (progressId) downloads.delete(progressId);
+    }
   });
 
   bus.registerRpc('workspace-nav', 'file.attach', async (request, rpcCtx) => {
