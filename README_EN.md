@@ -2,7 +2,7 @@
   <img src="assets/logo.svg" width="72" height="72" alt="Antigravity Max Logo" />
   <h1>Antigravity Max (<code>agy-max</code>)</h1>
   <p><strong>All-in-one flagship native workbench for Antigravity 2.0 — fully adapted for the latest Antigravity (2.35.1+)</strong></p>
-  <p>Modular (1 core + 9 modules, install only what you use) / Built-in <code>agy-fast</code> accelerator (toggleable anytime) / Native Side Panel File Tree / Codex-style workflow suite &amp; PowerSlider / AI thinking translation &amp; intent prediction / Dual-ring quota &amp; 53-week dashboard / Multilingual UI / Optional: Prism optics, multi-account switcher, no-TUN proxy</p>
+  <p>Modular (1 core + 9 modules, install only what you use) / Built-in <code>agy-fast</code> accelerator (toggleable anytime) / Native Side Panel File Tree / Codex-style workflow suite &amp; PowerSlider / AI thinking translation &amp; intent prediction / Dual-ring quota &amp; 53-week dashboard / Multilingual UI / Optional: curated &amp; custom HD wallpaper themes, multi-account switcher, no-TUN proxy</p>
   <!-- plugin-badges:start -->
   <p>
     <a href="https://github.com/wangbingnan136/agy-max/releases"><img src="https://img.shields.io/github/v/release/wangbingnan136/agy-max?label=Release&color=4f46e5" height="20" alt="Release" /></a>
@@ -112,13 +112,13 @@ On top of these foundations, `Antigravity Max` adds an **under-card Git &amp; te
     </td>
   </tr>
   <tr>
-    <th>Multilingual &amp; Optics Settings</th>
+    <th>Multilingual &amp; Theme Settings</th>
     <th>No-TUN Proxy (Optional module)</th>
   </tr>
   <tr>
     <td>
       <img src="docs/images/en/card-settings.png" alt="Language and display settings" width="100%" />
-      <p>Switch display languages live and filter settings by category; with the Interface &amp; Optics module installed, add scene presets, optical palettes, and user bubble tints.</p>
+      <p>Switch display languages live and configure modules in companion drawers; with the Themes module installed, switch between 4 curated light/dark themes or upload any HD image to generate a frosted-glass theme.</p>
     </td>
     <td>
       <img src="docs/images/en/card-proxy.png" alt="No-TUN application proxy settings" width="100%" />
@@ -131,7 +131,7 @@ On top of these foundations, `Antigravity Max` adds an **under-card Git &amp; te
 
 ## Features
 
-Six modules are installed by default. The three optional modules are Interface & Optics, Multi-Account Switcher and Standalone Proxy. Manage them under **Antigravity Max → Modules**.
+Six modules are installed by default. The three optional modules are Themes, Multi-Account Switcher and Standalone Proxy. Manage them under **Antigravity Max → Settings**.
 
 ### Core
 
@@ -152,7 +152,7 @@ Six modules are installed by default. The three optional modules are Interface &
 
 ### Optional modules (not installed by default)
 
-- **Interface & Optics: Prism optics**: Codex and Claude Code light/dark palettes, four Prism optical palettes, font smoothing, one-click scene presets (`Native` / `Ultra` / `Focus` / `Eco`), accent and corner styles, code fonts, liquid vial context indicator, stream ink and conversation aura, smooth caret, pixel mascots, and user bubble tints (see [docs/PRISM_COMPATIBILITY.md](docs/PRISM_COMPATIBILITY.md)).
+- **Themes: curated palettes &amp; custom HD wallpaper**: Four light/dark adaptive themes (`Aurora Glass`, `Vesper Gold`, `Kanagawa Wave`, `Everforest Mist`) with ambient horizon lighting, frosted message bubbles, recessed code blocks, and a glowing composer, plus local HD image upload (PNG / JPG / WebP) with automatic palette extraction, visibility, and backdrop blur sliders (see [docs/PRISM_COMPATIBILITY.md](docs/PRISM_COMPATIBILITY.md)).
 - **Multi-Account Switcher**: OS keyring isolation of multiple Google accounts across Windows, macOS, Linux, and WSL2, with a sidebar quick switcher and ownership checks.
 - **Standalone Proxy (No-TUN)**: Per-app HTTP/SOCKS5 proxy injection without a global TUN, with connectivity testing and optional `GODEBUG=http2client=0` to ease idle disconnects.
 
@@ -196,7 +196,7 @@ sh ./install.sh
 powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
-Restart Antigravity once you finish your current task, open the right Side Panel, and pick **Antigravity Max** under **Plugins**. A fresh install starts with six modules. Install Interface & Optics, Multi-Account or Proxy from the **Modules** tab when you need them. On macOS, `~/Applications/Antigravity (Max).app` is generated with the native icon so you can drag it into your Dock.
+Restart Antigravity once you finish your current task, open the right Side Panel, and pick **Antigravity Max** under **Plugins**. A fresh install starts with six modules. Install Themes, Multi-Account or Proxy from the **Settings** module list when you need them. On macOS, `~/Applications/Antigravity (Max).app` is generated with the native icon so you can drag it into your Dock.
 
 ### Updates and uninstall
 

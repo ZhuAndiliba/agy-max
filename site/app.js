@@ -3,7 +3,7 @@ const shell = document.getElementById('workbench-shell');
 
 function syncWorkbenchToTheme(theme) {
   if (!shell || shell.dataset.userPickedPalette === '1') return;
-  const target = theme === 'dark' ? 'obsidian' : 'crystal';
+  const target = theme === 'dark' ? 'aurora' : 'everforest';
   setWorkbenchPalette(target, false);
 }
 

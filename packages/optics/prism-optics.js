@@ -2,6 +2,11 @@
   const DEFAULT_OPTS = {
     enabled: true,
     themePalette: 'native',
+    wallpaperOpacity: 78,
+    wallpaperBlur: 0,
+    wallpaperSwatch: 0,
+    wallpaperFit: 'auto',
+    wallpaperPosY: 50,
     lightThemePreset: 'crystal',
     accentTone: 'follow',
     cornerStyle: 'balanced',
@@ -32,236 +37,159 @@
   };
 
   const DUAL_PALETTES = {
-    codex: {
-      '--background': ['#FFFFFF', '#181818'],
-      '--sidebar': ['#F8F8F8', '#202020'],
-      '--card': ['#FFFFFF', '#343434'],
-      '--popover': ['#FFFFFF', '#2B2B2B'],
-      '--popover-foreground': ['#1A1D20', '#FFFFFF'],
-      '--border': ['#E7E7E7', '#393838'],
-      '--foreground': ['#1A1D20', '#FFFFFF'],
-      '--primary': ['#EE7B37', '#EE7B37'],
-      '--secondary': ['#EDEDED', '#383737'],
-      '--secondary-foreground': ['#46474B', '#D4D4D4'],
-      '--muted': ['#F0F0F0', '#303030'],
-      '--muted-foreground': ['#8A8B8C', '#929292'],
-      '--primary-foreground': ['#FFFFFF', '#FFFFFF']
+    aurora: {
+      '--background': ['#F2FAF8', '#080D14'],
+      '--sidebar': ['#E6F3F0', '#05080D'],
+      '--card': ['#FFFFFF', '#0F1722'],
+      '--popover': ['#FFFFFF', '#121C2A'],
+      '--popover-foreground': ['#0B2220', '#E6F4F1'],
+      '--border': ['#CBE0DC', '#1C2B3B'],
+      '--foreground': ['#0B2220', '#E6F4F1'],
+      '--primary': ['#0D9488', '#2DD4BF'],
+      '--secondary': ['#DDF0EC', '#162231'],
+      '--secondary-foreground': ['#1E403C', '#B9D8D2'],
+      '--muted': ['#E8F5F2', '#111B27'],
+      '--muted-foreground': ['#4D6F6A', '#7DA09B'],
+      '--primary-foreground': ['#FFFFFF', '#041311']
     },
-    claude: {
-      '--background': ['#F9F9F7', '#0B0B0B'],
-      '--sidebar': ['#FCFCFB', '#151515'],
-      '--card': ['#FFFFFF', '#1A1A19'],
-      '--popover': ['#FFFFFF', '#20201F'],
-      '--popover-foreground': ['#0B0B0B', '#F0EFEC'],
-      '--border': ['#E1E0D9', '#383835'],
-      '--foreground': ['#0B0B0B', '#F0EFEC'],
-      '--primary': ['#AD6348', '#D99578'],
-      '--secondary': ['#E7E6E1', '#2C2C2A'],
-      '--secondary-foreground': ['#52514E', '#C3C2B7'],
-      '--muted': ['#F0EFEC', '#20201F'],
-      '--muted-foreground': ['#6D6B67', '#A5A49A'],
-      '--primary-foreground': ['#FFFFFF', '#151515']
+    vesper: {
+      '--background': ['#FAF8F5', '#101010'],
+      '--sidebar': ['#F2EFE9', '#0A0A0A'],
+      '--card': ['#FFFFFF', '#171717'],
+      '--popover': ['#FFFFFF', '#1C1C1C'],
+      '--popover-foreground': ['#181614', '#F5F5F4'],
+      '--border': ['#E5DEC9', '#282624'],
+      '--foreground': ['#181614', '#F5F5F4'],
+      '--primary': ['#A16207', '#EEB678'],
+      '--secondary': ['#EDE8DF', '#22201E'],
+      '--secondary-foreground': ['#3A352E', '#D6D3CE'],
+      '--muted': ['#F3EFE8', '#191817'],
+      '--muted-foreground': ['#6E665B', '#8C877E'],
+      '--primary-foreground': ['#FFFFFF', '#120E0A']
     },
-    // Popular open-source editor themes from GitHub, each as its official [light, dark] pair.
-    github: {
-      '--background': ['#FFFFFF', '#0D1117'],
-      '--sidebar': ['#F6F8FA', '#010409'],
-      '--card': ['#FFFFFF', '#161B22'],
-      '--popover': ['#FFFFFF', '#161B22'],
-      '--popover-foreground': ['#1F2328', '#E6EDF3'],
-      '--border': ['#D0D7DE', '#30363D'],
-      '--foreground': ['#1F2328', '#E6EDF3'],
-      '--primary': ['#0969DA', '#2F81F7'],
-      '--secondary': ['#EAEEF2', '#21262D'],
-      '--secondary-foreground': ['#424A53', '#C9D1D9'],
-      '--muted': ['#F6F8FA', '#161B22'],
-      '--muted-foreground': ['#656D76', '#7D8590'],
-      '--primary-foreground': ['#FFFFFF', '#FFFFFF']
+    kanagawa: {
+      '--background': ['#F4EFE1', '#1F1F28'],
+      '--sidebar': ['#EAE3D2', '#16161D'],
+      '--card': ['#FAF7EE', '#2A2A37'],
+      '--popover': ['#FAF7EE', '#2A2A37'],
+      '--popover-foreground': ['#22262D', '#DCD7BA'],
+      '--border': ['#D7CEB8', '#363646'],
+      '--foreground': ['#22262D', '#DCD7BA'],
+      '--primary': ['#2D4F67', '#7E9CD8'],
+      '--secondary': ['#E4DCC8', '#2D4F67'],
+      '--secondary-foreground': ['#393E46', '#C8C093'],
+      '--muted': ['#ECE5D5', '#252530'],
+      '--muted-foreground': ['#6A665A', '#938AA9'],
+      '--primary-foreground': ['#FAF7EE', '#16161D']
     },
-    catppuccin: {
-      '--background': ['#EFF1F5', '#1E1E2E'],
-      '--sidebar': ['#E6E9EF', '#181825'],
-      '--card': ['#EFF1F5', '#313244'],
-      '--popover': ['#EFF1F5', '#313244'],
-      '--popover-foreground': ['#4C4F69', '#CDD6F4'],
-      '--border': ['#CCD0DA', '#45475A'],
-      '--foreground': ['#4C4F69', '#CDD6F4'],
-      '--primary': ['#8839EF', '#CBA6F7'],
-      '--secondary': ['#CCD0DA', '#313244'],
-      '--secondary-foreground': ['#5C5F77', '#BAC2DE'],
-      '--muted': ['#E6E9EF', '#181825'],
-      '--muted-foreground': ['#6C6F85', '#A6ADC8'],
-      '--primary-foreground': ['#EFF1F5', '#1E1E2E']
-    },
-    dracula: {
-      '--background': ['#FFFBEB', '#282A36'],
-      '--sidebar': ['#ECE9DF', '#21222C'],
-      '--card': ['#FFFBEB', '#343746'],
-      '--popover': ['#FFFBEB', '#343746'],
-      '--popover-foreground': ['#1F1F1F', '#F8F8F2'],
-      '--border': ['#DEDCCF', '#44475A'],
-      '--foreground': ['#1F1F1F', '#F8F8F2'],
-      '--primary': ['#644AC9', '#BD93F9'],
-      '--secondary': ['#DEDCCF', '#44475A'],
-      '--secondary-foreground': ['#1F1F1F', '#F8F8F2'],
-      '--muted': ['#ECE9DF', '#21222C'],
-      '--muted-foreground': ['#6C664B', '#ADB5CB'],
-      '--primary-foreground': ['#FFFBEB', '#282A36']
-    },
-    nord: {
-      '--background': ['#ECEFF4', '#2E3440'],
-      '--sidebar': ['#E5E9F0', '#292E39'],
-      '--card': ['#ECEFF4', '#3B4252'],
-      '--popover': ['#ECEFF4', '#3B4252'],
-      '--popover-foreground': ['#2E3440', '#D8DEE9'],
-      '--border': ['#D8DEE9', '#434C5E'],
-      '--foreground': ['#2E3440', '#D8DEE9'],
-      '--primary': ['#5E81AC', '#88C0D0'],
-      '--secondary': ['#D8DEE9', '#434C5E'],
-      '--secondary-foreground': ['#3B4252', '#E5E9F0'],
-      '--muted': ['#E5E9F0', '#3B4252'],
-      '--muted-foreground': ['#4C566A', '#A0A8B7'],
-      '--primary-foreground': ['#ECEFF4', '#2E3440']
-    },
-    tokyonight: {
-      '--background': ['#E6E7ED', '#1A1B26'],
-      '--sidebar': ['#D6D8DF', '#16161E'],
-      '--card': ['#E6E7ED', '#202330'],
-      '--popover': ['#E6E7ED', '#202330'],
-      '--popover-foreground': ['#343B58', '#C0CAF5'],
-      '--border': ['#C1C2C7', '#292E42'],
-      '--foreground': ['#343B58', '#C0CAF5'],
-      '--primary': ['#2959AA', '#7AA2F7'],
-      '--secondary': ['#D6D8DF', '#292E42'],
-      '--secondary-foreground': ['#363C4D', '#A9B1D6'],
-      '--muted': ['#D6D8DF', '#16161E'],
-      '--muted-foreground': ['#707280', '#787C99'],
-      '--primary-foreground': ['#FFFFFF', '#1A1B26']
-    },
-    rosepine: {
-      '--background': ['#FAF4ED', '#191724'],
-      '--sidebar': ['#FFFAF3', '#1F1D2E'],
-      '--card': ['#FFFAF3', '#1F1D2E'],
-      '--popover': ['#FFFAF3', '#26233A'],
-      '--popover-foreground': ['#575279', '#E0DEF4'],
-      '--border': ['#DFDAD9', '#403D52'],
-      '--foreground': ['#575279', '#E0DEF4'],
-      '--primary': ['#907AA9', '#C4A7E7'],
-      '--secondary': ['#F2E9E1', '#26233A'],
-      '--secondary-foreground': ['#575279', '#E0DEF4'],
-      '--muted': ['#F4EDE8', '#21202E'],
-      '--muted-foreground': ['#797593', '#908CAA'],
-      '--primary-foreground': ['#FFFAF3', '#191724']
-    },
-    gruvbox: {
-      '--background': ['#FBF1C7', '#282828'],
-      '--sidebar': ['#F2E5BC', '#1D2021'],
-      '--card': ['#FBF1C7', '#32302F'],
-      '--popover': ['#F2E5BC', '#3C3836'],
-      '--popover-foreground': ['#3C3836', '#EBDBB2'],
-      '--border': ['#D5C4A1', '#504945'],
-      '--foreground': ['#3C3836', '#EBDBB2'],
-      '--primary': ['#AF3A03', '#FE8019'],
-      '--secondary': ['#EBDBB2', '#3C3836'],
-      '--secondary-foreground': ['#504945', '#D5C4A1'],
-      '--muted': ['#F2E5BC', '#32302F'],
-      '--muted-foreground': ['#7C6F64', '#A89984'],
-      '--primary-foreground': ['#FBF1C7', '#282828']
-    },
-    solarized: {
-      '--background': ['#FDF6E3', '#002B36'],
-      '--sidebar': ['#EEE8D5', '#00212B'],
-      '--card': ['#FDF6E3', '#073642'],
-      '--popover': ['#FDF6E3', '#073642'],
-      '--popover-foreground': ['#586E75', '#93A1A1'],
-      '--border': ['rgba(88,110,117,0.22)', 'rgba(147,161,161,0.18)'],
-      '--foreground': ['#586E75', '#93A1A1'],
-      '--primary': ['#268BD2', '#268BD2'],
-      '--secondary': ['#EEE8D5', '#073642'],
-      '--secondary-foreground': ['#586E75', '#93A1A1'],
-      '--muted': ['#EEE8D5', '#073642'],
-      '--muted-foreground': ['#657B83', '#839496'],
-      '--primary-foreground': ['#FDF6E3', '#FDF6E3']
-    },
-    onedark: {
-      '--background': ['#FAFAFA', '#282C34'],
-      '--sidebar': ['#EAEAEB', '#21252B'],
-      '--card': ['#FFFFFF', '#2C313A'],
-      '--popover': ['#FFFFFF', '#21252B'],
-      '--popover-foreground': ['#383A42', '#ABB2BF'],
-      '--border': ['#DBDBDC', '#3E4452'],
-      '--foreground': ['#383A42', '#ABB2BF'],
-      '--primary': ['#4078F2', '#61AFEF'],
-      '--secondary': ['#E5E5E6', '#3E4452'],
-      '--secondary-foreground': ['#383A42', '#ABB2BF'],
-      '--muted': ['#F0F0F1', '#21252B'],
-      '--muted-foreground': ['#696C77', '#7F848E'],
-      '--primary-foreground': ['#FFFFFF', '#282C34']
+    everforest: {
+      '--background': ['#F5F1E6', '#272E33'],
+      '--sidebar': ['#EAE4D3', '#1E2326'],
+      '--card': ['#FCF9F2', '#2E383C'],
+      '--popover': ['#FCF9F2', '#374145'],
+      '--popover-foreground': ['#4C565C', '#D3C6AA'],
+      '--border': ['#D8D1C0', '#414B50'],
+      '--foreground': ['#434D52', '#D3C6AA'],
+      '--primary': ['#5A8233', '#A7C080'],
+      '--secondary': ['#E6DFCD', '#374145'],
+      '--secondary-foreground': ['#4C565C', '#C5B99F'],
+      '--muted': ['#EDE7D7', '#2E383C'],
+      '--muted-foreground': ['#707B75', '#859289'],
+      '--primary-foreground': ['#FFFFFF', '#1E2326']
     }
   };
 
-  const PALETTES = {
-    obsidian: {
-      '--background': '#0E0E11',
-      '--sidebar': '#09090B',
-      '--card': '#141418',
-      '--popover': '#18181E',
-      '--popover-foreground': '#F2F2F5',
-      '--border': 'rgba(218,228,255,0.07)',
-      '--foreground': '#F2F2F5',
-      '--primary': '#669DF6',
-      '--secondary': '#1B1B21',
-      '--secondary-foreground': '#D7DBE6',
-      '--muted': '#1A1A20',
-      '--muted-foreground': '#9DA3B4',
-      '--primary-foreground': '#09090B'
-    },
-    warm: {
-      '--background': '#141413',
-      '--sidebar': '#10100F',
-      '--card': '#1B1A18',
-      '--popover': '#1F1D1A',
-      '--popover-foreground': '#F2EFE9',
-      '--border': 'rgba(245,240,230,0.08)',
-      '--foreground': '#F2EFE9',
-      '--primary': '#D97757',
-      '--secondary': '#242220',
-      '--secondary-foreground': '#DED8CE',
-      '--muted': '#22201E',
-      '--muted-foreground': '#A8A095',
-      '--primary-foreground': '#FFFFFF'
-    },
-    crystal: {
-      '--background': '#F4F7FB',
-      '--sidebar': '#E8EEF6',
-      '--card': '#FFFFFF',
-      '--popover': '#FFFFFF',
-      '--popover-foreground': '#0F172A',
-      '--border': 'rgba(15,23,42,0.09)',
-      '--foreground': '#0F172A',
-      '--primary': '#2563EB',
-      '--secondary': '#E2E8F0',
-      '--secondary-foreground': '#1E293B',
-      '--muted': '#EDF2F7',
-      '--muted-foreground': '#475569',
-      '--primary-foreground': '#FFFFFF'
-    },
-    alabaster: {
-      '--background': '#F6F4EE',
-      '--sidebar': '#EBE6DC',
-      '--card': '#FFFFFF',
-      '--popover': '#FFFFFF',
-      '--popover-foreground': '#1C1814',
-      '--border': 'rgba(28,24,20,0.09)',
-      '--foreground': '#1C1814',
-      '--primary': '#C25934',
-      '--secondary': '#E5DFD3',
-      '--secondary-foreground': '#2E2821',
-      '--muted': '#EFECE4',
-      '--muted-foreground': '#665E54',
-      '--primary-foreground': '#FFFFFF'
-    }
+  const THEME_ATMOSPHERES = {
+    aurora: ['#6366F1', '#818CF8'],
+    vesper: ['#D97706', '#6EE7B7'],
+    kanagawa: ['#C84053', '#E46876'],
+    everforest: ['#DFA000', '#7FBBB3']
   };
+
+  const DEFAULT_WALLPAPER_SWATCHES = [
+    { label: '月光冰银', primary: '#96BCD8', lightPrimary: '#1D4ED8', aura2: '#E6B580', lightAura2: '#D97706' },
+    { label: '散景流金', primary: '#E8B77D', lightPrimary: '#B45309', aura2: '#8EB4D0', lightAura2: '#0284C7' },
+    { label: '深海雾蓝', primary: '#6BA3CC', lightPrimary: '#0369A1', aura2: '#C8A882', lightAura2: '#92400E' }
+  ];
+
+  let liveWallpaperState = { hasWallpaper: false, dataUrl: '', name: '', tone: '', portrait: null, swatches: [], updatedAt: 0 };
+  const wallpaperListeners = new Set();
+  function notifyWallpaperListeners() {
+    for (const fn of [...wallpaperListeners]) {
+      try { fn(liveWallpaperState); } catch {}
+    }
+  }
+  function setLiveWallpaper(next) {
+    const clean = next && typeof next === 'object' && typeof next.dataUrl === 'string' && next.dataUrl
+      ? {
+          hasWallpaper: true,
+          dataUrl: next.dataUrl,
+          name: typeof next.name === 'string' ? next.name : '',
+          tone: next.tone === 'light' ? 'light' : (next.tone === 'dark' ? 'dark' : ''),
+          portrait: typeof next.portrait === 'boolean' ? next.portrait : null,
+          swatches: Array.isArray(next.swatches) ? next.swatches : [],
+          updatedAt: Number(next.updatedAt) || Date.now()
+        }
+      : { hasWallpaper: false, dataUrl: '', name: '', tone: '', portrait: null, swatches: [], updatedAt: 0 };
+    liveWallpaperState = clean;
+    notifyWallpaperListeners();
+    return clean;
+  }
+
+  function resolveWallpaperIsDark(hostIsDark) {
+    if (!liveWallpaperState.hasWallpaper || !liveWallpaperState.dataUrl) return hostIsDark;
+    if (liveWallpaperState.tone === 'light') return false;
+    if (liveWallpaperState.tone === 'dark') return true;
+    return true;
+  }
+
+  function resolveCustomSwatch(opts) {
+    const list = liveWallpaperState.swatches?.length ? liveWallpaperState.swatches : DEFAULT_WALLPAPER_SWATCHES;
+    const idx = Math.min(list.length - 1, Math.max(0, Number(opts?.wallpaperSwatch) || 0));
+    return list[idx] || DEFAULT_WALLPAPER_SWATCHES[0];
+  }
+
+  function buildCustomDualPalette(opts, hasImage) {
+    const sw = resolveCustomSwatch(opts);
+    const pLight = sw.lightPrimary || '#1D4ED8';
+    const pDark = sw.primary || '#96BCD8';
+    if (hasImage) {
+      return {
+        '--background': ['rgba(244,248,252,0.34)', 'rgba(10,15,22,0.30)'],
+        '--content': ['transparent', 'transparent'],
+        '--sidebar': ['rgba(235,242,250,0.62)', 'rgba(8,12,18,0.58)'],
+        '--card': ['rgba(255,255,255,0.72)', 'rgba(15,22,32,0.68)'],
+        '--card-border': ['rgba(15,23,42,0.13)', 'rgba(205,224,240,0.16)'],
+        '--popover': ['rgba(255,255,255,0.95)', 'rgba(18,26,37,0.94)'],
+        '--popover-foreground': ['#0F172A', '#EFF5FA'],
+        '--border': ['rgba(15,23,42,0.13)', 'rgba(205,224,240,0.16)'],
+        '--foreground': ['#0F172A', '#EFF5FA'],
+        '--code-foreground': ['#0F172A', '#EFF5FA'],
+        '--placeholder': ['#64748B', '#94A6B8'],
+        '--primary': [pLight, pDark],
+        '--secondary': ['rgba(222,232,242,0.68)', 'rgba(28,39,54,0.64)'],
+        '--secondary-foreground': ['#1E293B', '#D0DCE8'],
+        '--muted': ['rgba(234,241,248,0.62)', 'rgba(19,28,39,0.58)'],
+        '--muted-foreground': ['#475569', '#9BB0C4'],
+        '--primary-foreground': ['#FFFFFF', '#081018']
+      };
+    }
+    return {
+      '--background': ['#F3F7FB', '#0C1219'],
+      '--sidebar': ['#E7EEF6', '#080C12'],
+      '--card': ['#FFFFFF', '#131C26'],
+      '--popover': ['#FFFFFF', '#16202C'],
+      '--popover-foreground': ['#0F172A', '#EFF5FA'],
+      '--border': ['#D2DFEC', '#1F2D3D'],
+      '--foreground': ['#0F172A', '#EFF5FA'],
+      '--primary': [pLight, pDark],
+      '--secondary': ['#E2EBF3', '#1B2634'],
+      '--secondary-foreground': ['#1E293B', '#C6D4E1'],
+      '--muted': ['#EBF1F7', '#141D28'],
+      '--muted-foreground': ['#475569', '#8D9FB0'],
+      '--primary-foreground': ['#FFFFFF', '#081018']
+    };
+  }
 
   const ACCENT_TONES = {
     cobalt: { dark: '#669DF6', light: '#2563EB' },
@@ -333,22 +261,38 @@
     return true;
   }
 
-  function resolvePaletteKey(opts, isDark) {
+  function resolvePaletteKey(opts) {
     if (!opts || opts.enabled === false) return 'native';
+    if (opts.themePalette === 'custom') return 'custom';
     if (Object.hasOwn(DUAL_PALETTES, opts.themePalette)) return opts.themePalette;
-    if (opts.themePalette !== 'obsidian' && opts.themePalette !== 'warm') return 'native';
-    if (isDark) return opts.themePalette;
-    if (opts.lightThemePreset === 'alabaster' || opts.themePalette === 'warm') return 'alabaster';
-    return 'crystal';
+    return 'native';
   }
 
-  function computeThemeVars(opts, isDark) {
-    const paletteKey = resolvePaletteKey(opts, isDark);
+  function resolveDualForPalette(paletteKey, opts) {
+    if (paletteKey === 'custom') return buildCustomDualPalette(opts, Boolean(liveWallpaperState.dataUrl));
+    return DUAL_PALETTES[paletteKey] || null;
+  }
+
+  function resolveAuraPair(paletteKey, opts) {
+    if (paletteKey === 'custom') {
+      const sw = resolveCustomSwatch(opts);
+      return [sw.lightAura2 || '#D97706', sw.aura2 || '#E6B580'];
+    }
+    return THEME_ATMOSPHERES[paletteKey] || ['#6366F1', '#818CF8'];
+  }
+
+  function computeThemeVars(opts, hostIsDark) {
+    const paletteKey = resolvePaletteKey(opts);
     if (paletteKey === 'native') return {};
-    const dual = DUAL_PALETTES[paletteKey];
-    const vars = dual
-      ? Object.fromEntries(Object.entries(dual).map(([k, pair]) => [k, Array.isArray(pair) ? pair[isDark ? 1 : 0] : pair]))
-      : { ...PALETTES[paletteKey] };
+    const hasWp = paletteKey === 'custom' && Boolean(liveWallpaperState.dataUrl);
+    const isDark = hasWp ? resolveWallpaperIsDark(hostIsDark) : hostIsDark;
+    const dual = resolveDualForPalette(paletteKey, opts);
+    if (!dual) return {};
+    const vars = Object.fromEntries(
+      Object.entries(dual).map(([k, pair]) => [k, Array.isArray(pair) ? pair[isDark ? 1 : 0] : pair])
+    );
+    const auraPair = resolveAuraPair(paletteKey, opts);
+    vars['--agy-aura-2'] = auraPair[isDark ? 1 : 0];
     const tone = ACCENT_TONES[opts.accentTone];
     if (tone) {
       const accent = isDark ? tone.dark : tone.light;
@@ -363,14 +307,23 @@
     return vars;
   }
 
-  function computeLightDarkCssDecls(paletteKey, opts) {
-    const dual = DUAL_PALETTES[paletteKey];
+  function computeLightDarkCssDecls(paletteKey, opts, isDark) {
+    const hasWp = paletteKey === 'custom' && Boolean(liveWallpaperState.dataUrl);
+    if (hasWp) {
+      const vars = computeThemeVars(opts, isDark);
+      const decls = [`color-scheme:${isDark ? 'dark' : 'light'}`];
+      for (const [k, v] of Object.entries(vars)) decls.push(`${k}:${v}`);
+      return decls.join(';');
+    }
+    const dual = resolveDualForPalette(paletteKey, opts);
     if (!dual) return '';
     const decls = [`color-scheme:light dark`];
     for (const [k, pair] of Object.entries(dual)) {
       if (k === '--primary' && ACCENT_TONES[opts.accentTone]) continue;
       decls.push(`${k}:${Array.isArray(pair) ? `light-dark(${pair[0]},${pair[1]})` : pair}`);
     }
+    const auraPair = resolveAuraPair(paletteKey, opts);
+    decls.push(`--agy-aura-2:light-dark(${auraPair[0]},${auraPair[1]})`);
     const tone = ACCENT_TONES[opts.accentTone];
     if (tone) {
       const ld = `light-dark(${tone.light},${tone.dark})`;
@@ -1180,39 +1133,71 @@
       const font = CODE_FONTS[opts.codeFont] || '';
 
       if (paletteKey !== 'native') {
-        const dualDecl = computeLightDarkCssDecls(paletteKey, opts);
+        const dualDecl = computeLightDarkCssDecls(paletteKey, opts, isDark);
         const varDecl = dualDecl || Object.entries(themeVars).map(([k, v]) => `${k}:${v}`).join(';');
+        const hasWp = paletteKey === 'custom' && Boolean(liveWallpaperState.dataUrl);
         chunks.push(`:root{${varDecl};--agy-ambient:${ambient.toFixed(2)}}`);
         // Prism finish shared by every theme. 2.38 paints the frame and sidebar from --shell-canvas on .agy-shell,
         // and the workspace-nav drawer cards carry their own fixed palette, so both are pointed at the theme here.
         const on = 'html[data-agy-optics-palette]:not([data-agy-optics-palette="native"])';
         const mix = (color, pct) => `color-mix(in srgb,${color} ${pct}%,transparent)`;
+        const atmoP = Math.round((isDark ? 18 : 11) * (0.55 + ambient * 0.45));
+        const atmoS = Math.round((isDark ? 14 : 9) * (0.55 + ambient * 0.45));
         chunks.push(
           `${on} :is(.agy-shell,.agy-inset-shell){--shell-canvas:var(--sidebar)!important}`
           + `${on},${on} :is(.dark,.theme-dark,[data-theme="dark"]){`
           + `--agy-sb-canvas:var(--sidebar)!important;--agy-drawer-bg:color-mix(in srgb,var(--card) 55%,var(--sidebar))!important;--agy-drawer-hdr-bg:transparent!important;`
-          + `--agy-drawer-border:var(--border)!important;--agy-drawer-div:var(--border)!important;--agy-drawer-active-bg:${mix('var(--primary)', 12)}!important;`
+          + `--agy-drawer-border:var(--border)!important;--agy-drawer-div:var(--border)!important;--agy-drawer-active-bg:${mix('var(--primary)', 14)}!important;`
           + `--agy-drawer-active-border:color-mix(in srgb,var(--primary) 45%,var(--border))!important;--agy-pocket-bg:${mix('var(--foreground)', 4)}!important;--agy-pocket-border:var(--border)!important;`
           + `--agy-seg-track:var(--secondary)!important;--agy-seg-thumb:var(--card)!important;--agy-seg-text:var(--muted-foreground)!important;--agy-seg-active-text:var(--foreground)!important;`
           + `--agy-sec-fg:var(--muted-foreground)!important;--agy-proj-fg:var(--foreground)!important;--agy-folder-open:var(--primary)!important;--agy-folder-closed:var(--muted-foreground)!important;`
           + `--agy-row-fg:var(--secondary-foreground)!important;--agy-row-meta:var(--muted-foreground)!important;--agy-row-hover:${mix('var(--foreground)', 6)}!important;`
-          + `--agy-proj-btn-hover:${mix('var(--foreground)', 8)}!important;--agy-row-sel-bg:${mix('var(--primary)', 12)}!important;--agy-row-sel-fg:var(--primary)!important}`
+          + `--agy-proj-btn-hover:${mix('var(--foreground)', 8)}!important;--agy-row-sel-bg:${mix('var(--primary)', 14)}!important;--agy-row-sel-fg:var(--primary)!important}`
           // Open chat: faint wash plus a 2px accent rail on the left edge.
-          + `${on} [data-testid="conversation-row-sidebar"][data-selected="true"],${on} .agy-priority-item[data-current="true"]{background:${mix('var(--foreground)', 7)}!important;box-shadow:inset 2px 0 0 var(--agy-accent,var(--primary))}`
-          // Frosted menus.
-          + `${on} [role="menu"]{background:${mix('var(--popover)', 86)}!important;backdrop-filter:blur(16px) saturate(1.3)}`
+          + `${on} [data-testid="conversation-row-sidebar"][data-selected="true"],${on} .agy-priority-item[data-current="true"]{background:${mix('var(--primary)', 12)}!important;box-shadow:inset 2px 0 0 var(--agy-accent,var(--primary))}`
+          // Atmospheric horizon light across chat canvas and Antigravity Max panel when using curated themes.
+          + (!hasWp ? `${on} :is([data-testid="conversation-view"],.pt-page){background-image:radial-gradient(92% 42% at 18% -6%,${mix('var(--primary)', atmoP)},transparent 70%),radial-gradient(80% 38% at 86% -4%,${mix('var(--agy-aura-2,var(--primary))', atmoS)},transparent 68%),radial-gradient(62% 32% at 50% 104%,${mix('var(--primary)', Math.max(4, Math.round(atmoP * 0.4)))},transparent 72%)}` : '')
+          // Recessed glass code blocks and harmonized text selection.
+          + `${on} :is([data-testid="agent-response"],[data-markdown-root]) pre{background:color-mix(in srgb,var(--sidebar) 70%,var(--card))!important;border:1px solid color-mix(in srgb,var(--primary) 16%,var(--border))!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.06)}`
+          + `${on} ::selection{background:${mix('var(--primary)', 28)};color:var(--foreground)}`
+          // Frosted menus and companion drawer.
+          + `${on} [role="menu"]{background:${mix('var(--popover)', 88)}!important;backdrop-filter:blur(18px) saturate(1.3)}`
+          + `${on} .pt-companion-drawer{background:${mix('var(--card)', 86)}!important;backdrop-filter:blur(20px) saturate(1.25)}`
         );
-        if (!opts.userBubbleTint) {
-          const glassBg = DUAL_PALETTES[paletteKey]
-            ? (paletteKey === 'codex'
-                ? 'light-dark(#fbe8db,#87401d)'
-                : 'light-dark(rgb(11 11 11 / 5%),rgb(255 255 255 / 5%))')
-            : (isDark
-                ? 'linear-gradient(135deg,color-mix(in srgb,var(--card) 82%,rgba(255,255,255,0.06)),color-mix(in srgb,var(--card) 92%,transparent))'
-                : 'color-mix(in srgb,var(--card) 92%,var(--primary) 4%)');
-          const msgInk = paletteKey === 'codex' ? ';color:light-dark(#45240d,#fef5f0)' : '';
+        if (hasWp) {
+          const wpShow = clamp(Number(opts.wallpaperOpacity ?? 78), 15, 100) / 100;
+          const scrimAlpha = Math.max(0, (1 - wpShow) * 0.84).toFixed(2);
+          const edgeAlpha = Math.min(0.88, (1 - wpShow) * 0.96 + 0.04).toFixed(2);
+          const wpBlur = clamp(Math.round(Number(opts.wallpaperBlur ?? 0)), 0, 32);
+          const posY = clamp(Math.round(Number(opts.wallpaperPosY ?? 50)), 0, 100);
+          const fitPref = opts.wallpaperFit || 'auto';
+          const useContain = fitPref === 'contain' || (fitPref === 'auto' && liveWallpaperState.portrait === true);
+          const baseCanvas = isDark ? '#080C12' : '#EAE6DF';
+          const scrimBg = isDark
+            ? `radial-gradient(84% 68% at 50% 50%,rgba(8,12,18,${scrimAlpha}) 0%,rgba(6,9,14,${edgeAlpha}) 100%)`
+            : `radial-gradient(84% 68% at 50% 50%,rgba(248,246,242,${scrimAlpha}) 0%,rgba(240,238,232,${edgeAlpha}) 100%)`;
+          const replyGlass = isDark ? 'rgba(10,15,22,0.58)' : 'rgba(255,255,255,0.68)';
           chunks.push(
-            `html[data-agy-optics-palette]:not([data-agy-optics-palette="native"]):not([data-agy-user-bubble]) [data-testid="user-input-step"] [data-testid="user-message-bubble"]{background:${glassBg};backdrop-filter:blur(10px);border:1px solid var(--border)${msgInk}}`
+            `html[data-agy-optics-wallpaper="1"]{background:${baseCanvas}!important;color:var(--foreground)!important;--content:transparent!important}`
+            + `html[data-agy-optics-wallpaper="1"] body{background:transparent!important;color:var(--foreground)!important;position:relative}`
+            + `[data-agy-optics-el="wallpaper"]{position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden;background:${baseCanvas}}`
+            // Ambient blurred side-fill echo keeps portrait photos seamless across widescreen monitors with zero letterbox bars.
+            + `[data-agy-optics-el="wallpaper"]>[data-agy-optics-wp-echo="1"]{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center 50%;display:${useContain ? 'block' : 'none'};transform:scale(1.12);filter:blur(${Math.max(34, wpBlur + 30)}px) saturate(1.16);opacity:0.86}`
+            + `[data-agy-optics-el="wallpaper"]>[data-agy-optics-wp-img="1"]{position:relative;width:100%;height:100%;object-fit:${useContain ? 'contain' : 'cover'};object-position:center ${useContain ? 50 : posY}%;display:block;transform:${useContain ? 'none' : 'scale(1.01)'}${wpBlur > 0 ? `;filter:blur(${wpBlur}px) saturate(1.06)` : ';filter:saturate(1.04)'}}`
+            + `[data-agy-optics-el="wallpaper"]>[data-agy-optics-wp-scrim="1"]{position:absolute;inset:0;background:${scrimBg}}`
+            + `html[data-agy-optics-wallpaper="1"] #root{position:relative;z-index:1;background:transparent!important}`
+            // Clear every opaque layout wrapper between #root and the chat / settings / home panes while preserving cards, modals, menus, drawers, and composer.
+            + `html[data-agy-optics-wallpaper="1"] :is(.agy-shell,.agy-inset-shell,[data-testid="conversation-view"],[data-testid="home-greeting"],.pt-page),`
+            + `html[data-agy-optics-wallpaper="1"] #root :is(div,main,section):not([role="dialog"]):not([role="menu"]):not(.pt-companion-drawer):not(.pt-card):not(.pt-mod-card):not(.surface-composer-card):not([data-testid="user-message-bubble"]):not([data-testid="agent-response"]):has([data-testid="conversation-view"],[data-testid="user-input-step"],[data-testid="agent-response"],[data-testid="home-greeting"],.pt-page){background:transparent!important;background-color:transparent!important;--shell-canvas:transparent!important;--content:transparent!important}`
+            + `html[data-agy-optics-wallpaper="1"] [data-testid="agent-response"]{background:${replyGlass};backdrop-filter:blur(12px) saturate(1.15);border:1px solid var(--border);border-radius:14px;padding:10px 14px}`
+            + `html[data-agy-optics-wallpaper="1"] #root aside{background:var(--sidebar)!important;backdrop-filter:blur(14px)}`
+            + `html[data-agy-optics-wallpaper="1"] :is(.pt-card,.pt-mod-card,.pt-settings-pill-btn,.pt-settings-master-pill,.pt-settings-search){backdrop-filter:blur(16px)}`
+          );
+        }
+        if (!opts.userBubbleTint) {
+          const glassBg = `linear-gradient(135deg,color-mix(in srgb,var(--primary) ${isDark ? 18 : 12}%,var(--card)),color-mix(in srgb,var(--agy-aura-2,var(--primary)) ${isDark ? 9 : 6}%,var(--card)))`;
+          chunks.push(
+            `html[data-agy-optics-palette]:not([data-agy-optics-palette="native"]):not([data-agy-user-bubble]) [data-testid="user-input-step"] [data-testid="user-message-bubble"]{background:${glassBg};backdrop-filter:blur(14px) saturate(1.2);border:1px solid color-mix(in srgb,var(--primary) 26%,var(--border));box-shadow:inset 0 1px 0 rgba(255,255,255,.10),0 6px 20px -8px rgba(0,0,0,.18)}`
           );
         }
       } else {
@@ -1263,8 +1248,8 @@
         const cardBg = isDark ? 'color-mix(in srgb,var(--card,#141418) 96%,#1d1f26)' : (themed ? 'color-mix(in srgb,var(--card) 60%,#ffffff)' : '#ffffff');
         const cardBorder = isDark ? 'rgba(255,255,255,0.11)' : 'rgba(15,23,42,0.10)';
         const cardFocusBorder = isDark ? 'rgba(255,255,255,0.22)' : 'rgba(15,23,42,0.20)';
-        // Themes add Prism's soft accent glow pooling under the composer.
-        const glow = themed ? `,0 34px 110px -26px color-mix(in srgb,var(--agy-accent,var(--primary)) ${Math.round(ambient * 55)}%,transparent)` : '';
+        // Themes add Prism's soft dual-tone accent glow pooling under the composer.
+        const glow = themed ? `,0 34px 110px -26px color-mix(in srgb,var(--agy-accent,var(--primary)) ${Math.round(ambient * 55)}%,transparent),0 24px 76px -28px color-mix(in srgb,var(--agy-aura-2,var(--primary)) ${Math.round(ambient * 38)}%,transparent)` : '';
         const cardShadow = (isDark
           ? `0 10px 28px -8px rgba(0,0,0,${(0.32 * ambient + 0.16).toFixed(2)}),inset 0 1px 0 rgba(255,255,255,0.06)`
           : `0 2px 14px -2px rgba(15,23,42,${(0.06 * ambient + 0.03).toFixed(2)}),0 1px 2px rgba(15,23,42,0.04)`) + glow;
@@ -1362,26 +1347,125 @@
       return chunks.join('\n');
     };
 
+    let wpRootEl = null;
+    let wpEchoEl = null;
+    let wpImgEl = null;
+    let lastMeasuredUrl = '';
+
+    const removeWallpaperDom = () => {
+      if (wpRootEl) {
+        wpRootEl.remove?.();
+        wpRootEl = null;
+        wpEchoEl = null;
+        wpImgEl = null;
+      }
+    };
+
+    const syncWallpaperDom = hasWp => {
+      if (!hasWp || !doc?.body) {
+        removeWallpaperDom();
+        return;
+      }
+      if (!wpRootEl || !wpRootEl.isConnected) {
+        wpRootEl = doc.createElement('div');
+        wpRootEl.setAttribute?.('data-agy-optics-el', 'wallpaper');
+        wpRootEl.setAttribute?.('aria-hidden', 'true');
+        wpEchoEl = doc.createElement('img');
+        wpEchoEl.setAttribute?.('data-agy-optics-wp-echo', '1');
+        wpEchoEl.setAttribute?.('alt', '');
+        wpImgEl = doc.createElement('img');
+        wpImgEl.setAttribute?.('data-agy-optics-wp-img', '1');
+        wpImgEl.setAttribute?.('alt', '');
+        const scrimEl = doc.createElement('div');
+        scrimEl.setAttribute?.('data-agy-optics-wp-scrim', '1');
+        wpRootEl.appendChild(wpEchoEl);
+        wpRootEl.appendChild(wpImgEl);
+        wpRootEl.appendChild(scrimEl);
+        if (typeof doc.body.prepend === 'function') doc.body.prepend(wpRootEl);
+        else doc.body.appendChild?.(wpRootEl);
+      }
+      const nextUrl = liveWallpaperState.dataUrl;
+      if (wpEchoEl && wpEchoEl.getAttribute?.('src') !== nextUrl) {
+        wpEchoEl.setAttribute?.('src', nextUrl);
+        if ('src' in wpEchoEl) wpEchoEl.src = nextUrl;
+      }
+      if (wpImgEl && wpImgEl.getAttribute?.('src') !== nextUrl) {
+        wpImgEl.onload = () => {
+          if (disposed || lastMeasuredUrl === nextUrl) return;
+          lastMeasuredUrl = nextUrl;
+          const natW = wpImgEl.naturalWidth || 0;
+          const natH = wpImgEl.naturalHeight || 0;
+          const detectedPortrait = natW > 0 && natH > 0 ? natH > natW * 1.05 : liveWallpaperState.portrait;
+          let detectedTone = liveWallpaperState.tone;
+          if (!detectedTone) {
+            try {
+              const cv = doc.createElement('canvas');
+              if (cv && typeof cv.getContext === 'function') {
+                cv.width = 16;
+                cv.height = 16;
+                const c2d = cv.getContext('2d');
+                if (c2d) {
+                  c2d.drawImage(wpImgEl, 0, 0, 16, 16);
+                  const px = c2d.getImageData(0, 0, 16, 16).data;
+                  let lumSum = 0, count = 0;
+                  for (let i = 0; i + 3 < px.length; i += 4) {
+                    lumSum += (0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2]) / 255;
+                    count++;
+                  }
+                  detectedTone = count > 0 && lumSum / count >= 0.52 ? 'light' : 'dark';
+                }
+              }
+            } catch {}
+          }
+          if (detectedTone !== liveWallpaperState.tone || detectedPortrait !== liveWallpaperState.portrait) {
+            setLiveWallpaper({ ...liveWallpaperState, tone: detectedTone || 'dark', portrait: detectedPortrait });
+          }
+        };
+        wpImgEl.setAttribute?.('src', nextUrl);
+        if ('src' in wpImgEl) wpImgEl.src = nextUrl;
+      }
+    };
+
+    let wallpaperHydrated = false;
+    const ensureWallpaperHydrated = () => {
+      if (wallpaperHydrated || typeof env.request !== 'function') return;
+      wallpaperHydrated = true;
+      Promise.resolve(env.request('optics.wallpaperGet', {}))
+        .then(res => {
+          if (disposed || !res) return;
+          if (res.hasWallpaper && res.dataUrl && res.dataUrl !== liveWallpaperState.dataUrl) {
+            setLiveWallpaper(res);
+          }
+        })
+        .catch(() => {});
+    };
+
+    const onLiveWallpaperChanged = () => {
+      if (!disposed) syncStylesAndTokens();
+    };
+    wallpaperListeners.add(onLiveWallpaperChanged);
+
     const syncStylesAndTokens = () => {
       if (!doc) return;
-      lastIsDark = detectDarkMode(doc);
-      lastResolvedPalette = resolvePaletteKey(currentOpts, lastIsDark);
-      const themeVars = computeThemeVars(currentOpts, lastIsDark);
+      if (currentOpts.enabled !== false) ensureWallpaperHydrated();
+      const hostIsDark = detectDarkMode(doc);
+      lastIsDark = hostIsDark;
+      lastResolvedPalette = resolvePaletteKey(currentOpts);
+      const hasWp = currentOpts.enabled !== false && lastResolvedPalette === 'custom' && Boolean(liveWallpaperState.dataUrl);
+      const effectiveIsDark = hasWp ? resolveWallpaperIsDark(hostIsDark) : hostIsDark;
+      const themeVars = computeThemeVars(currentOpts, hostIsDark);
 
+      syncWallpaperDom(hasWp);
       setRootAttr('data-agy-optics-palette', currentOpts.enabled === false ? null : lastResolvedPalette);
-      setRootAttr('data-agy-optics-mode', currentOpts.enabled === false ? null : (lastIsDark ? 'dark' : 'light'));
+      setRootAttr('data-agy-optics-wallpaper', hasWp ? '1' : null);
+      setRootAttr('data-agy-optics-mode', currentOpts.enabled === false ? null : (effectiveIsDark ? 'dark' : 'light'));
       setRootAttr('data-agy-font-smoothing', currentOpts.enabled !== false && currentOpts.fontSmoothing === false ? 'off' : null);
       setRootAttr('data-agy-composer-glow', currentOpts.enabled !== false && currentOpts.composerBeamGlow && effectiveMotionLevel() !== 'off' ? '1' : null);
       setRootAttr('data-agy-composer-restyle', currentOpts.enabled !== false && currentOpts.composerRestyle ? '1' : null);
       setRootAttr('data-agy-sidebar-compact', currentOpts.enabled !== false && currentOpts.sidebarCompact ? '1' : null);
       if (currentOpts.enabled !== false && lastResolvedPalette !== 'native') {
         const dualBg = DUAL_PALETTES[lastResolvedPalette]?.['--background'];
-        globalThis.__agyOpticsPaletteCanvas = dualBg
-          ? [...dualBg]
-          : [
-              PALETTES[currentOpts.lightThemePreset === 'alabaster' || currentOpts.themePalette === 'warm' ? 'alabaster' : 'crystal']['--background'],
-              PALETTES[currentOpts.themePalette === 'warm' ? 'warm' : 'obsidian']['--background']
-            ];
+        globalThis.__agyOpticsPaletteCanvas = dualBg ? [...dualBg] : ['#F3F7FB', '#0C1219'];
       } else {
         delete globalThis.__agyOpticsPaletteCanvas;
       }
@@ -1396,6 +1480,7 @@
         for (const [k, v] of Object.entries(themeVars)) {
           setRootVar(k, v);
         }
+        setRootVar('color-scheme', hasWp ? (effectiveIsDark ? 'dark' : 'light') : null);
       } else {
         for (const k of [...appliedRootVars]) {
           if (k !== '--agy-ambient' && k !== '--agy-radius' && k !== '--agy-card-radius' && k !== '--radius') {
@@ -1415,7 +1500,7 @@
         setRootVar('--radius', null);
       }
 
-      const cssText = buildCss(currentOpts, lastIsDark, lastResolvedPalette, themeVars);
+      const cssText = buildCss(currentOpts, effectiveIsDark, lastResolvedPalette, themeVars);
       if (!cssText) {
         if (styleEl) {
           styleEl.remove?.();
@@ -2723,6 +2808,8 @@
       unmountMascot();
       clearNavFold();
       clearSidebarMarqueeAndFold();
+      removeWallpaperDom();
+      wallpaperListeners.delete(onLiveWallpaperChanged);
       delete globalThis.__agyOpticsPaletteCanvas;
       restorePlaceholders();
       restoreTriggerVials();
@@ -2790,11 +2877,20 @@
     createVialPhysics,
     renderTriggerVialSvg,
     mountPopoverVial: createStandalonePopoverVial,
+    getLiveWallpaper: () => liveWallpaperState,
+    setLiveWallpaper,
+    subscribeWallpaper: fn => {
+      if (typeof fn !== 'function') return () => {};
+      wallpaperListeners.add(fn);
+      return () => wallpaperListeners.delete(fn);
+    },
+    defaultWallpaperSwatches: DEFAULT_WALLPAPER_SWATCHES,
     // [light, dark] colour pairs per theme for the settings gallery previews.
     themeSwatches: {
-      ...DUAL_PALETTES,
-      obsidian: Object.fromEntries(Object.keys(PALETTES.obsidian).map(k => [k, [PALETTES.crystal[k], PALETTES.obsidian[k]]])),
-      warm: Object.fromEntries(Object.keys(PALETTES.warm).map(k => [k, [PALETTES.alabaster[k], PALETTES.warm[k]]]))
+      ...DUAL_PALETTES
+    },
+    themeAtmospheres: {
+      ...THEME_ATMOSPHERES
     }
   };
   globalThis.__agyCreateOptics = createOptics;

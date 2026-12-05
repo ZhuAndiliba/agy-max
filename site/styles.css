@@ -399,17 +399,17 @@ html[data-theme="dark"] .icon-moon { display: none; }
   box-shadow: var(--shadow-sm);
 }
 
-/* Workbench internal palettes mapped from lib/prism-optics.js */
+/* Workbench internal palettes mapped from packages/optics/prism-optics.js */
 .workbench-shell {
-  --wb-bg: #F4F7FB;
-  --wb-sidebar: #E8EEF6;
-  --wb-card: #FFFFFF;
-  --wb-subtle: #EDF2F7;
-  --wb-border: rgba(15, 23, 42, 0.1);
-  --wb-ink: #0F172A;
-  --wb-muted: #475569;
-  --wb-accent: #2563EB;
-  --wb-accent-soft: rgba(37, 99, 235, 0.12);
+  --wb-bg: #F5F1E6;
+  --wb-sidebar: #EAE4D3;
+  --wb-card: #FCF9F2;
+  --wb-subtle: #EDE7D7;
+  --wb-border: rgba(67, 77, 82, 0.14);
+  --wb-ink: #434D52;
+  --wb-muted: #707B75;
+  --wb-accent: #5A8233;
+  --wb-accent-soft: rgba(90, 130, 51, 0.13);
   border-radius: 20px;
   border: 1px solid var(--border-strong);
   background: var(--wb-bg);
@@ -419,40 +419,40 @@ html[data-theme="dark"] .icon-moon { display: none; }
   transition: background-color 0.22s ease, color 0.22s ease;
 }
 
-.workbench-shell[data-wb-palette="obsidian"] {
-  --wb-bg: #0E0E11;
-  --wb-sidebar: #09090B;
-  --wb-card: #141418;
-  --wb-subtle: #1B1B21;
-  --wb-border: rgba(218, 228, 255, 0.09);
-  --wb-ink: #F2F2F5;
-  --wb-muted: #9DA3B4;
-  --wb-accent: #669DF6;
-  --wb-accent-soft: rgba(102, 157, 246, 0.15);
+.workbench-shell[data-wb-palette="aurora"] {
+  --wb-bg: #080D14;
+  --wb-sidebar: #05080D;
+  --wb-card: #0F1722;
+  --wb-subtle: #162231;
+  --wb-border: rgba(45, 212, 191, 0.16);
+  --wb-ink: #E6F4F1;
+  --wb-muted: #7DA09B;
+  --wb-accent: #2DD4BF;
+  --wb-accent-soft: rgba(45, 212, 191, 0.15);
 }
 
-.workbench-shell[data-wb-palette="alabaster"] {
-  --wb-bg: #F6F4EE;
-  --wb-sidebar: #EBE6DC;
-  --wb-card: #FFFFFF;
-  --wb-subtle: #EFECE4;
-  --wb-border: rgba(28, 24, 20, 0.1);
-  --wb-ink: #1C1814;
-  --wb-muted: #665E54;
-  --wb-accent: #C25934;
-  --wb-accent-soft: rgba(194, 89, 52, 0.13);
+.workbench-shell[data-wb-palette="vesper"] {
+  --wb-bg: #101010;
+  --wb-sidebar: #0A0A0A;
+  --wb-card: #171717;
+  --wb-subtle: #22201E;
+  --wb-border: rgba(238, 182, 120, 0.16);
+  --wb-ink: #F5F5F4;
+  --wb-muted: #8C877E;
+  --wb-accent: #EEB678;
+  --wb-accent-soft: rgba(238, 182, 120, 0.15);
 }
 
-.workbench-shell[data-wb-palette="warm"] {
-  --wb-bg: #141413;
-  --wb-sidebar: #10100F;
-  --wb-card: #1B1A18;
-  --wb-subtle: #242220;
-  --wb-border: rgba(245, 240, 230, 0.1);
-  --wb-ink: #F2EFE9;
-  --wb-muted: #A8A095;
-  --wb-accent: #D97757;
-  --wb-accent-soft: rgba(217, 119, 87, 0.16);
+.workbench-shell[data-wb-palette="kanagawa"] {
+  --wb-bg: #1F1F28;
+  --wb-sidebar: #16161D;
+  --wb-card: #2A2A37;
+  --wb-subtle: #252530;
+  --wb-border: rgba(126, 156, 216, 0.18);
+  --wb-ink: #DCD7BA;
+  --wb-muted: #938AA9;
+  --wb-accent: #7E9CD8;
+  --wb-accent-soft: rgba(126, 156, 216, 0.16);
 }
 
 .wb-titlebar {
@@ -1105,10 +1105,10 @@ html[data-theme="dark"] .icon-moon { display: none; }
   flex-shrink: 0;
 }
 
-.palette-swatch-crystal { background: linear-gradient(135deg, #F4F7FB 50%, #2563EB 50%); }
-.palette-swatch-obsidian { background: linear-gradient(135deg, #0E0E11 50%, #669DF6 50%); }
-.palette-swatch-alabaster { background: linear-gradient(135deg, #F6F4EE 50%, #C25934 50%); }
-.palette-swatch-warm { background: linear-gradient(135deg, #141413 50%, #D97757 50%); }
+.palette-swatch-everforest { background: linear-gradient(135deg, #F5F1E6 50%, #5A8233 50%); }
+.palette-swatch-aurora { background: linear-gradient(135deg, #080D14 50%, #2DD4BF 50%); }
+.palette-swatch-vesper { background: linear-gradient(135deg, #101010 50%, #EEB678 50%); }
+.palette-swatch-kanagawa { background: linear-gradient(135deg, #1F1F28 50%, #7E9CD8 50%); }
 
 .palette-name {
   font-size: 13.5px;

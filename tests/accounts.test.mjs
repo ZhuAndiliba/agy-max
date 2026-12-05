@@ -441,7 +441,8 @@ test('Overview defaults to Current weekly quota (本轮周限额内用量), disp
   ui.find(settingsTree, 'agy-module-configure-optics').props.onClick();
   settingsTree = ui.renderSettings();
   assert.equal(ui.find(settingsTree, 'agy-module-drawer')?.props?.['data-module-id'], 'optics');
-  assert.ok(ui.find(settingsTree, 'agy-theme-dracula'));
+  assert.ok(ui.find(settingsTree, 'agy-theme-aurora'));
+  assert.ok(ui.find(settingsTree, 'agy-theme-custom'));
   assert.equal(ui.find(settingsTree, 'agy-setting-row-userBubbleTint'), null);
 
   // Untouched 100% weekly quota across all pools renders explicit 100% untouched label
@@ -1363,6 +1364,7 @@ test('quota tracker heals SSH 60s ping-pong timeline bursts, preserves clean seg
     ).estimates[0];
     assert.ok(Math.abs(afterOvernight.estimateUsd - 800) < 5, `Expected ~$800 clean cap, got ${afterOvernight.estimateUsd}`);
     assert.equal(afterOvernight.hadGap, true);
+    assert.deepEqual(afterOvernight.modelMix, [{ model: 'Carbon', pct: 100 }]);
 
     // Next week resets to 100%: same planKey falls back to priorEstimateUsd (~$800), while changed planKey invalidates it
     const nextWkReset = wkReset + 7 * 86400_000;
@@ -1377,6 +1379,7 @@ test('quota tracker heals SSH 60s ping-pong timeline bursts, preserves clean seg
     assert.equal(samePlanReset.estimateUsd, null);
     assert.ok(Math.abs(samePlanReset.priorEstimateUsd - 800) < 5);
     assert.equal(samePlanReset.confidence, 'prior');
+    assert.deepEqual(samePlanReset.priorModelMix, [{ model: 'Carbon', pct: 100 }]);
 
     const uiPrior = createPanelHarness(null, { multiAccount: false }, {
       account: { groups: [{ displayName: 'Gemini Models', buckets: [{ bucketId: 'gemini-weekly', window: 'weekly', remainingFraction: 1, resetTimeMs: nextWkReset }] }] },

@@ -126,14 +126,14 @@ test('online SHA-256 verified module download, offline seed fallback, and data-p
     assert.equal(registry.isActive('proxy'), true);
 
     // 4. Customize optics settings, then uninstall WITHOUT purge -> settings snapshot preserved & restored on reinstall
-    settingsStore.set({ themePalette: 'obsidian', userBubbleTint: true, userBubbleColor: '#336699' });
+    settingsStore.set({ themePalette: 'aurora', userBubbleTint: true, userBubbleColor: '#336699' });
     await registry.uninstallModule('optics', { purgeData: false });
     assert.equal(registry.isActive('optics'), false);
     assert.equal(registry.listModules().find(m => m.id === 'optics').hasSavedData, true);
 
     settingsStore.set({ themePalette: 'native', userBubbleTint: false });
     await registry.installModule('optics', { preferSeed: true });
-    assert.equal(settingsStore.get().themePalette, 'obsidian');
+    assert.equal(settingsStore.get().themePalette, 'aurora');
     assert.equal(settingsStore.get().userBubbleTint, true);
     assert.equal(settingsStore.get().userBubbleColor, '#336699');
 
@@ -251,7 +251,7 @@ test('ModulesCenter UI renders active/inactive cards, dev-local badges, and hide
   const activeSet = new Set(['telemetry', 'chat-flow', 'workspace-nav', 'i18n']);
   const mockCatalog = [
     { id: 'telemetry', active: true, source: 'store', installedVersion: PKG_VERSION, bytes: 51000, displayName: { 'zh-CN': '统计与额度' }, description: { 'zh-CN': '统计说明' } },
-    { id: 'optics', active: false, source: 'none', bytes: 0, hasSavedData: true, displayName: { 'zh-CN': '界面与光学' }, description: { 'zh-CN': '光学说明' } },
+    { id: 'optics', active: false, source: 'none', bytes: 0, hasSavedData: true, displayName: { 'zh-CN': '主题' }, description: { 'zh-CN': '主题说明' } },
     { id: 'ssh-remote', active: true, source: 'dev-local', localPath: '/dev/agy-ssh-remote', bytes: 32000, displayName: { 'zh-CN': 'SSH 远端工程' }, description: { 'zh-CN': 'SSH 说明' } }
   ];
 
@@ -355,7 +355,9 @@ test('ModulesCenter UI renders active/inactive cards, dev-local badges, and hide
   assert.equal(settingsWithOptics.includes('agy-setting-row-language'), false);
   assert.equal(settingsWithOptics.includes('agy-setting-row-compact'), false);
 
-  assert.equal(settingsWithOptics.includes('agy-theme-dracula'), true);
+  assert.equal(settingsWithOptics.includes('agy-theme-aurora'), true);
+  assert.equal(settingsWithOptics.includes('agy-theme-custom'), true);
+  assert.equal(settingsWithOptics.includes('agy-custom-wallpaper-panel'), true);
   assert.equal(settingsWithOptics.includes('agy-scene-preset-bar'), false); // the drawer is theme cards only
   assert.equal(settingsWithOptics.includes('agy-module-drawer-tabs'), false);
 

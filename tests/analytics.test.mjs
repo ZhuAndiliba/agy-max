@@ -218,6 +218,45 @@ test('mid-stream error rows with real tokens bill normally while zero-token erro
     assert.ok(Math.abs(est.observedCostUsd - 0.6) < 1e-9);
     assert.ok(Math.abs(est.estimateUsd - 10) < 1e-9);
   } finally { rmSync(qDir, { recursive: true, force: true }); }
+
+  // Delayed Google quota settlement (local SQLite writes immediately, fraction catches up 5 min later while idle)
+  // must neither spike estimateUsd upward before settlement nor false-trigger hadGap on the 5-min catch-up poll.
+  const lagDir = mkdtempSync(join(tmpdir(), 'agy-quota-lag-'));
+  try {
+    const tracker = createQuotaTracker(lagDir);
+    const baseTs = 100_000;
+    const wkReset = baseTs + 6 * 86400_000;
+    const mkCarbon = (id, at, inTok) => ({
+      id, model: 'Gemini 4 Carbon (High)', timestampMs: at, durationMs: 200,
+      inputTokens: inTok, cacheReadTokens: 0, outputTokens: 0
+    });
+    // T0: 6 settled requests spending $8.00 total (2M input @ $4/M), weekly fraction drops 1.00 -> 0.99 ($800 cap)
+    const settledReqs = Array.from({ length: 6 }, (_, i) => mkCarbon(`s${i}`, baseTs + (i + 1) * 10_000, i < 5 ? 300_000 : 500_000));
+    const s0 = tracker.observe(
+      [{ displayName: 'Gemini Models', buckets: [{ bucketId: 'gemini-weekly', window: 'weekly', remainingFraction: 0.99, resetTimeMs: wkReset }] }],
+      settledReqs, carbon4, baseTs + 70_000, 'u@example.com'
+    ).estimates[0];
+    assert.ok(Math.abs(s0.estimateUsd - 800) < 1e-6);
+    assert.equal(s0.hadGap, false);
+
+    // T1 (+2 min): User finishes a $4.00 burst (1M input), SQLite records it immediately, but Google fraction only moved 0.05% (0.9895)
+    const burstReqs = [...settledReqs, mkCarbon('b1', baseTs + 180_000, 1_000_000)];
+    const s1 = tracker.observe(
+      [{ displayName: 'Gemini Models', buckets: [{ bucketId: 'gemini-weekly', window: 'weekly', remainingFraction: 0.9895, resetTimeMs: wkReset }] }],
+      burstReqs, carbon4, baseTs + 190_000, 'u@example.com'
+    ).estimates[0];
+    assert.ok(Math.abs(s1.estimateUsd - 800) < 1e-6, `Expected steady $800 before settlement, got ${s1.estimateUsd}`);
+    assert.equal(s1.hadGap, false);
+
+    // T2 (+5 min idle, 0 new local requests): Google settles the remaining 0.45% (0.9895 -> 0.985, total $12 / 1.5% = $800)
+    const s2 = tracker.observe(
+      [{ displayName: 'Gemini Models', buckets: [{ bucketId: 'gemini-weekly', window: 'weekly', remainingFraction: 0.985, resetTimeMs: wkReset }] }],
+      burstReqs, carbon4, baseTs + 490_000, 'u@example.com'
+    ).estimates[0];
+    assert.ok(Math.abs(s2.estimateUsd - 800) < 1e-6, `Expected coalesced $800 after settlement, got ${s2.estimateUsd}`);
+    assert.equal(s2.hadGap, false);
+    assert.equal(s2.observedRequests, 7);
+  } finally { rmSync(lagDir, { recursive: true, force: true }); }
 });
 
 test('estimateCost prefers exact match then longest prefix and guards missing tokens or NaN rates', () => {

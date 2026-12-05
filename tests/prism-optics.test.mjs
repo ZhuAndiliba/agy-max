@@ -605,75 +605,100 @@ test('prism-optics.js obeys browser IIFE contract, zero middle dots, and zh-TW g
   assert.equal(leftover, null, `Unexpected simplified glyph after toZhTw: ${leftover?.[0]}`);
 });
 
-test('all 4 optical palettes, dark/light switching, accentTone, userBubbleTint deference, and getThemeVars()', () => {
+test('curated dual-mode themes, custom HD wallpaper engine, accentTone, userBubbleTint deference, and getThemeVars()', () => {
   const m = createMockEnv({ dark: true });
-  const optics = m.context.__agyCreateOptics({ options: () => ({ enabled: true, themePalette: 'obsidian' }) });
+  const optics = m.context.__agyCreateOptics({ options: () => ({ enabled: true, themePalette: 'aurora' }) });
 
-  // 1. Dark obsidian
+  // 1. Dark aurora
   let vars = optics.getThemeVars();
-  assert.equal(vars['--background'], '#0E0E11');
-  assert.equal(vars['--sidebar'], '#09090B');
-  assert.equal(vars['--card'], '#141418');
-  assert.equal(vars['--popover'], '#18181E');
-  assert.equal(vars['--popover-foreground'], '#F2F2F5');
-  assert.equal(vars['--border'], 'rgba(218,228,255,0.07)');
-  assert.equal(vars['--foreground'], '#F2F2F5');
-  assert.equal(vars['--primary'], '#669DF6');
-  assert.equal(m.document.documentElement.getAttribute('data-agy-optics-palette'), 'obsidian');
+  assert.equal(vars['--background'], '#080D14');
+  assert.equal(vars['--sidebar'], '#05080D');
+  assert.equal(vars['--card'], '#0F1722');
+  assert.equal(vars['--popover'], '#121C2A');
+  assert.equal(vars['--popover-foreground'], '#E6F4F1');
+  assert.equal(vars['--border'], '#1C2B3B');
+  assert.equal(vars['--foreground'], '#E6F4F1');
+  assert.equal(vars['--primary'], '#2DD4BF');
+  assert.equal(vars['--agy-aura-2'], '#818CF8');
+  assert.equal(m.document.documentElement.getAttribute('data-agy-optics-palette'), 'aurora');
 
-  // 2. Dark warm
-  optics.sync({ enabled: true, themePalette: 'warm' });
+  // 2. Dark vesper, kanagawa, everforest
+  optics.sync({ enabled: true, themePalette: 'vesper' });
   vars = optics.getThemeVars();
-  assert.equal(vars['--background'], '#141413');
-  assert.equal(vars['--sidebar'], '#10100F');
-  assert.equal(vars['--card'], '#1B1A18');
-  assert.equal(vars['--popover'], '#1F1D1A');
-  assert.equal(vars['--popover-foreground'], '#F2EFE9');
-  assert.equal(vars['--border'], 'rgba(245,240,230,0.08)');
-  assert.equal(vars['--foreground'], '#F2EFE9');
-  assert.equal(vars['--primary'], '#D97757');
+  assert.equal(vars['--background'], '#101010');
+  assert.equal(vars['--primary'], '#EEB678');
 
-  // 3. Light crystal
+  optics.sync({ enabled: true, themePalette: 'kanagawa' });
+  assert.equal(optics.getThemeVars()['--background'], '#1F1F28');
+  assert.equal(optics.getThemeVars()['--primary'], '#7E9CD8');
+
+  optics.sync({ enabled: true, themePalette: 'everforest' });
+  assert.equal(optics.getThemeVars()['--background'], '#272E33');
+  assert.equal(optics.getThemeVars()['--primary'], '#A7C080');
+
+  // 3. Light mode adaptive switch across curated themes
   m.document.documentElement.classList.remove('dark');
   m.document.body.classList.add('light');
-  optics.sync({ enabled: true, themePalette: 'obsidian', lightThemePreset: 'crystal' });
+  optics.sync({ enabled: true, themePalette: 'aurora' });
   vars = optics.getThemeVars();
-  assert.equal(vars['--background'], '#F4F7FB');
-  assert.equal(vars['--sidebar'], '#E8EEF6');
+  assert.equal(vars['--background'], '#F2FAF8');
+  assert.equal(vars['--sidebar'], '#E6F3F0');
   assert.equal(vars['--card'], '#FFFFFF');
-  assert.equal(vars['--popover'], '#FFFFFF');
-  assert.equal(vars['--popover-foreground'], '#0F172A');
-  assert.equal(vars['--foreground'], '#0F172A');
-  assert.equal(vars['--primary'], '#2563EB');
+  assert.equal(vars['--foreground'], '#0B2220');
+  assert.equal(vars['--primary'], '#0D9488');
 
-  // 4. Light alabaster (via preset or warm palette in light mode)
-  optics.sync({ enabled: true, themePalette: 'obsidian', lightThemePreset: 'alabaster' });
-  vars = optics.getThemeVars();
-  assert.equal(vars['--background'], '#F6F4EE');
-  assert.equal(vars['--sidebar'], '#EBE6DC');
-  assert.equal(vars['--card'], '#FFFFFF');
-  assert.equal(vars['--popover'], '#FFFFFF');
-  assert.equal(vars['--popover-foreground'], '#1C1814');
-  assert.equal(vars['--foreground'], '#1C1814');
-  assert.equal(vars['--primary'], '#C25934');
+  optics.sync({ enabled: true, themePalette: 'everforest' });
+  assert.equal(optics.getThemeVars()['--background'], '#F5F1E6');
+  assert.equal(optics.getThemeVars()['--primary'], '#5A8233');
 
-  optics.sync({ enabled: true, themePalette: 'warm', lightThemePreset: 'crystal' });
-  assert.equal(optics.getThemeVars()['--background'], '#F6F4EE');
+  // 4. Custom HD wallpaper theme mounts dedicated <img> backdrop, clears --content/.agy-inset-shell walls, and adapts dark photos even when host html is .light
+  const sampleWp = 'data:image/webp;base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=';
+  m.document.documentElement.classList.remove('dark');
+  m.document.body.classList.add('light');
+  m.context.__agyOpticsHelpers.setLiveWallpaper({
+    dataUrl: sampleWp,
+    name: 'portrait',
+    tone: 'dark',
+    portrait: true,
+    swatches: [
+      { label: '月光冰银', primary: '#96BCD8', lightPrimary: '#1D4ED8', aura2: '#E6B580', lightAura2: '#D97706' },
+      { label: '散景流金', primary: '#E8B77D', lightPrimary: '#B45309', aura2: '#8EB4D0', lightAura2: '#0284C7' }
+    ]
+  });
+  optics.sync({ enabled: true, themePalette: 'custom', wallpaperSwatch: 1, wallpaperOpacity: 85, wallpaperBlur: 1, wallpaperFit: 'auto' });
+  assert.equal(m.document.documentElement.getAttribute('data-agy-optics-wallpaper'), '1');
+  // Even on a .light host window, a dark photo forces dark glass tokens so the dark image is never washed out by white overlays
+  assert.equal(optics.getThemeVars()['--foreground'], '#EFF5FA');
+  assert.equal(optics.getThemeVars()['--primary'], '#E8B77D');
+  assert.equal(optics.getThemeVars()['--content'], 'transparent');
+  // Dedicated [data-agy-optics-el="wallpaper"] <img> + ambient echo element avoids inline CSS custom-property limits and centers portrait photos cleanly
+  const wpEl = m.document.body.querySelector('[data-agy-optics-el="wallpaper"]');
+  assert.ok(wpEl, 'Expected dedicated wallpaper backdrop element in body');
+  const wpImg = wpEl.querySelector('[data-agy-optics-wp-img="1"]');
+  assert.equal(wpImg?.getAttribute('src'), sampleWp);
+  let styleTag = m.document.head.querySelector('style[data-agy-optics-style="1"]');
+  assert.ok(styleTag.textContent.includes('--content:transparent!important'));
+  assert.ok(styleTag.textContent.includes('object-fit:contain'));
+  assert.ok(styleTag.textContent.includes(':has([data-testid="conversation-view"]'));
+  m.context.__agyOpticsHelpers.setLiveWallpaper(null);
+  assert.equal(m.document.body.querySelector('[data-agy-optics-el="wallpaper"]'), null);
 
   // Accent tones in light & dark
-  optics.sync({ enabled: true, themePalette: 'obsidian', accentTone: 'iris' });
+  m.document.documentElement.classList.remove('dark');
+  m.document.body.classList.add('light');
+  optics.sync({ enabled: true, themePalette: 'aurora', accentTone: 'iris' });
   assert.equal(optics.getThemeVars()['--primary'], '#7C3AED');
   m.document.documentElement.classList.add('dark');
   m.document.body.classList.remove('light');
-  optics.sync({ enabled: true, themePalette: 'obsidian', accentTone: 'amber' });
+  optics.sync({ enabled: true, themePalette: 'aurora', accentTone: 'amber' });
   assert.equal(optics.getThemeVars()['--primary'], '#F2B84B');
 
   // userBubbleTint conflict deference: never override user bubble when userBubbleTint === true
-  optics.sync({ enabled: true, themePalette: 'obsidian', userBubbleTint: true });
-  let styleTag = m.document.head.querySelector('style[data-agy-optics-style="1"]');
+  optics.sync({ enabled: true, themePalette: 'aurora', userBubbleTint: true });
+  styleTag = m.document.head.querySelector('style[data-agy-optics-style="1"]');
   assert.equal(styleTag.textContent.includes('user-message-bubble'), false);
 
-  optics.sync({ enabled: true, themePalette: 'obsidian', userBubbleTint: false });
+  optics.sync({ enabled: true, themePalette: 'aurora', userBubbleTint: false });
   styleTag = m.document.head.querySelector('style[data-agy-optics-style="1"]');
   assert.ok(styleTag.textContent.includes(':not([data-agy-user-bubble])'));
 
@@ -691,7 +716,7 @@ test('all 4 optical palettes, dark/light switching, accentTone, userBubbleTint d
   // Fast hot update < 10ms
   const t0 = performance.now();
   for (let i = 0; i < 10; i++) {
-    optics.sync({ enabled: true, themePalette: i % 2 ? 'obsidian' : 'warm' });
+    optics.sync({ enabled: true, themePalette: i % 2 ? 'aurora' : 'vesper' });
   }
   const avgMs = (performance.now() - t0) / 10;
   assert.ok(avgMs < 10, `Expected hot sync < 10ms, got ${avgMs.toFixed(2)}ms`);
@@ -707,10 +732,10 @@ test('leaving a custom palette hands the native inline theme colors back instead
   style.setProperty('--card', '#FFFFFF');
   style.setProperty('--popover', '#FEFEFE');
   style.setProperty('--popover-foreground', '#1F2937');
-  const optics = m.context.__agyCreateOptics({ options: () => ({ enabled: true, themePalette: 'obsidian' }) });
-  assert.equal(style.getPropertyValue('--background'), '#F4F7FB');
+  const optics = m.context.__agyCreateOptics({ options: () => ({ enabled: true, themePalette: 'aurora' }) });
+  assert.equal(style.getPropertyValue('--background'), '#F2FAF8');
   assert.equal(style.getPropertyValue('--popover'), '#FFFFFF');
-  assert.equal(style.getPropertyValue('--popover-foreground'), '#0F172A');
+  assert.equal(style.getPropertyValue('--popover-foreground'), '#0B2220');
 
   // The native theme rewrites --card while the palette is on; that newer value must win.
   style.setProperty('--card', '#EEEEEE');
@@ -721,7 +746,7 @@ test('leaving a custom palette hands the native inline theme colors back instead
   assert.equal(style.getPropertyValue('--popover'), '#FEFEFE');
   assert.equal(style.getPropertyValue('--popover-foreground'), '#1F2937');
 
-  optics.sync({ enabled: true, themePalette: 'obsidian' });
+  optics.sync({ enabled: true, themePalette: 'aurora' });
   optics.dispose();
   assert.equal(style.getPropertyValue('--background'), '#FFFFFF');
   assert.equal(style.getPropertyValue('--card'), '#EEEEEE');
@@ -761,7 +786,7 @@ test('sidebarNavFold folds automations/customizations while keeping /powertools 
   const optics = m.context.__agyCreateOptics({
     options: () => ({
       enabled: true,
-      themePalette: 'obsidian',
+      themePalette: 'aurora',
       sidebarNavFold: true,
       placeholderStyle: 'studio',
       logoInk: 'foreground'
@@ -1200,7 +1225,7 @@ test('MutationObserver isolates subtree:false attributes on body/documentElement
   const optics = m.context.__agyCreateOptics({
     options: () => ({
       enabled: true,
-      themePalette: 'obsidian',
+      themePalette: 'aurora',
       sidebarNavFold: true,
       placeholderStyle: 'studio'
     }),

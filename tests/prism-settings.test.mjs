@@ -243,7 +243,9 @@ test('new settings keys validate enums, booleans, prompt cap, and reject invalid
 
     // Valid enums and discrete numeric options
     const validEnumSamples = {
-      themePalette: ['native', 'obsidian', 'warm', 'github', 'dracula', 'onedark'],
+      themePalette: ['native', 'aurora', 'vesper', 'kanagawa', 'everforest', 'custom'],
+      wallpaperSwatch: [0, 1, 2],
+      wallpaperFit: ['auto', 'contain', 'cover'],
       lightThemePreset: ['crystal', 'alabaster'],
       accentTone: ['follow', 'cobalt', 'iris', 'amber', 'mono'],
       cornerStyle: ['sharp', 'balanced', 'soft'],
@@ -292,6 +294,14 @@ test('new settings keys validate enums, booleans, prompt cap, and reject invalid
     const badPayloads = [
       { language: 'fr' },
       { themePalette: 'neon' },
+      { themePalette: 'dracula' },
+      { wallpaperOpacity: 5 },
+      { wallpaperOpacity: 105 },
+      { wallpaperBlur: -1 },
+      { wallpaperBlur: 50 },
+      { wallpaperSwatch: 5 },
+      { wallpaperFit: 'stretch' },
+      { wallpaperPosY: 120 },
       { lightThemePreset: 'paper' },
       { accentTone: 'crimson' },
       { cornerStyle: 'pill' },
@@ -343,7 +353,7 @@ test('SCENE_PRESETS are frozen, transition cleanly across presets, and native pr
     });
 
     const ultra = store.set(SCENE_PRESETS.ultra);
-    assert.equal(ultra.themePalette, 'obsidian');
+    assert.equal(ultra.themePalette, 'aurora');
     assert.equal(ultra.motionLevel, 'ultra');
     assert.equal(ultra.contextStyle, 'vial');
     assert.equal(ultra.smoothCaret, true);
@@ -357,7 +367,7 @@ test('SCENE_PRESETS are frozen, transition cleanly across presets, and native pr
     assert.equal(ultra.sidebarCompact, true);
 
     const focus = store.set(SCENE_PRESETS.focus);
-    assert.equal(focus.themePalette, 'obsidian');
+    assert.equal(focus.themePalette, 'everforest');
     assert.equal(focus.motionLevel, 'subtle');
     assert.equal(focus.contextStyle, 'ring');
     assert.equal(focus.streamInk, false);
@@ -390,7 +400,7 @@ test('SCENE_PRESETS are frozen, transition cleanly across presets, and native pr
 test('exportSanitizedSettings and importSanitizedSettings strip secrets and preserve proxy auth cleanly', () => {
   const current = {
     ...DEFAULT_SETTINGS,
-    themePalette: 'obsidian',
+    themePalette: 'aurora',
     proxyEnabled: true,
     proxyUrl: 'http://alice:secret123@127.0.0.1:7897'
   };
@@ -431,7 +441,7 @@ test('exportSanitizedSettings and importSanitizedSettings strip secrets and pres
   // Importing with masked proxy auth also preserves existing auth
   const patchMasked = importSanitizedSettings({
     format: 'agy-powertools-settings-v1',
-    settings: { proxyUrl: 'http://***@127.0.0.1:7897', themePalette: 'warm' }
+    settings: { proxyUrl: 'http://***@127.0.0.1:7897', themePalette: 'vesper' }
   }, current);
   assert.equal(patchMasked.proxyUrl, 'http://alice:secret123@127.0.0.1:7897');
 
@@ -550,19 +560,35 @@ test('prism-panels.js renders CategoryFilter, ScenePresetBar, Optics, and Workbe
   assert.equal(h.findByTestId(activePresetTree, 'agy-scene-preset-ultra').props['aria-pressed'], true);
   assert.equal(h.findByTestId(activePresetTree, 'agy-scene-preset-eco').props['aria-pressed'], false);
 
-  // Theme gallery: one card per theme; a click applies the whole look and clears old fine-tune knobs
+  // Theme gallery: streamlined curated themes + custom HD wallpaper card & tuning controls
   const galleryTree = h.render(h.panels.ThemeGallery);
-  for (const key of ['native', 'github', 'catppuccin', 'dracula', 'nord', 'tokyonight', 'rosepine', 'gruvbox', 'solarized', 'onedark', 'codex', 'claude', 'obsidian', 'warm']) {
+  for (const key of ['native', 'aurora', 'vesper', 'kanagawa', 'everforest', 'custom']) {
     assert.ok(h.findByTestId(galleryTree, `agy-theme-${key}`), `Missing theme card ${key}`);
   }
-  h.findByTestId(galleryTree, 'agy-theme-dracula').props.onClick();
+  assert.equal(h.findByTestId(galleryTree, 'agy-theme-dracula'), null);
+  assert.ok(h.findByTestId(galleryTree, 'agy-custom-wallpaper-panel'));
+  h.findByTestId(galleryTree, 'agy-theme-aurora').props.onClick();
   await Promise.resolve();
-  assert.equal(h.getOptions().themePalette, 'dracula');
+  assert.equal(h.getOptions().themePalette, 'aurora');
   assert.equal(h.getOptions().composerRestyle, true);
   assert.equal(h.getOptions().mascotMode, 'off');
   assert.equal(h.getOptions().motionLevel, 'off');
   assert.equal(h.getOptions().userBubbleTint, false);
-  assert.equal(h.findByTestId(h.render(h.panels.ThemeGallery), 'agy-theme-dracula').props['aria-pressed'], true);
+  assert.equal(h.findByTestId(h.render(h.panels.ThemeGallery), 'agy-theme-aurora').props['aria-pressed'], true);
+
+  h.findByTestId(galleryTree, 'agy-theme-custom').props.onClick();
+  await Promise.resolve();
+  assert.equal(h.getOptions().themePalette, 'custom');
+  const customGallery = h.render(h.panels.ThemeGallery, { inDrawer: true });
+  h.findByTestId(customGallery, 'agy-wallpaper-swatch-1').props.onClick();
+  await Promise.resolve();
+  assert.equal(h.getOptions().wallpaperSwatch, 1);
+  h.findByTestId(customGallery, 'agy-wallpaper-opacity').props.onChange({ target: { value: '62' } });
+  await Promise.resolve();
+  assert.equal(h.getOptions().wallpaperOpacity, 62);
+  h.findByTestId(customGallery, 'agy-wallpaper-blur').props.onChange({ target: { value: '8' } });
+  await Promise.resolve();
+  assert.equal(h.getOptions().wallpaperBlur, 8);
 
   // Optics section renders all 22 controls and updates values cleanly
   const opticsTree = h.render(h.panels.OpticsSettingsSection);
@@ -576,9 +602,9 @@ test('prism-panels.js renders CategoryFilter, ScenePresetBar, Optics, and Workbe
   for (const key of opticsKeys) {
     assert.ok(h.findByTestId(opticsTree, `agy-setting-row-${key}`), `Missing optics row ${key}`);
   }
-  h.findByTestId(opticsTree, 'agy-theme-warm').props.onClick();
+  h.findByTestId(opticsTree, 'agy-theme-vesper').props.onClick();
   await Promise.resolve();
-  assert.equal(h.getOptions().themePalette, 'warm');
+  assert.equal(h.getOptions().themePalette, 'vesper');
 
   h.findByTestId(opticsTree, 'agy-setting-ambientIntensity-35').props.onClick();
   await Promise.resolve();
@@ -742,13 +768,14 @@ test('BetaAndArchiveSection & ConfigBackupSection invoke archive, export, and im
 
   // Valid JSON import updates UI options
   h.findByTestId(backupErrorTree, 'agy-settings-import-textarea').props.onChange({
-    target: { value: JSON.stringify({ format: 'agy-powertools-settings-v1', settings: { themePalette: 'warm', motionLevel: 'standard' } }) }
+    target: { value: JSON.stringify({ format: 'agy-powertools-settings-v1', settings: { themePalette: 'kanagawa', motionLevel: 'standard' } }) }
   });
   backupTree = h.render(h.panels.ConfigBackupSection);
   h.findByTestId(backupTree, 'agy-settings-import-btn').props.onClick();
   await h.flushMicrotasks();
-  assert.equal(h.getOptions().themePalette, 'warm');
+  assert.equal(h.getOptions().themePalette, 'kanagawa');
   assert.equal(h.getOptions().motionLevel, 'standard');
+  assert.equal(normalizeSettings({ themePalette: 'warm' }).themePalette, 'native');
 
   // File picker import also parses JSON and updates UI options
   h.findByTestId(backupTree, 'agy-settings-import-file').props.onChange({
