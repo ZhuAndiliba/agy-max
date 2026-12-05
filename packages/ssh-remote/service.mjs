@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { createSshTabsStore, createWindowRelay } from './window-relay.mjs';
+import { createSshTabsStore, createWindowRelay, listLocalSshConfigHosts, readRecentAppSshHosts } from './window-relay.mjs';
+import { createServerStore, parseServerProbe, probeFailure } from './servers.mjs';
 import { createEgressTunnels, startEgressProxy } from './remote-egress.mjs';
 import { installSshKey } from './ssh-key.mjs';
 
@@ -96,9 +97,11 @@ export async function registerModule(bus, ctx) {
     const call = `globalThis.__agySshTabsProgress?.(${JSON.stringify({ host, stage })})`;
     for (const { targetId } of ctx.hubWindows?.list() || []) void ctx.hubWindows.evalIn(targetId, call, { awaitPromise: false }).catch(() => {});
   };
+  const servers = createServerStore({ filePath: join(ctx.dataDir, 'ssh-servers.json') });
   const relay = createWindowRelay({
     hubWindows: ctx.hubWindows,
     tabsStore,
+    hiddenHosts: () => servers.get().hidden,
     validateDestination: validateSshDestination,
     home: ctx.home,
     userDataDir,
@@ -157,6 +160,63 @@ export async function registerModule(bus, ctx) {
       return relay.ignoreAccount(request.host || '', request.ignore !== false);
     }
     throw new Error('不支持的顶栏服务器标签操作');
+  });
+
+  // Every server this desktop knows: ~/.ssh/config plus Antigravity's recent connections.
+  const listServers = () => {
+    const { hidden, notes, checks } = servers.get();
+    const open = new Set((ctx.hubWindows?.list() || []).map(win => win.sshHost).filter(Boolean));
+    const rows = new Map(listLocalSshConfigHosts({ home: ctx.home }).map(c => [c.alias, {
+      host: c.alias,
+      detail: `${c.user ? `${c.user}@` : ''}${c.host}${c.port !== 22 ? `:${c.port}` : ''}`,
+      hostName: c.host,
+      user: c.user,
+      port: c.port,
+      inConfig: true,
+      // A ProxyCommand may start paid machines (Colab), so such servers are only checked when asked one by one.
+      manualOnly: c.proxyCommand
+    }]));
+    for (const recent of readRecentAppSshHosts(userDataDir)) {
+      if (!rows.has(recent.host)) rows.set(recent.host, { host: recent.host, detail: '', inConfig: false, manualOnly: Boolean(recent.configFile) });
+    }
+    return [...rows.values()].map(row => ({
+      ...row, hidden: hidden.includes(row.host), note: notes[row.host] || '', open: open.has(row.host), check: checks[row.host] || null
+    }));
+  };
+  const knownServer = host => {
+    const clean = validateSshDestination(host);
+    if (!listServers().some(row => row.host === clean)) throw Error('不认识这台服务器');
+    return clean;
+  };
+
+  bus.registerRpc('ssh-remote', 'sshServers.', async (request, rpcCtx) => {
+    if (rpcCtx.sshKind === 'ssh') throw Error('请在本机窗口管理服务器');
+    if (request.method === 'sshServers.list') return { ok: true, servers: listServers() };
+    if (request.method === 'sshServers.check') {
+      const host = knownServer(request.host);
+      const result = await installRemoteMax.probe(host).then(parseServerProbe, probeFailure);
+      const check = { ...result, at: Date.now() };
+      servers.saveCheck(host, check);
+      return { ok: true, check };
+    }
+    if (request.method === 'sshServers.hide') {
+      const hosts = (Array.isArray(request.hosts) ? request.hosts : []).filter(host => typeof host === 'string' && host.length <= 255).slice(0, 1000);
+      servers.hide(hosts, request.hidden !== false);
+      relay.broadcastRefresh();
+      return { ok: true };
+    }
+    if (request.method === 'sshServers.note') {
+      servers.note(knownServer(request.host), request.note);
+      return { ok: true };
+    }
+    if (request.method === 'sshServers.edit') {
+      const alias = knownServer(request.host);
+      if (!listLocalSshConfigHosts({ home: ctx.home }).some(c => c.alias === alias)) throw Error('只有 ~/.ssh/config 里的服务器能改地址');
+      const saved = saveHostToSshConfig({ alias, host: request.hostName, user: request.user, port: Number(request.port) || 0 });
+      relay.broadcastRefresh();
+      return saved;
+    }
+    throw Error('不支持的服务器管理操作');
   });
 
   bus.registerRpc('ssh-remote', 'ssh.installKey', async (request, rpcCtx) => {

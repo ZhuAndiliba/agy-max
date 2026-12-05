@@ -3,7 +3,20 @@ import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileS
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 
-function readJsonSafe(filePath, fallback) {
+// Antigravity's connect() error codes (English text follows as the detail line).
+const NATIVE_ERRORS = {
+  CONNECTION_FAILED: '连不上服务器：可能已关机、网络不通，或地址、端口、跳板机有误。',
+  CONNECTION_CLOSED: 'SSH 连接被断开了，检查网络后重试。',
+  AUTH_FAILED: '登录被拒绝：密码或密钥不对，或服务器不接受这把密钥。',
+  HOSTKEY_REJECTED: '服务器指纹和上次记下的不同（重装过系统或换了机器？），先在终端里 ssh 一次确认。',
+  INSTALL_FAILED: '没能在服务器上安装 Antigravity 服务：检查服务器磁盘空间和网络。',
+  LS_START_FAILED: 'Antigravity 服务在服务器上没能启动。',
+  UNSUPPORTED_HOST: '目前只支持 Linux 服务器。',
+  FORWARDING_PROHIBITED: '服务器禁止了端口转发（sshd 的 AllowTcpForwarding）。',
+  SSH_CONFIG_INVALID: '~/.ssh/config 有错误，ssh 读不了。'
+};
+
+export function readJsonSafe(filePath, fallback) {
   try {
     if (!existsSync(filePath)) return fallback;
     return JSON.parse(readFileSync(filePath, 'utf8').replace(/^\uFEFF/, ''));
@@ -12,7 +25,7 @@ function readJsonSafe(filePath, fallback) {
   }
 }
 
-function writeJsonAtomic(filePath, data) {
+export function writeJsonAtomic(filePath, data) {
   mkdirSync(dirname(filePath), { recursive: true });
   const tmp = `${filePath}.${process.pid}.${randomUUID().slice(0, 8)}.tmp`;
   writeFileSync(tmp, `${JSON.stringify(data, null, 2)}\n`, { mode: 0o600 });
@@ -34,9 +47,10 @@ export function parseSshConfigHosts(content = '') {
         if (!alias || /[*?!]/.test(alias)) continue;
         hosts.push({
           alias,
-          host: current.hostName || alias,
-          user: current.user || '',
-          port: current.port || 22
+          hostName: current.hostName,
+          user: current.user,
+          port: current.port,
+          proxyCommand: current.proxyCommand
         });
       }
     }
@@ -51,7 +65,7 @@ export function parseSshConfigHosts(content = '') {
     const val = m[2].trim().replace(/^"(.*)"$/, '$1');
     if (key === 'host') {
       flush();
-      current = { aliases: val.split(/\s+/).filter(Boolean), hostName: '', user: '', port: 0 };
+      current = { aliases: val.split(/\s+/).filter(Boolean), hostName: '', user: '', port: 0, proxyCommand: false };
       continue;
     }
     if (key === 'match') {
@@ -61,18 +75,26 @@ export function parseSshConfigHosts(content = '') {
     if (!current) continue;
     if (key === 'hostname' && !current.hostName) current.hostName = val;
     else if (key === 'user' && !current.user) current.user = val;
+    else if (key === 'proxycommand' && !/^none$/i.test(val)) current.proxyCommand = true;
     else if (key === 'port' && !current.port) {
       const p = Number(val);
       if (Number.isInteger(p) && p >= 1 && p <= 65535) current.port = p;
     }
   }
   flush();
-  const seen = new Set();
-  return hosts.filter(item => {
-    if (seen.has(item.alias)) return false;
-    seen.add(item.alias);
-    return true;
-  });
+  // ssh reads every block that names the alias and keeps the first value of each option.
+  const merged = new Map();
+  for (const item of hosts) {
+    const prev = merged.get(item.alias);
+    merged.set(item.alias, prev ? {
+      alias: item.alias,
+      hostName: prev.hostName || item.hostName,
+      user: prev.user || item.user,
+      port: prev.port || item.port,
+      proxyCommand: prev.proxyCommand || item.proxyCommand
+    } : item);
+  }
+  return [...merged.values()].map(({ hostName, port, ...item }) => ({ ...item, host: hostName || item.alias, port: port || 22 }));
 }
 
 export function listLocalSshConfigHosts({ home = homedir() } = {}) {
@@ -211,6 +233,7 @@ export function createWindowRelay({
   restartStaleServer,
   // (host, stage): 'prepare' | 'connect' | 'window' | 'sync' | 'restart' | 'done', shown as the strip's progress bar.
   onProgress = () => {},
+  hiddenHosts = () => [], // servers the user hid in the server manager; left out of the + SSH list
   sleep = ms => new Promise(r => setTimeout(r, ms))
 }) {
   const connectingHosts = new Set();
@@ -354,6 +377,7 @@ export function createWindowRelay({
       };
     });
 
+    const hidden = new Set(hiddenHosts());
     const configHosts = listLocalSshConfigHosts({ home });
     const recentHosts = readRecentAppSshHosts(userDataDir);
     const candidateMap = new Map();
@@ -386,7 +410,7 @@ export function createWindowRelay({
       localOpen: Boolean(localWin),
       localEmail: (localWin && emails.get(localWin.targetId)) || '',
       tabs,
-      availableHosts: [...candidateMap.values()]
+      availableHosts: [...candidateMap.values()].filter(item => item.open || !hidden.has(item.host))
     };
   }
 
@@ -475,17 +499,24 @@ export function createWindowRelay({
 
       // Network setup first, so the server starts with the proxy when the host cannot reach Google itself.
       onProgress(destHost, 'prepare');
-      if (prepareRemote) await Promise.race([prepareRemote(destHost).catch(() => null), sleep(20000)]);
+      if (prepareRemote) {
+        const prep = await Promise.race([prepareRemote(destHost).catch(error => error), sleep(20000)]);
+        // An off or unreachable host fails this probe in seconds; the native connect would wait up to a minute and say little.
+        if (prep?.unreachable) throw prep;
+      }
       onProgress(destHost, 'connect');
       const connectRes = await hubWindows.evalIn(
         localWin.targetId,
         `globalThis.sshRemote?.connect?.(${JSON.stringify(destHost)},${JSON.stringify(resolvedConfigFile ? { configFile: resolvedConfigFile } : {})})`,
         { timeout: 40000 }
-      );
+      ).catch(error => {
+        if (!/超时|timeout/i.test(String(error?.message))) throw error;
+        throw Error(`${destHost} 40 秒内没有连上：服务器可能已关机或网络很慢。如果还开着密码框，输完后窗口会自己出现。`);
+      });
+      if (connectRes?.ok === false && connectRes.code === 'CANCELLED') throw Object.assign(Error('已取消'), { cancelled: true });
       if (connectRes && connectRes.ok === false) {
-        // If user cancelled or connection failed, drop unpinned newly-added tab if it never opened.
-        if (!savedEntry?.pinned) tabsStore.remove(destHost, { forceUnpin: false });
-        throw new Error(connectRes.message || `无法连接到 ${destHost}`);
+        const native = String(connectRes.message || '').trim();
+        throw Error(`${NATIVE_ERRORS[connectRes.code] ? `${NATIVE_ERRORS[connectRes.code]}\n` : ''}${native || `无法连接到 ${destHost}`}`);
       }
 
       onProgress(destHost, 'window');
@@ -494,6 +525,11 @@ export function createWindowRelay({
       await applyWindowBounds(destWin.targetId, sourceBounds);
       await hubWindows.cdpSend(destWin.targetId, 'Page.bringToFront').catch(() => {});
       return { ok: true, host: destHost, reused: false };
+    } catch (error) {
+      // A server that never opened leaves no tab behind unless the user pinned it.
+      if (!savedEntry?.pinned && !findHostWindow(destHost)) tabsStore.remove(destHost, { forceUnpin: false });
+      if (error?.cancelled) return { ok: false, cancelled: true };
+      throw error;
     } finally {
       connectingHosts.delete(destHost);
       onProgress(destHost, 'done');

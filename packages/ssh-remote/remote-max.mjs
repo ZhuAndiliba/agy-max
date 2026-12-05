@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { REMOTE_EGRESS_PORT } from './remote-egress.mjs';
+import { SERVER_PROBE_SCRIPT } from './servers.mjs';
 
 // Runs on the SSH host via `node -e`, so it must stay self-contained.
 async function remoteRuntime(mode, expectedVersion, payloadB64) {
@@ -160,6 +161,12 @@ echo "AGY_MAX_PREP={\"google\":$google,\"running\":$running,\"stale\":$stale_cou
 `;
 
 const quote = value => "'" + value.replaceAll("'", "'\\''") + "'";
+// ssh's own lines when it never reached a shell: the host is off, unreachable, or the address is wrong ("open failed": the jump host could not reach it).
+const UNREACHABLE = /^ssh: connect to host|^ssh: Could not resolve hostname|kex_exchange_identification|banner exchange|^Connection (closed|reset) by|^channel \d+: open failed|Connection timed out|Operation timed out|No route to host|Network is unreachable/i;
+export function unreachableError(host, stderr) {
+  const line = String(stderr || '').split('\n').map(item => item.trim()).find(item => UNREACHABLE.test(item));
+  return line ? Object.assign(Error(`连不上 ${host}：服务器可能已关机、网络不通，或地址、端口有误。\n${line}`), { unreachable: true }) : null;
+}
 const execFileAsync = promisify(execFile);
 const settingsDiffer = (remote, local) => Boolean(remote) && Object.entries(local)
   .some(([key, value]) => Object.hasOwn(remote, key) && JSON.stringify(remote[key]) !== JSON.stringify(value));
@@ -173,7 +180,8 @@ export function createRemoteMaxInstaller({
   async function run(host, mode, pkg, payload = {}, script = null) {
     const { host: destination, port } = targetOf(host);
     const { configFile } = configOf(host);
-    const args = ['-T', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', '-o', 'ConnectTimeout=8',
+    // Same ConnectTimeout as Antigravity's own ssh, so a slow host is never reported as off.
+    const args = ['-T', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', '-o', 'ConnectTimeout=15',
       '-o', 'ForwardAgent=no', '-o', 'ForwardX11=no', '-o', 'PermitLocalCommand=no', '-o', 'RemoteCommand=none', '-o', 'ClearAllForwardings=yes',
       ...(port ? ['-p', port] : []), ...(configFile ? ['-F', configFile] : []), '--', destination];
     const command = 'n="$HOME/.gemini/antigravity/agy-max-node/bin/node"; [ -x "$n" ] || n=node; exec "$n" -e ' + quote('(' + remoteRuntime.toString() + ')(...process.argv.slice(1)).catch(e=>{console.error(String(e?.message||e));process.exitCode=1})')
@@ -188,8 +196,15 @@ export function createRemoteMaxInstaller({
     let stdout;
     try { ({ stdout } = await query); }
     catch (error) {
-      const stderr = String(error.stderr || '').trim().split('\n').find(line => /permission denied|host key|node: not found|安装失败|checksum/i.test(line));
-      throw Error(stderr || (error.killed ? '等待远端 Antigravity Max 安装结果超时' : '无法通过 SSH 同步 Antigravity Max，请检查免交互登录及远端 Node.js 22.13+'));
+      // 255 is ssh's own failure; a remote command's exit code is passed through instead.
+      if (error.code === 255) {
+        const down = unreachableError(host, error.stderr);
+        if (down) throw down;
+      }
+      const lines = String(error.stderr || '').trim().split('\n');
+      const stderr = lines.find(line => /permission denied|host key|node: not found|安装失败|checksum/i.test(line));
+      throw Object.assign(Error(stderr || (error.killed ? '等待远端 Antigravity Max 安装结果超时' : '无法通过 SSH 同步 Antigravity Max，请检查免交互登录及远端 Node.js 22.13+')),
+        { detail: error.killed ? 'SSH 超时' : lines.at(-1) || '' });
     }
     const marker = script ? 'AGY_MAX_PREP=' : 'AGY_MAX_REMOTE=';
     const result = String(stdout).split('\n').find(line => line.startsWith(marker));
@@ -242,5 +257,6 @@ export function createRemoteMaxInstaller({
     finally { if (pending.get(host) === task) pending.delete(host); }
   }
   syncRemoteMax.prepare = prepare;
+  syncRemoteMax.probe = host => run(host, 'probe', null, { port: 0 }, SERVER_PROBE_SCRIPT);
   return syncRemoteMax;
 }
