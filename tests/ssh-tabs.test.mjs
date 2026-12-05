@@ -40,10 +40,16 @@ test('parseSshConfigHosts and readRecentAppSshHosts extract concrete SSH hosts c
       User ubuntu
     Host seeta-a100
       HostName 10.20.30.40
+    Host colab
+      ServerAliveInterval 15
+    Host colab
+      HostName colab.runtime
+      ProxyCommand colab ssh --proxy-mode
   `);
   assert.deepEqual(parsed, [
-    { alias: 'autodl-4090', host: 'connect.westb.seetacloud.com', user: 'root', port: 11430 },
-    { alias: 'seeta-a100', host: '10.20.30.40', user: '', port: 22 }
+    { alias: 'autodl-4090', host: 'connect.westb.seetacloud.com', user: 'root', port: 11430, proxyCommand: false },
+    { alias: 'seeta-a100', host: '10.20.30.40', user: '', port: 22, proxyCommand: false },
+    { alias: 'colab', host: 'colab.runtime', user: '', port: 22, proxyCommand: true }
   ]);
 
   const f = makeTempFixture();

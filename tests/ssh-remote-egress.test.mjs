@@ -7,7 +7,7 @@ import { createServer, connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createEgressTunnels, isPrivateAddress, startEgressProxy } from '../packages/ssh-remote/remote-egress.mjs';
-import { REMOTE_PREP_SCRIPT } from '../packages/ssh-remote/remote-max.mjs';
+import { REMOTE_PREP_SCRIPT, unreachableError } from '../packages/ssh-remote/remote-max.mjs';
 import { installSshKey } from '../packages/ssh-remote/ssh-key.mjs';
 import { createSshTabsStore, createWindowRelay } from '../packages/ssh-remote/window-relay.mjs';
 import { validateSshDestination } from '../lib/ssh-remote.mjs';
@@ -233,5 +233,38 @@ test('a failed Max install still restarts a server that lacks the proxy or Node,
     });
     await assert.rejects(relay.provision('gpu', 'gpu-1'), /Node install failed/);
     assert.deepEqual(order, ['prepare', 'sync', 'prepare', 'close', 'restart', 'connect']);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('a server that is off fails fast with the reason, and native connect errors are explained', async () => {
+  assert.equal(unreachableError('gpu', 'Warning: x\nssh: connect to host 1.2.3.4 port 22: Operation timed out')?.unreachable, true);
+  assert.equal(unreachableError('gpu', 'kex_exchange_identification: Connection closed by remote host')?.unreachable, true);
+  // Real lines: a stopped AutoDL instance behind its gateway, and a jump host whose target machine is stopped.
+  assert.equal(unreachableError('gpu', 'Connection closed by 117.50.1.2 port 29758')?.unreachable, true);
+  assert.equal(unreachableError('gpu', 'channel 0: open failed: administratively prohibited: machine m_x is stopped')?.unreachable, true);
+  assert.equal(unreachableError('gpu', 'root@1.2.3.4: Permission denied (publickey).'), null, 'a login problem still reaches the native password prompt');
+
+  const root = mkdtempSync(join(tmpdir(), 'agy-egress-down-'));
+  try {
+    const calls = [];
+    let native = { ok: true };
+    const tabsStore = createSshTabsStore({ filePath: join(root, 'tabs.json') });
+    const relay = createWindowRelay({
+      hubWindows: {
+        list: () => [{ targetId: 'local', sshHost: '', sshKind: 'local' }], cdpSend: async () => ({}), pollNow: async () => {},
+        evalIn: async (_, expr) => { if (expr.includes('sshRemote?.connect')) { calls.push('connect'); return native; } return null; }
+      },
+      // The 20 s cap on the probe never wins here; short polling sleeps return at once.
+      tabsStore, validateDestination: validateSshDestination, home: root, userDataDir: root, sleep: ms => ms >= 20000 ? new Promise(() => {}) : Promise.resolve(),
+      prepareRemote: async host => { calls.push('prepare'); if (host === 'off') throw unreachableError(host, 'ssh: connect to host 10.0.0.9 port 22: Connection refused'); return {}; }
+    });
+    await assert.rejects(relay.switchTo({ sourceTargetId: 'local', targetHost: 'off' }), /连不上 off：服务器可能已关机[\s\S]*Connection refused/);
+    assert.deepEqual(calls, ['prepare'], 'no native connect for a host that cannot be reached');
+    assert.equal(tabsStore.list().some(tab => tab.host === 'off'), false, 'the failed, unpinned server leaves no tab');
+
+    native = { ok: false, code: 'AUTH_FAILED', message: 'Permission denied' };
+    await assert.rejects(relay.switchTo({ sourceTargetId: 'local', targetHost: 'gpu' }), /登录被拒绝[\s\S]*Permission denied/);
+    native = { ok: false, code: 'CANCELLED', message: 'The connection was cancelled.' };
+    assert.deepEqual(await relay.switchTo({ sourceTargetId: 'local', targetHost: 'gpu' }), { ok: false, cancelled: true });
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
