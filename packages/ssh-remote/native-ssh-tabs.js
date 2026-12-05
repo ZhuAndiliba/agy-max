@@ -15,6 +15,8 @@
     let popoverOpen = false;
     let addDialogOpen = false;
     let managerRect = null; // anchor of the open server-manager panel; null while closed
+    let skillDialogHost = null; // server whose skill-sync dialog is open (local window only)
+    let skillPrompt = null; // { host, missing, total } offered after a server window opens
     let progress = null; // { host, stage, startedAt } while a server is connecting or being set up
     let popoverAnchorRect = null;
     let contextMenu = null; // { x, y, tab }
@@ -451,6 +453,20 @@
         .agy-ssh-ctx-item:hover:not(:disabled) { background: var(--secondary); }
         .agy-ssh-ctx-item:disabled { opacity: 0.45; cursor: default; }
         .agy-ssh-ctx-danger { color: var(--error, #ef4444); }
+        .agy-skill-dialog { width: min(680px, 94vw); }
+        .agy-skill-body { display: flex; flex-direction: column; gap: 8px; padding: 10px 18px 14px; }
+        .agy-skill-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+        .agy-skill-tools .agy-ssh-pop-input { flex: 1 1 180px; width: auto; height: 29px; box-sizing: border-box; }
+        .agy-skill-list { max-height: min(52vh, 460px); overflow-y: auto; border: 1px solid var(--border); border-radius: 10px; }
+        .agy-skill-row { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto auto; gap: 4px 10px; align-items: center; padding: 7px 10px; border-bottom: 1px solid var(--border); cursor: pointer; }
+        .agy-skill-row:last-child { border-bottom: 0; }
+        .agy-skill-row:hover { background: color-mix(in srgb, var(--foreground) 5%, transparent); }
+        .agy-skill-row input { margin: 0; accent-color: var(--primary); }
+        .agy-skill-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .agy-skill-desc { grid-column: 2 / -1; color: var(--muted-foreground); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .agy-skill-size { color: var(--muted-foreground); font-size: 11px; white-space: nowrap; }
+        .agy-skill-size[data-big] { color: var(--warning, #ac830b); font-weight: 600; }
+        .agy-ssh-chip[data-state="different"] { color: var(--warning, #ac830b); background: color-mix(in srgb, var(--warning, #ac830b) 14%, transparent); }
         .agy-srv-panel { width: min(560px, 94vw); max-height: calc(100vh - ${STRIP_H + 24}px); overflow-y: auto; box-sizing: border-box; padding: 12px; gap: 10px; }
         .agy-srv-panel-head { display: flex; align-items: center; justify-content: space-between; font-size: 13.5px; }
         .agy-srv { display: flex; flex-direction: column; gap: 8px; font-size: 12.5px; color: var(--foreground); }
@@ -963,6 +979,13 @@
             className: 'agy-ssh-ctx-item',
             onClick: () => { card = { host: tab.host, kind: 'upgrade', rect: { left: menu.x, bottom: menu.y } }; onClose(); }
           }, uiText('升级远端…', 'Upgrade remote…')),
+          // A server window may only open the dialog for itself (it moves to the local window to do so).
+          (!(data.currentHost || currentSshHostFromWindow()) || tab.host === (data.currentHost || currentSshHostFromWindow())) && h('button', {
+            type: 'button',
+            className: 'agy-ssh-ctx-item',
+            'data-testid': 'agy-ssh-ctx-skills',
+            onClick: () => { onClose(); openSkillSync(tab.host); }
+          }, uiText('同步本机 Skill…', 'Sync local skills…')),
           tab.open && tab.pinned && h('button', {
             type: 'button',
             className: 'agy-ssh-ctx-item',
@@ -1188,7 +1211,9 @@
               h('div', { className: 'agy-srv-panel-head' },
                 h('strong', null, uiText('服务器管理', 'Servers')),
                 h('button', { type: 'button', className: 'agy-ssh-link-btn', 'aria-label': uiText('关闭', 'Close'), style: { color: 'var(--muted-foreground)', fontSize: 16, lineHeight: 1 }, onClick: () => { managerRect = null; emit(); } }, '×')),
-              h(ServerManager)))
+              h(ServerManager))),
+          skillDialogHost && h(SkillSyncDialog, { key: skillDialogHost, host: skillDialogHost, onClose: () => { skillDialogHost = null; emit(); } }),
+          skillPrompt && h(SkillPromptCard, { info: skillPrompt, onClose: () => { skillPrompt = null; emit(); } })
         ), doc.body)
       );
     }
@@ -1298,6 +1323,124 @@
             h('button', { type: 'button', className: 'agy-ssh-pop-btn', autoFocus: true, disabled: working, onClick: primary[1] }, primary[0])
           )
         )
+      );
+    }
+
+    const fmtSize = bytes => bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : bytes >= 1024 ? `${Math.round(bytes / 1024)} KB` : `${bytes} B`;
+    // The dialog lives in the local window: only it may copy this computer's skills to a server.
+    function openSkillSync(host) {
+      if (!host) return;
+      if (data.currentHost || currentSshHostFromWindow()) {
+        void env.request('sshSkills.openInLocal', { host }, 30000).catch(err => env.notify?.({ title: env.uiText('打开失败', 'Could not open'), message: err?.message || String(err) }));
+        return;
+      }
+      skillDialogHost = host;
+      popoverOpen = false;
+      contextMenu = null;
+      card = null;
+      skillPrompt = null;
+      emit();
+    }
+
+    // Offered once after a server window opens and lacks some of this computer's skills.
+    function SkillPromptCard({ info, onClose }) {
+      const uiText = env.uiText;
+      return h('div', {
+        className: 'agy-ssh-popover',
+        role: 'dialog',
+        'aria-label': uiText('同步本机 Skill', 'Sync local skills'),
+        'data-testid': 'agy-skill-prompt',
+        style: { top: `${STRIP_H + 8}px`, right: '16px', left: 'auto' }
+      },
+        h('strong', { style: { fontSize: 13 } }, uiText(`${info.host} 上还没有你本机的 ${info.missing} 个 skill`, `${info.host} lacks ${info.missing} of your local skills`)),
+        h('div', { className: 'agy-ssh-card-note' }, uiText(`本机共 ${info.total} 个。可以挑几个复制过去，新开的对话就能用。`, `You have ${info.total}. Copy the ones you want; new conversations there can use them.`)),
+        h('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: 6, flexWrap: 'wrap' } },
+          h('button', { type: 'button', className: 'agy-ssh-link-btn', style: { color: 'var(--muted-foreground)' }, onClick: () => { onClose(); void env.request('sshSkills.mute', { host: info.host }, 10000).catch(() => {}); } }, uiText('这台不再提醒', 'Don\'t ask for this server')),
+          h('button', { type: 'button', className: 'agy-ssh-btn-ghost', onClick: onClose }, uiText('以后再说', 'Later')),
+          h('button', { type: 'button', className: 'agy-ssh-pop-btn', autoFocus: true, onClick: () => { onClose(); openSkillSync(info.host); } }, uiText('选择同步…', 'Choose…')))
+      );
+    }
+
+    const SKILL_STATE = { missing: ['服务器上没有', 'Not on server'], same: ['已一致', 'Same'], different: ['内容不同', 'Different'] };
+    function SkillSyncDialog({ host, onClose }) {
+      const uiText = env.uiText;
+      const [state, setState] = R.useState({ loading: true, error: '', skills: [], remoteCount: 0 });
+      const [selected, setSelected] = R.useState(() => new Set());
+      const [filter, setFilter] = R.useState('');
+      const [syncing, setSyncing] = R.useState(false);
+      R.useEffect(() => {
+        let live = true;
+        env.request('sshSkills.status', { host }, 90000)
+          .then(res => { if (live) setState({ loading: false, error: '', skills: res.skills || [], remoteCount: res.remoteCount || 0 }); })
+          .catch(err => { if (live) setState(prev => ({ ...prev, loading: false, error: err?.message || String(err) })); });
+        return () => { live = false; };
+      }, []);
+      const query = filter.trim().toLowerCase();
+      const shown = state.skills.filter(skill => !query || skill.name.toLowerCase().includes(query) || skill.description.toLowerCase().includes(query));
+      const chosen = state.skills.filter(skill => selected.has(skill.name));
+      const bytes = chosen.reduce((sum, skill) => sum + skill.sizeBytes, 0);
+      const missing = state.skills.filter(skill => skill.state === 'missing').length;
+      const pick = (skills, on) => setSelected(prev => {
+        const next = new Set(on === 'only' ? [] : prev);
+        for (const skill of skills) on === false ? next.delete(skill.name) : next.add(skill.name);
+        return next;
+      });
+      const sync = async () => {
+        setSyncing(true);
+        setState(prev => ({ ...prev, error: '' }));
+        try {
+          const res = await env.request('sshSkills.sync', { host, names: chosen.map(skill => skill.name) }, 900000);
+          setSelected(new Set());
+          setState({ loading: false, error: '', skills: res.skills || [], remoteCount: res.remoteCount || 0 });
+          env.notify?.({
+            title: uiText(`已同步 ${res.synced.length} 个 skill 到 ${host}`, `Synced ${res.synced.length} skills to ${host}`),
+            message: uiText('在这台服务器上新开的对话里生效', 'New conversations on that server can use them')
+          });
+        } catch (err) {
+          setState(prev => ({ ...prev, error: err?.message || String(err) }));
+        } finally {
+          setSyncing(false);
+        }
+      };
+      return h('div', {
+        className: 'agy-ssh-dialog-mask',
+        'data-testid': 'agy-skill-dialog',
+        onMouseDown: ev => { if (ev.target === ev.currentTarget && !syncing) onClose(); },
+        onKeyDown: ev => { if (ev.key === 'Escape' && !syncing) onClose(); }
+      },
+        h('div', { className: 'agy-ssh-dialog agy-skill-dialog', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'agy-skill-title' },
+          h('div', { className: 'agy-ssh-dialog-head' },
+            h('div', null,
+              h('h2', { id: 'agy-skill-title', className: 'agy-ssh-dialog-title' }, uiText(`同步 Skill 到 ${host}`, `Sync skills to ${host}`)),
+              h('p', { className: 'agy-ssh-dialog-sub' }, state.loading
+                ? uiText('正在对比本机和服务器上的 skill…', 'Comparing local and server skills…')
+                : uiText(`本机 ${state.skills.length} 个，服务器上缺 ${missing} 个`, `${state.skills.length} local, ${missing} missing on the server`))),
+            h('button', { type: 'button', className: 'agy-ssh-link-btn', style: { color: 'var(--muted-foreground)', fontSize: 16, lineHeight: 1 }, 'aria-label': uiText('关闭', 'Close'), disabled: syncing, onClick: onClose }, '×')),
+          h('div', { className: 'agy-skill-body' },
+            h('div', { className: 'agy-skill-tools' },
+              h('input', { className: 'agy-ssh-pop-input', value: filter, placeholder: uiText('筛选 skill…', 'Filter skills…'), 'aria-label': uiText('筛选 skill', 'Filter skills'), onChange: ev => setFilter(ev.target.value) }),
+              h('button', { type: 'button', className: 'agy-ssh-btn-ghost', 'data-testid': 'agy-skill-all', disabled: syncing || !shown.length, onClick: () => pick(shown, true) }, uiText('全选', 'All')),
+              h('button', { type: 'button', className: 'agy-ssh-btn-ghost', disabled: syncing || !selected.size, onClick: () => pick(shown, false) }, uiText('全不选', 'None')),
+              h('button', { type: 'button', className: 'agy-ssh-btn-ghost', 'data-testid': 'agy-skill-missing', disabled: syncing || !missing, onClick: () => pick(state.skills.filter(skill => skill.state === 'missing'), 'only') }, uiText('只选缺少的', 'Missing only'))),
+            state.loading
+              ? h('div', { className: 'agy-srv-note' }, uiText('读取中…', 'Loading…'))
+              : h('div', { className: 'agy-skill-list', role: 'group', 'aria-label': uiText('本机 skill', 'Local skills') },
+                shown.length ? shown.map(skill => h('label', { key: skill.name, className: 'agy-skill-row', 'data-testid': 'agy-skill-row', 'data-name': skill.name },
+                  h('input', { type: 'checkbox', checked: selected.has(skill.name), disabled: syncing, onChange: ev => pick([skill], ev.target.checked) }),
+                  h('span', { className: 'agy-skill-name', title: skill.name }, skill.name),
+                  h('span', { className: 'agy-skill-size', 'data-big': skill.sizeBytes >= 10485760 ? '' : undefined, title: skill.sizeBytes >= 10485760 ? uiText('较大，传输会慢一些', 'Large; slower to copy') : undefined }, fmtSize(skill.sizeBytes)),
+                  h('span', { className: 'agy-ssh-chip', 'data-open': skill.state === 'same' ? '' : undefined, 'data-state': skill.state }, uiText(...SKILL_STATE[skill.state])),
+                  skill.description && h('span', { className: 'agy-skill-desc', title: skill.description }, skill.description)))
+                  : h('div', { className: 'agy-srv-note', style: { padding: 10 } }, state.skills.length ? uiText('没有匹配的 skill。', 'No matching skills.') : uiText('本机 ~/.gemini/config/skills 里没有 skill。', 'No skills in ~/.gemini/config/skills.'))),
+            state.error && h('div', { role: 'alert', style: { color: 'var(--error, #ef4444)', fontSize: 11.5, whiteSpace: 'pre-wrap' } }, state.error),
+            h('div', { className: 'agy-srv-note' }, uiText(
+              '复制到服务器的 ~/.gemini/config/skills。同名的会被本机版本整个替换，服务器上独有的不会动。skill 里的文件（包括配置和密钥）会原样复制。',
+              'Copied to ~/.gemini/config/skills on the server. Same-named skills are replaced by this computer\'s copy; others there are left alone. Every file in a skill, configs and keys included, is copied as is.'))),
+          h('div', { className: 'agy-ssh-dialog-foot', style: { alignItems: 'center' } },
+            h('span', { className: 'agy-srv-note', style: { marginRight: 'auto' } }, uiText(`已选 ${chosen.length} 个，约 ${fmtSize(bytes)}`, `${chosen.length} selected, about ${fmtSize(bytes)}`)),
+            h('button', { type: 'button', className: 'agy-ssh-btn-ghost', disabled: syncing, onClick: onClose }, uiText('关闭', 'Close')),
+            h('button', { type: 'button', className: 'agy-ssh-pop-btn', 'data-testid': 'agy-skill-sync', disabled: syncing || !chosen.length, onClick: () => void sync() },
+              syncing ? uiText('同步中…', 'Syncing…') : uiText(`同步 ${chosen.length} 个`, `Sync ${chosen.length}`))))
       );
     }
 
@@ -1463,6 +1606,7 @@
             h('span', { className: 'agy-srv-actions' },
               !row.hidden && h('button', { type: 'button', className: 'agy-ssh-link-btn', onClick: () => void handleSwitch(row.host) }, row.open ? uiText('切换', 'Switch') : uiText('连接', 'Connect')),
               !row.hidden && h('button', { type: 'button', className: 'agy-ssh-link-btn', disabled: busy, onClick: () => void checkOne(row.host) }, busy ? uiText('检测中…', 'Checking…') : uiText('检测', 'Check')),
+              !row.hidden && check?.status === 'online' && h('button', { type: 'button', className: 'agy-ssh-link-btn', 'data-testid': 'agy-srv-skills', onClick: () => openSkillSync(row.host) }, 'Skill'),
               h('button', {
                 type: 'button', className: 'agy-ssh-link-btn',
                 onClick: () => setEditing(isEditing ? null : { host: row.host, note: row.note || '', hostName: row.hostName || '', user: row.user || '', port: String(row.port || 22), inConfig: row.inConfig, saving: false, error: '' })
@@ -1551,6 +1695,8 @@
     const onWindowFocus = () => { if (enabled) ensureOverlay(); void refreshData(); };
     win?.addEventListener('focus', onWindowFocus);
     globalThis.__agySshTabsRefresh = () => { void refreshData(); };
+    globalThis.__agyOpenSkillSync = host => openSkillSync(String(host || ''));
+    globalThis.__agySkillPrompt = info => { if (info?.host) { skillPrompt = { host: String(info.host), missing: Number(info.missing) || 0, total: Number(info.total) || 0 }; emit(); } };
     globalThis.__agySshTabsProgress = update => setProgress(String(update?.host || ''), String(update?.stage || ''));
     globalThis.__agySshTabsUpgradeResult = result => env.notify?.({
       title: result.error
@@ -1568,6 +1714,8 @@
         popoverOpen = false;
         addDialogOpen = false;
         managerRect = null;
+        skillDialogHost = null;
+        skillPrompt = null;
         contextMenu = null;
         card = null;
         removeOverlay();
@@ -1584,6 +1732,8 @@
       enabled = false;
       if (globalThis.__agySshTabsRefresh) delete globalThis.__agySshTabsRefresh;
       delete globalThis.__agySshTabsUpgradeResult;
+      delete globalThis.__agyOpenSkillSync;
+      delete globalThis.__agySkillPrompt;
       delete globalThis.__agySshTabsProgress;
       win?.removeEventListener('focus', onWindowFocus);
       try { overlayRoot?.unmount?.(); } catch {}
