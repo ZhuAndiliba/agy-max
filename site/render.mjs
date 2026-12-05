@@ -102,26 +102,25 @@ function renderBentoVisual(id, v) {
     return `
       <div class="bento-visual visual-prism" aria-hidden="true">
         <div class="swatch-strip">
-          <div class="swatch" style="--sw-bg:#F4F7FB;--sw-fg:#0F172A;--sw-ac:#2563EB">
-            <span class="swatch-dot"></span><span>Crystal</span>
+          <div class="swatch" style="--sw-bg:#080D14;--sw-fg:#E6F4F1;--sw-ac:#2DD4BF">
+            <span class="swatch-dot"></span><span>Aurora</span>
           </div>
-          <div class="swatch" style="--sw-bg:#0E0E11;--sw-fg:#F2F2F5;--sw-ac:#669DF6">
-            <span class="swatch-dot"></span><span>Obsidian</span>
+          <div class="swatch" style="--sw-bg:#101010;--sw-fg:#F5F5F4;--sw-ac:#EEB678">
+            <span class="swatch-dot"></span><span>Vesper</span>
           </div>
-          <div class="swatch" style="--sw-bg:#F6F4EE;--sw-fg:#1C1814;--sw-ac:#C25934">
-            <span class="swatch-dot"></span><span>Alabaster</span>
+          <div class="swatch" style="--sw-bg:#1F1F28;--sw-fg:#DCD7BA;--sw-ac:#7E9CD8">
+            <span class="swatch-dot"></span><span>Kanagawa</span>
           </div>
-          <div class="swatch" style="--sw-bg:#141413;--sw-fg:#F2EFE9;--sw-ac:#D97757">
-            <span class="swatch-dot"></span><span>Warm</span>
+          <div class="swatch" style="--sw-bg:#F5F1E6;--sw-fg:#434D52;--sw-ac:#5A8233">
+            <span class="swatch-dot"></span><span>Everforest</span>
           </div>
         </div>
         <div class="vial-showcase">
           <div class="vial-mini"><div class="vial-liquid"></div></div>
           <div class="preset-chips">
-            <span class="chip">Native</span>
-            <span class="chip chip-accent">Ultra</span>
-            <span class="chip">Focus</span>
-            <span class="chip">Eco</span>
+            <span class="chip chip-accent">HD Wallpaper</span>
+            <span class="chip">Auto Palette</span>
+            <span class="chip">Blur</span>
           </div>
         </div>
       </div>`;
@@ -457,7 +456,7 @@ export function renderPage({ locale, version, assetPrefix }) {
           ${heroTabsHtml}
         </div>
 
-        <div class="workbench-shell" id="workbench-shell" data-wb-palette="crystal" data-gauge="vial">
+        <div class="workbench-shell" id="workbench-shell" data-wb-palette="everforest" data-gauge="vial">
           <div class="wb-titlebar">
             <div class="wb-traffic" aria-hidden="true">
               <span class="tl tl-r"></span>

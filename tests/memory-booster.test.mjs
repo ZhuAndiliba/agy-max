@@ -18,7 +18,6 @@ import {
   setLsCooldownFile
 } from '../lib/memory-booster.mjs';
 import { registerModule as registerMemoryGuard } from '../packages/memory-guard/service.mjs';
-import { pruneDatabaseCache, readDatabase } from '../lib/database.mjs';
 import { createSettingsStore, DEFAULT_SETTINGS } from '../lib/settings.mjs';
 import { createModuleRegistry } from '../packages/core/module-registry.mjs';
 import { buildAllModuleSeeds } from '../scripts/build-seeds.mjs';
@@ -176,7 +175,7 @@ test('runSafeMemoryBoost reaps verified orphans, checkpoints only idle WALs, and
         orphanAlive = false;
         return true;
       },
-      onDiscardCaches: async () => ({ consoleCleared: 2, dbCachePruned: 3 }),
+      onDiscardCaches: async () => ({ consoleCleared: 2, gcWindows: 3 }),
       checkpointWals: () => ({ checkpointedCount: 1, reclaimedDiskMb: 4.5 }),
       settleMs: 0
     });
@@ -186,7 +185,7 @@ test('runSafeMemoryBoost reaps verified orphans, checkpoints only idle WALs, and
     assert.equal(boost1.sampledDeltaMb, -112);
     assert.equal(boost1.killedOrphansMb, 112);
     assert.equal(boost1.consoleClearedCount, 2);
-    assert.equal(boost1.dbCachePrunedCount, 3);
+    assert.equal(boost1.gcWindowCount, 3);
     assert.equal(boost1.checkpointedWalCount, 1);
 
     // An unrelated RSS change must stay separate from cleanup counts.
@@ -323,25 +322,6 @@ test('memory snapshot RPC coalesces concurrent windows and caches ordinary refre
   }
 });
 
-test('pruneDatabaseCache keeps active conversation cached while freeing inactive entries', () => {
-  if (!DatabaseSync) return;
-  const dir = mkdtempSync(join(tmpdir(), 'agy-db-prune-'));
-  try {
-    mkdirSync(join(dir, 'conversations'), { recursive: true });
-    for (const cid of ['c-keep', 'c-drop-1', 'c-drop-2']) {
-      const db = new DatabaseSync(join(dir, 'conversations', `${cid}.db`));
-      db.exec('CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, status INTEGER, metadata BLOB);');
-      db.exec('CREATE TABLE gen_metadata (idx INTEGER PRIMARY KEY, data BLOB);');
-      db.close();
-      assert.ok(readDatabase(dir, cid));
-    }
-    const removed = pruneDatabaseCache({ appDataDir: dir, keepConversationId: 'c-keep' });
-    assert.ok(removed >= 2);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
 test('existing manifest auto-enrolls memory-guard on upgrade unless explicitlyUninstalled', async () => {
   buildAllModuleSeeds(REPO_ROOT);
   const root = mkdtempSync(join(tmpdir(), 'agy-mem-upgrade-'));
@@ -412,7 +392,7 @@ test('memory-orb client module renders dedicated Memory panel and settings rows 
     walSummary: { totalWalFiles: 12, totalWalMb: 28, staleCount: 3, staleWalMb: 14 }
   };
 
-  let trimmed = 0;
+  let nextDelta = -80;
   const guard = sandbox.__agyCreateMemoryGuard({
     document: null,
     window: {},
@@ -421,13 +401,12 @@ test('memory-orb client module renders dedicated Memory panel and settings rows 
     currentId: () => 'conv-1',
     isLanguageServerBusy: () => false,
     uiText: zh => zh,
-    trimClientCaches: () => { trimmed++; },
     request: async method => {
       if (method === 'memory.snapshot') return sampleSnap;
       if (method === 'memory.boost') {
         return {
           ok: true,
-          sampledDeltaMb: -80,
+          sampledDeltaMb: nextDelta,
           killedOrphansCount: 1,
           checkpointedWalCount: 3,
           reclaimedWalDiskMb: 12,
@@ -441,7 +420,6 @@ test('memory-orb client module renders dedicated Memory panel and settings rows 
   await guard.refreshSnapshot(true);
   assert.equal(guard.getSnapshot().totalMb, 2840);
   const boostRes = await guard.triggerBoost();
-  assert.equal(trimmed, 1);
   assert.equal(boostRes.sampledDeltaMb, -80);
   assert.equal(guard.getSnapshot().orphans.length, 0);
 
@@ -467,6 +445,15 @@ test('memory-orb client module renders dedicated Memory panel and settings rows 
   assert.equal(serialized.includes('agy-memory-panel-boost'), true);
   assert.equal(serialized.includes('agy-memory-top-table'), true);
   assert.equal(serialized.includes('agy-setting-row-memoryOrb'), true);
+
+  // Sampling noise must not be reported as the boost raising memory.
+  nextDelta = 12;
+  await guard.triggerBoost();
+  const noisy = JSON.stringify(guard.renderPanel({ R: {}, h, t: s => s, text: zh => zh,
+    card: (title, body, right) => h('section', null, title, right, body), Select: p => h('select', p), Uy: p => h('button', p),
+    TP: (_p, ...ch) => h('div', null, ...ch), UP: p => h('div', null, p.label), XP: p => h('input', p), toggle: (k, l) => h('div', null, l) }));
+  assert.match(noisy, /正常波动/);
+  assert.doesNotMatch(noisy, /上升/);
 
   guard.dispose();
 });
@@ -582,21 +569,27 @@ test('native-panels Page mounts the dedicated 内存优化 tab when memory-guard
   assert.equal(pageWithMemory.includes('agy-memory-panel'), true);
   assert.equal(pageWithMemory.includes('1.81 GB'), true);
 
-  // 2. Settings (telemetry category) includes Memory Booster settings
+  // 2. Settings isolates Memory Booster settings inside its dedicated memory-guard companion drawer (not mixed into telemetry)
   hookIdx = 0; stateSlots = [false, 'telemetry'];
+  const settingsTelemetryOnly = renderTree(h(panels.Settings));
+  assert.equal(settingsTelemetryOnly.includes('agy-setting-row-memoryOrb'), false);
+
+  hookIdx = 0; stateSlots = [false, 'memory-guard'];
   const settingsWithMemory = renderTree(h(panels.Settings));
+  assert.equal(settingsWithMemory.includes('agy-module-drawer'), true);
   assert.equal(settingsWithMemory.includes('agy-setting-row-memoryOrb'), true);
   assert.equal(settingsWithMemory.includes('agy-setting-row-memoryEcoCss'), true);
 
-  // 3. Uninstalling memory-guard hides both the 内存优化 tab and settings rows
+  // 3. Uninstalling memory-guard hides both the 内存优化 tab and its module drawer
   activeSet.delete('memory-guard');
   hookIdx = 0; stateSlots = [];
   const pageWithoutMemory = renderTree(h(panels.Page));
   assert.equal(pageWithoutMemory.includes('内存优化'), false);
   assert.equal(pageWithoutMemory.includes('agy-memory-panel'), false);
 
-  hookIdx = 0; stateSlots = [false, 'telemetry'];
+  hookIdx = 0; stateSlots = [false, 'memory-guard'];
   const settingsWithoutMemory = renderTree(h(panels.Settings));
+  assert.equal(settingsWithoutMemory.includes('agy-module-drawer'), false);
   assert.equal(settingsWithoutMemory.includes('agy-setting-row-memoryOrb'), false);
 
   guard.dispose();

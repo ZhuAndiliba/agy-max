@@ -7,6 +7,7 @@ import {
   buildModelCacheTtlMap,
   calibrateModelCacheTtl,
   attributeCacheDrop,
+  annotateCacheDrops,
   normalizeCacheModelKey,
   evaluateCacheKeepAliveState,
   selectActiveCacheSessionPools,
@@ -736,6 +737,21 @@ test('attributeCacheDrop accurately classifies all five drop causes and ignores 
 
   // Hygiene guard: cache.mjs never contains the middle-dot separator (U+00B7)
   assert.equal(readFileSync(new URL('../lib/cache.mjs', import.meta.url), 'utf8').includes('\u00B7'), false);
+
+  // annotateCacheDrops classifies every drop turn across conversations including Carbon 172s ttl_expired & model_switch
+  const batchDrops = annotateCacheDrops([
+    { id: 'd1', conversationId: 'conv-a', model: 'Gemini 4 Carbon (High)', accountEmail: 'u1@test.com', timestampMs: base, inputTokens: 3_000, cacheReadTokens: 159_490 },
+    { id: 'd2', conversationId: 'conv-a', model: 'Gemini 4 Carbon (High)', accountEmail: 'u1@test.com', timestampMs: base + 172_000, inputTokens: 163_000, cacheReadTokens: 0 },
+    { id: 'd3', conversationId: 'conv-a', model: 'Gemini 4 Carbon (High)', accountEmail: 'u1@test.com', timestampMs: base + 195_000, inputTokens: 2_500, cacheReadTokens: 162_000 },
+    { id: 'd4', conversationId: 'conv-a', model: 'Gemini 4 Neon (High)', accountEmail: 'u1@test.com', timestampMs: base + 215_000, inputTokens: 165_000, cacheReadTokens: 0 },
+    { id: 'd5', conversationId: 'conv-a', model: 'Gemini 4 Neon (High)', accountEmail: 'u1@test.com', timestampMs: base + 235_000, inputTokens: 2_000, cacheReadTokens: 164_000 },
+    { id: 'd6', conversationId: 'conv-a', model: 'Gemini 4 Neon (High)', accountEmail: 'u1@test.com', timestampMs: base + 260_000, inputTokens: 166_000, cacheReadTokens: 0 }
+  ]);
+  assert.equal(batchDrops.get('d2')?.cause, 'ttl_expired', 'Carbon 172s gap exceeds 120s Carbon window -> ttl_expired');
+  assert.equal(batchDrops.get('d4')?.cause, 'model_switch');
+  assert.equal(batchDrops.get('d6')?.cause, 'prefix_changed');
+  assert.equal(batchDrops.has('d3'), false);
+  assert.equal(batchDrops.has('d5'), false);
 });
 
 test('selectActiveCacheSessionPools prioritizes foreground + LRU warm chats and enforces separate keep-alive & compact session caps', () => {

@@ -223,21 +223,7 @@ test('side-question and split-pane composers fetch and render independent contex
   p.context.__agyPowertools.dispose();
 });
 
-test('accountSwitcher respects multiAccount master switch, toggles native settings hide attr, and cleans up on dispose', () => {
-  const pOff = page(true);
-  const offMounts = [];
-  const offSettingsBtn = { isConnected: true, parentElement: { insertBefore(node) { node.isConnected = true; offMounts.push(node); } } };
-  pOff.context.ReactDOM = { createRoot() { return { render() {}, unmount() {} }; } };
-  pOff.context.__agyNativeAdapter.installPage = () => true;
-  pOff.context.__agyPanels = () => ({ Page: () => null, Sidebar: () => null, AccountSwitcher: () => null, dispose() {} });
-  pOff.document.querySelector = sel => sel === '[data-testid="settings-button"]' ? offSettingsBtn : null;
-  pOff.context.__agyInstalledModules = ['telemetry', 'chat-flow', 'workspace-nav', 'i18n', 'accounts'];
-  pOff.context.__agyInitialSettings = { enabled: true, multiAccount: false, accountSwitcher: true };
-  vm.runInContext(source, pOff.context);
-  assert.equal(offMounts.length, 0);
-  assert.equal(pOff.document.documentElement.hasAttribute('data-agy-account-switcher'), false);
-  pOff.context.__agyPowertools.dispose();
-
+test('multi-account switcher stays disabled in sidebar even when legacy multiAccount setting is present', () => {
   const p = page(true);
   const mountedNodes = [];
   const settingsBtn = {
@@ -252,23 +238,14 @@ test('accountSwitcher respects multiAccount master switch, toggles native settin
   };
   p.context.ReactDOM = { createRoot() { return { render() {}, unmount() {} }; } };
   p.context.__agyNativeAdapter.installPage = () => true;
-  p.context.__agyPanels = () => ({
-    Page: () => null,
-    Sidebar: () => null,
-    AccountSwitcher: () => null,
-    dispose() {}
-  });
+  p.context.__agyPanels = () => ({ Page: () => null, Sidebar: () => null, AccountSwitcher: () => null, dispose() {} });
   p.document.querySelector = sel => sel === '[data-testid="settings-button"]' ? settingsBtn : null;
-  p.context.__agyInstalledModules = ['telemetry', 'chat-flow', 'workspace-nav', 'i18n', 'accounts'];
+  p.context.__agyInstalledModules = ['telemetry', 'chat-flow', 'workspace-nav', 'i18n'];
   p.context.__agyInitialSettings = { enabled: true, multiAccount: true, accountSwitcher: true };
   vm.runInContext(source, p.context);
-  assert.equal(mountedNodes.length, 1);
-  assert.equal(mountedNodes[0].node.dataset.agyPowertoolsRoot, 'account-switcher');
-  assert.equal(mountedNodes[0].before, settingsBtn);
-  assert.equal(p.document.documentElement.hasAttribute('data-agy-account-switcher'), true);
-  p.context.__agyPowertools.dispose();
-  assert.equal(mountedNodes[0].node.isConnected, false);
+  assert.equal(mountedNodes.filter(m => m.node.dataset?.agyPowertoolsRoot === 'account-switcher').length, 0);
   assert.equal(p.document.documentElement.hasAttribute('data-agy-account-switcher'), false);
+  p.context.__agyPowertools.dispose();
 });
 
 test('renderRoot does not repeatedly call insertBefore when before equals existing mount', () => {
@@ -574,19 +551,15 @@ test('overview mounts both progress and overviewQuota in stable order without in
   p.context.__agyPowertools.dispose();
 });
 
-test('startAddAccount awaits active sync and calls accounts.completeAdd, and refreshAccount skips quota.observe on credentialMismatch', async () => {
+test('refreshAccount sends quota.observe for the active logged-in account without calling accounts.syncActive', async () => {
   const p = page(true);
   let capturedEnv = null;
-  let currentEmail = 'alpha@example.com';
   const calls = [];
-  let mismatchNextSync = false;
-  let quotaRemaining = 0.9;
-
   p.context.ReactDOM = { createRoot() { return { render() {}, unmount() {} }; } };
   p.context.__agyNativeAdapter.installPage = () => true;
   p.context.__agyNativeAdapter.capabilities = () => ({
-    email: currentEmail,
-    name: currentEmail.split('@')[0],
+    email: 'alpha@example.com',
+    name: 'alpha',
     plan: 'Google AI Ultra',
     planId: 'g1-ultra-tier'
   });
@@ -595,15 +568,11 @@ test('startAddAccount awaits active sync and calls accounts.completeAdd, and ref
       response: {
         groups: [{
           displayName: 'Gemini Models',
-          buckets: [{ bucketId: 'gemini-5h', window: '5h', remaining: { case: 'remainingFraction', value: quotaRemaining }, resetTime: null }]
+          buckets: [{ bucketId: 'gemini-5h', window: '5h', remaining: { case: 'remainingFraction', value: 0.9 }, resetTime: null }]
         }]
       }
     })
   });
-  p.context.__agyNativeAdapter.startAccountLogin = async () => {
-    currentEmail = 'beta@example.com';
-    return { ok: true, email: currentEmail };
-  };
   p.context.__agyPanels = env => {
     capturedEnv = env;
     return { Page: () => null, Sidebar: () => null, AccountSwitcher: () => null, dispose() {} };
@@ -611,74 +580,19 @@ test('startAddAccount awaits active sync and calls accounts.completeAdd, and ref
   p.context.__agyPowertoolsHost = raw => {
     const req = JSON.parse(raw);
     calls.push(req);
-    queueMicrotask(() => {
-      if (req.method === 'settings.get') {
-        p.context.__agyPowertoolsReceive(req.id, { enabled: true, multiAccount: true, language: 'zh-CN' });
-      } else if (req.method === 'accounts.prepareAdd') {
-        p.context.__agyPowertoolsReceive(req.id, { ok: true, backedUpId: 'acct-a', prevCredHash: 'HASH_A', activeId: 'acct-a', accounts: [{ id: 'acct-a', email: 'alpha@example.com', hasCredential: true }] });
-      } else if (req.method === 'accounts.syncActive') {
-        if (mismatchNextSync) {
-          p.context.__agyPowertoolsReceive(req.id, {
-            activeId: 'acct-b',
-            accounts: [{ id: 'acct-b', email: 'beta@example.com', hasCredential: true }],
-            credentialMismatch: { uiEmail: 'beta@example.com', credentialEmail: 'alpha@example.com' }
-          });
-        } else {
-          p.context.__agyPowertoolsReceive(req.id, {
-            activeId: 'acct-b',
-            accounts: [
-              { id: 'acct-a', email: 'alpha@example.com', hasCredential: true },
-              { id: 'acct-b', email: 'beta@example.com', hasCredential: true }
-            ]
-          });
-        }
-      } else if (req.method === 'accounts.completeAdd') {
-        p.context.__agyPowertoolsReceive(req.id, {
-          ok: true,
-          relaunching: false,
-          manualRestartRequired: true,
-          account: { id: 'acct-b', email: 'beta@example.com', name: 'beta' },
-          activeId: 'acct-b',
-          accounts: [
-            { id: 'acct-a', email: 'alpha@example.com', hasCredential: true },
-            { id: 'acct-b', email: 'beta@example.com', hasCredential: true }
-          ]
-        });
-      } else {
-        p.context.__agyPowertoolsReceive(req.id, { ok: true });
-      }
-    });
+    queueMicrotask(() => p.context.__agyPowertoolsReceive(req.id, { ok: true, estimates: [] }));
   };
-  p.context.__agyInstalledModules = ['telemetry', 'chat-flow', 'workspace-nav', 'i18n', 'accounts'];
-  p.context.__agyInitialSettings = { enabled: true, multiAccount: true, language: 'zh-CN' };
+  p.context.__agyInstalledModules = ['telemetry', 'chat-flow', 'workspace-nav', 'i18n'];
+  p.context.__agyInitialSettings = { enabled: true, language: 'zh-CN' };
   vm.runInContext(source, p.context);
   await new Promise(r => setTimeout(r, 20));
   assert.ok(capturedEnv);
-
-  // A depleted bucket on the newly signed-in account must not disturb completeAdd / relaunch.
-  quotaRemaining = 0;
-  const addRes = await capturedEnv.startAddAccount('Backup');
-  assert.equal(addRes.ok, true);
-  assert.equal(addRes.manualRestartRequired, true);
-  quotaRemaining = 0.9;
+  await capturedEnv.refreshAccountQuotas('');
   const methods = calls.map(c => c.method);
-  const prepIdx = methods.indexOf('accounts.prepareAdd');
-  const syncIdx = methods.lastIndexOf('accounts.syncActive');
-  const completeIdx = methods.indexOf('accounts.completeAdd');
-  assert.ok(prepIdx >= 0 && syncIdx > prepIdx && completeIdx > syncIdx, `Expected prepareAdd -> syncActive -> completeAdd, got ${methods.join(',')}`);
-  const completeCall = calls[completeIdx];
-  assert.equal(completeCall.payload.email, 'beta@example.com');
-  assert.equal(completeCall.payload.prevEmail, 'alpha@example.com');
-  assert.equal(completeCall.payload.prevCredHash, 'HASH_A');
-  assert.equal(completeCall.payload.relaunch, true);
-
-  // When syncActive reports credentialMismatch, refreshAccount MUST NOT call quota.observe
-  const beforeObserve = calls.filter(c => c.method === 'quota.observe').length;
-  mismatchNextSync = true;
-  await capturedEnv.refreshAccountQuotas('acct-b');
-  const afterObserve = calls.filter(c => c.method === 'quota.observe').length;
-  assert.equal(afterObserve, beforeObserve);
-
+  assert.equal(methods.includes('accounts.syncActive'), false);
+  const obsCalls = calls.filter(c => c.method === 'quota.observe');
+  assert.ok(obsCalls.length >= 1);
+  assert.equal(obsCalls.at(-1).payload.accountKey, 'alpha@example.com');
   p.context.__agyPowertools.dispose();
 });
 

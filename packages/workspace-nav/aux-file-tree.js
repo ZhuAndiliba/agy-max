@@ -722,16 +722,6 @@
       PANE_KEY,
       FileTreePane,
       sync,
-      pruneCache(keepRootUri = '') {
-        const keepPrefix = keepRootUri ? `${uriKey(keepRootUri)}::` : '';
-        let removed = 0;
-        for (const k of [...dirCache.keys()]) {
-          if (keepPrefix && k.startsWith(keepPrefix)) continue;
-          dirCache.delete(k);
-          removed++;
-        }
-        return removed;
-      },
       dispose() {
         env.adapter?.setCustomSidePanel?.(PANE_KEY, null);
         lastRegisteredEnabled = false;

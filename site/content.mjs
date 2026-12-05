@@ -24,7 +24,7 @@ export const SITE_CONTENT = {
     lang: 'zh-CN',
     title: 'Antigravity Max — Antigravity 2.0 满血原生全能工作台',
     description:
-      'Antigravity 2.0 满血原生全能工作台增强插件：1 个核心 + 9 个模块，默认内置 agy-fast 加速引擎、原生辅助侧栏文件结构与原地编辑、1:1 Codex PowerSlider、输入框意图预测、双环额度水波浮窗与本地 53 周用量看板；顶栏 SSH 标签和内存优化默认安装，Prism 光学主题、多账号切换和免 TUN 代理按需安装。',
+      'Antigravity 2.0 满血原生全能工作台增强插件：1 个核心 + 9 个模块，默认内置 agy-fast 加速引擎、原生辅助侧栏文件结构与原地编辑、1:1 Codex PowerSlider、输入框意图预测、双环额度水波浮窗与本地 53 周用量看板；顶栏 SSH 标签和内存优化默认安装，高定与自定义壁纸主题、多账号切换和免 TUN 代理按需安装。',
     brand: 'Antigravity Max',
     altLangLabel: 'EN',
     altLangHref: '../',
@@ -42,7 +42,7 @@ export const SITE_CONTENT = {
       badgeNote: '零侵入本地插件',
       titleLine1: 'Antigravity 2.0 满血原生工作台',
       titleLine2: '装上即全能',
-      lead: '1 个核心 + 9 个模块，默认安装 6 个：默认内置 agy-fast 加速引擎、右侧原生文件结构与原地编辑、1:1 Codex PowerSlider、输入框意图预测、双环额度水波浮窗与本地 53 周看板；顶栏 SSH 标签和内存优化默认安装，Prism 光学、多账号和免 TUN 代理按需安装。',
+      lead: '1 个核心 + 9 个模块，默认安装 6 个：默认内置 agy-fast 加速引擎、右侧原生文件结构与原地编辑、1:1 Codex PowerSlider、输入框意图预测、双环额度水波浮窗与本地 53 周看板；顶栏 SSH 标签和内存优化默认安装，高定与自定义壁纸主题、多账号和免 TUN 代理按需安装。',
       primaryCta: '复制一句话，让 Agent 自动装好',
       primaryCtaCopied: '已复制安装指令，直接发给 Agent',
       secondaryLink: '查看命令行与 ZIP 安装',
@@ -51,7 +51,7 @@ export const SITE_CONTENT = {
       tabs: [
         { id: 'workbench', label: '工作台与文件树' },
         { id: 'telemetry', label: '用量看板与缓存' },
-        { id: 'optics', label: 'Prism 光学试色' }
+        { id: 'optics', label: '高定主题试色' }
       ]
     },
     demo: {
@@ -100,17 +100,17 @@ export const SITE_CONTENT = {
       heatmapSub: '纯本地 SQLite 只读解析，不上传任何对话内容',
       anomalyTitle: '缓存异常追踪',
       anomalyRow: '14:22:08  |  agy-max  |  间隔 42s 缓存跌至 11%  |  疑似系统提示词变动',
-      opticsTitle: '点击实时预览 Antigravity Max 内置的四套 Prism 光学配色',
-      opticsSub: '以下为插件内置的真实配色方案。在「模块」页装上「界面与光学」后，到「设置 -> 界面与光学」一键生效，并可与水波试管自由组合。',
+      opticsTitle: '点击实时预览 Antigravity Max 内置的 4 套高定主题（客户端内更支持上传高清图片生成主题）',
+      opticsSub: '以下为插件内置的真实高定配色方案。在「设置」页装上「主题」模块后一键生效，也可直接上传本地 PNG / JPG / WebP 高清照片自动吸色生成毛玻璃主题。',
       palettes: [
-        { id: 'crystal', name: 'Crystal 晶透', desc: '清爽蓝灰纸面，白天编码久看不累', mode: '浅色' },
-        { id: 'obsidian', name: 'Obsidian 黑曜', desc: '深邃低眩光暗底，高亮钴蓝焦点', mode: '深色' },
-        { id: 'alabaster', name: 'Alabaster 石膏', desc: '温润纸白质感，柔和赤陶强调色', mode: '浅色' },
-        { id: 'warm', name: 'Warm 暖炭', desc: '低蓝光暖灰深底，夜间柔和护眼', mode: '深色' }
+        { id: 'everforest', name: '苍松雾林 Everforest', desc: '山岚松针柔绿与温润宣纸底色，白天久看不累', mode: '浅色 / 深色' },
+        { id: 'aurora', name: '极光琉璃 Aurora', desc: '深海冷曜侧栏配北极冷翠与极光紫漫射天光', mode: '深浅双模' },
+        { id: 'vesper', name: '黑金暮影 Vesper', desc: '拉丝黑曜碳纤底色配香槟流金高光质感', mode: '深浅双模' },
+        { id: 'kanagawa', name: '神奈川浪 Kanagawa', desc: '浮世绘群青暗海、樱珊瑚漫射光与柔和和纸墨色', mode: '深浅双模' }
       ],
       gaugeToggleTitle: '上下文指示器形态',
-      presetTitle: '场景预设',
-      presets: ['Native 原生', 'Ultra 全开', 'Focus 专注', 'Eco 轻量']
+      presetTitle: '自定义壁纸能力',
+      presets: ['2K WebP 本地离线存储', '智能画面光影吸色', '壁纸显影度滑杆', '背景柔焦度调节']
     },
     screenshots: {
       heading: '真实客户端界面一览',
@@ -162,9 +162,9 @@ export const SITE_CONTENT = {
         },
         {
           id: 'settings',
-          tab: '多语言与光学',
-          title: '六语界面与 Prism 光学设置面板',
-          caption: '支持简/繁/粤/英/日/韩切换、按分类筛选设置、内置 agy-fast 开关与脱敏配置备份还原；装上「界面与光学」模块后可用场景预设与光学配色。'
+          tab: '多语言与主题',
+          title: '六语界面与伴随式模块设置抽屉',
+          caption: '支持简/繁/粤/英/日/韩切换、跨模块秒搜、内置 agy-fast 开关与脱敏配置备份还原；装上「主题」模块后可用 4 款高定主题或上传本地高清图片自动生成专属主题。'
         },
         {
           id: 'proxy',
@@ -195,8 +195,8 @@ export const SITE_CONTENT = {
         },
         {
           id: 'prism',
-          title: 'Prism 光学主题与水波试管（可选模块）',
-          desc: '装上「界面与光学」即可使用 Codex、Claude Code 配色和 Crystal / Obsidian / Alabaster / Warm 四套光学配色，以及场景预设与水波试管上下文指示器；两段式推理滑杆记忆、长代码折叠与行内 Diff 默认就有。'
+          title: '高定双模主题与自定义高清壁纸（可选模块）',
+          desc: '装上「主题」模块即可切换极光琉璃、黑金暮影、神奈川浪、苍松雾林 4 套高定主题，或直接上传任意高清照片自动提取画面光影主色、调节显影度与毛玻璃柔焦；两段式推理滑杆记忆、长代码折叠与行内 Diff 默认就有。'
         },
         {
           id: 'telemetry',
@@ -468,7 +468,7 @@ export const SITE_CONTENT = {
     lang: 'en',
     title: 'Antigravity Max — All-in-One Native Workbench for Antigravity 2.0',
     description:
-      'Flagship native workbench plugin for Antigravity 2.0: 1 core + 9 modules with the built-in agy-fast accelerator, native Side Panel File Tree with inline editing, 1:1 Codex PowerSlider, composer intent prediction, dual-ring wavy quota, and a local 53-week dashboard; native SSH tabs and memory tools ship by default. Prism optics, multi-account switching and the no-TUN proxy install on demand.',
+      'Flagship native workbench plugin for Antigravity 2.0: 1 core + 9 modules with the built-in agy-fast accelerator, native Side Panel File Tree with inline editing, 1:1 Codex PowerSlider, composer intent prediction, dual-ring wavy quota, and a local 53-week dashboard; native SSH tabs and memory tools ship by default. Curated & custom HD wallpaper themes, multi-account switching and the no-TUN proxy install on demand.',
     brand: 'Antigravity Max',
     altLangLabel: '中文',
     altLangHref: './zh/',
@@ -486,7 +486,7 @@ export const SITE_CONTENT = {
       badgeNote: 'Non-invasive local plugin',
       titleLine1: 'The flagship native workbench',
       titleLine2: 'for Antigravity 2.0',
-      lead: 'One core and nine modules, six installed by default: the built-in agy-fast accelerator, native Side Panel File Tree with inline editing, 1:1 Codex PowerSlider, composer intent prediction, dual-ring wavy quota, and local 53-week telemetry, with native SSH tabs and memory tools. Add Prism optics, multi-account switching and the no-TUN proxy on demand.',
+      lead: 'One core and nine modules, six installed by default: the built-in agy-fast accelerator, native Side Panel File Tree with inline editing, 1:1 Codex PowerSlider, composer intent prediction, dual-ring wavy quota, and local 53-week telemetry, with native SSH tabs and memory tools. Add curated & custom HD wallpaper themes, multi-account switching and the no-TUN proxy on demand.',
       primaryCta: 'Copy one-line prompt for your Agent',
       primaryCtaCopied: 'Prompt copied — paste it to your Agent',
       secondaryLink: 'View CLI & ZIP install',
@@ -495,7 +495,7 @@ export const SITE_CONTENT = {
       tabs: [
         { id: 'workbench', label: 'Workbench & File Tree' },
         { id: 'telemetry', label: 'Dashboard & Cache' },
-        { id: 'optics', label: 'Live Prism Optics' }
+        { id: 'optics', label: 'Live Themes' }
       ]
     },
     demo: {
@@ -544,17 +544,17 @@ export const SITE_CONTENT = {
       heatmapSub: 'Read-only local SQLite parsing — zero telemetry leaves your machine',
       anomalyTitle: 'Cache anomaly detector',
       anomalyRow: '14:22:08  |  agy-max  |  42s gap dropped to 11%  |  System prompt changed',
-      opticsTitle: 'Preview all four built-in Prism optical palettes live',
-      opticsSub: 'Real palettes bundled in Antigravity Max. Install the Interface & Optics module, then switch them live in Settings -> Interface & Optics and pair freely with the Ring or Liquid Vial gauge.',
+      opticsTitle: 'Preview the four curated themes live (plus custom HD image themes in-app)',
+      opticsSub: 'Install the Themes module in Settings to switch curated dual-mode themes in one click, or upload any local PNG / JPG / WebP image for automatic palette extraction and frosted glass.',
       palettes: [
-        { id: 'crystal', name: 'Crystal', desc: 'Crisp cool paper tone built for bright daylight sessions', mode: 'Light' },
-        { id: 'obsidian', name: 'Obsidian', desc: 'Low-glare dark slate anchored by cobalt focus accents', mode: 'Dark' },
-        { id: 'alabaster', name: 'Alabaster', desc: 'Warm editorial paper with muted terracotta highlights', mode: 'Light' },
-        { id: 'warm', name: 'Warm Charcoal', desc: 'Soft low-blue dark canvas for late-night coding', mode: 'Dark' }
+        { id: 'everforest', name: 'Everforest Mist', desc: 'Misty pine sage and warm washi paper built for effortless reading', mode: 'Light / Dark' },
+        { id: 'aurora', name: 'Aurora Glass', desc: 'Deep fjord midnight paired with polar emerald and iris horizon glow', mode: 'Dual-mode' },
+        { id: 'vesper', name: 'Vesper Gold', desc: 'Brushed onyx carbon anchored by warm champagne-gold accents', mode: 'Dual-mode' },
+        { id: 'kanagawa', name: 'Kanagawa Wave', desc: 'Ukiyo-e Prussian sea indigo, sakura coral, and soft sumi ink', mode: 'Dual-mode' }
       ],
       gaugeToggleTitle: 'Context indicator style',
-      presetTitle: 'Scene presets',
-      presets: ['Native', 'Ultra', 'Focus', 'Eco']
+      presetTitle: 'Custom HD Wallpaper',
+      presets: ['Offline 2K WebP Store', 'Auto Palette Extract', 'Visibility Slider', 'Backdrop Blur']
     },
     screenshots: {
       heading: 'Real screenshots, zero mockups',
@@ -606,9 +606,9 @@ export const SITE_CONTENT = {
         },
         {
           id: 'settings',
-          tab: 'Languages & Optics',
-          title: 'Six-language UI & Prism optical settings',
-          caption: 'Switch UI languages, filter settings by category, toggle the built-in agy-fast accelerator, and back up sanitized JSON live; scene presets and optical themes arrive with the Interface & Optics module.'
+          tab: 'Languages & Themes',
+          title: 'Six-language UI & module companion drawers',
+          caption: 'Switch UI languages, search settings across modules, toggle the built-in agy-fast accelerator, and back up sanitized JSON live; curated palettes and custom HD wallpaper themes arrive with the Themes module.'
         },
         {
           id: 'proxy',
@@ -639,8 +639,8 @@ export const SITE_CONTENT = {
         },
         {
           id: 'prism',
-          title: 'Prism optics & liquid vial gauge (optional module)',
-          desc: 'Install Interface & Optics for Codex and Claude Code palettes, four optical palettes (Crystal, Obsidian, Alabaster, Warm), scene presets, and the liquid vial context indicator; two-stage reasoning slider memory, code folding, and inline step diffs ship by default.'
+          title: 'Curated themes & custom HD wallpaper (optional module)',
+          desc: 'Install Themes for Aurora Glass, Vesper Gold, Kanagawa Wave, and Everforest Mist, or upload any HD image to extract harmonious accents with visibility and blur sliders; two-stage reasoning slider memory, code folding, and inline step diffs ship by default.'
         },
         {
           id: 'telemetry',

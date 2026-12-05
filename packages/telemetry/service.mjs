@@ -87,6 +87,16 @@ export async function registerModule(bus, ctx) {
 
   const pricing = createPricingStore(ctx.dataDir);
   const quota = createQuotaTracker(ctx.dataDir);
+  const remoteQuotas = new Map();
+  const getRemoteQuota = sshHost => {
+    const key = shortHash(sshHost);
+    let tracker = remoteQuotas.get(key);
+    if (!tracker) {
+      tracker = createQuotaTracker(join(ctx.dataDir, 'remote-quota', key));
+      remoteQuotas.set(key, tracker);
+    }
+    return tracker;
+  };
   const knownAccountCount = () => bus.runSync('accounts.knownCount', 0);
   const SUBAGENT_CACHE_LIMIT = 64;
   const subagentSummaryCache = new Map();
@@ -238,7 +248,7 @@ export async function registerModule(bus, ctx) {
       ? await ctx.remote.dashboard(sshHost, { force })
       : usageDashboard(ctx.appDir, { force, cacheDir: ctx.dataDir });
     const prices = pricing.get();
-    const quotaSamples = quota.samples(activeEmail);
+    const quotaSamples = sshHost ? getRemoteQuota(sshHost).samples(activeEmail) : quota.samples(activeEmail);
     const accountEmails = sshHost ? [] : quota.accounts();
     const accountTimeline = sshHost ? [] : quota.timeline();
     const hasUndatedReq = Array.isArray(data?.requests) && data.requests.some(r => !Number.isFinite(r?.timestampMs));
@@ -284,14 +294,29 @@ export async function registerModule(bus, ctx) {
   bus.registerRpc('telemetry', 'pricing.refresh', () => pricing.refresh());
   bus.registerRpc('telemetry', 'pricing.fxRate', () => pricing.fxRate());
 
-  bus.registerRpc('telemetry', 'quota.observe', request =>
-    quota.observe(
+  bus.registerRpc('telemetry', 'quota.observe', async (request, rpcCtx) => {
+    const sshHost = await ensureResolvedHost(rpcCtx);
+    const rates = pricing.get().rates;
+    const planKey = typeof request.planKey === 'string' ? request.planKey : '';
+    if (sshHost) {
+      const remoteData = await ctx.remote.dashboard(sshHost, { force: false }).catch(() => null);
+      const remoteReqs = Array.isArray(remoteData?.requests) ? remoteData.requests : [];
+      return getRemoteQuota(sshHost).observe(
+        request.groups,
+        remoteReqs,
+        rates,
+        Date.now(),
+        request.accountKey,
+        { knownAccountCount: 1, planKey, recordTimeline: false }
+      );
+    }
+    return quota.observe(
       request.groups,
       usageDashboard(ctx.appDir, { force: true, cacheDir: ctx.dataDir }).requests,
-      pricing.get().rates,
+      rates,
       Date.now(),
       request.accountKey,
-      { knownAccountCount: knownAccountCount() }
-    )
-  );
+      { knownAccountCount: knownAccountCount(), planKey }
+    );
+  });
 }

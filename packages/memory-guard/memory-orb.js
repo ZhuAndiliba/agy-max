@@ -3,6 +3,7 @@
   const POLL_DETAILS_MS = 15_000;
   const POLL_INDICATOR_MS = 60_000;
   const DEFAULT_HEALTHY_CAP_MB = 5500;
+  const BOOST_NOISE_MB = 30;
 
   function toneInfo(snapshot, uiText) {
     const totalMb = Number(snapshot?.totalMb) || 0;
@@ -880,14 +881,16 @@
       const delta = Number(result.sampledDeltaMb) || 0;
       const orphans = Number(result.killedOrphansCount) || 0;
       const wals = Number(result.checkpointedWalCount) || 0;
-      if (delta <= -1) parts.push(text(`采样占用下降 ${Math.abs(delta)} MiB`, `Sampled memory down ${Math.abs(delta)} MiB`));
-      if (delta >= 1) parts.push(text(`采样占用上升 ${delta} MiB`, `Sampled memory up ${delta} MiB`));
+      // Measured: memory drifts about ±20 MiB on its own within seconds, so smaller deltas are noise.
+      if (delta <= -BOOST_NOISE_MB) parts.push(text(`采样占用下降 ${Math.abs(delta)} MiB，继续使用会逐渐回升`, `Sampled memory down ${Math.abs(delta)} MiB; it creeps back with use`));
+      else if (delta >= BOOST_NOISE_MB) parts.push(text(`期间应用自身占用上升 ${delta} MiB`, `The app itself grew ${delta} MiB meanwhile`));
+      else parts.push(text('占用变化在正常波动范围内', 'Change within normal fluctuation'));
       if (orphans) parts.push(text(`清理 ${orphans} 个残留进程`, `Reaped ${orphans} orphans`));
       if (wals) parts.push(text(
         `归并 ${wals} 个闲置日志，回收磁盘 ${result.reclaimedWalDiskMb} MiB`,
         `Merged ${wals} idle WALs, recovered ${result.reclaimedWalDiskMb} MiB on disk`
       ));
-      return parts.join(text('，', ', ')) || text('未发现可清理的残留进程或闲置日志', 'No reclaimable orphans or idle WALs found');
+      return parts.join(text('，', ', '));
     }
 
     async function triggerBoost() {
@@ -898,7 +901,6 @@
       wakeWave(4.2);
 
       try {
-        try { env.trimClientCaches?.(); } catch {}
         const cid = env.currentId?.() || '';
         const res = await env.request?.('memory.boost', { conversationId: cid }, 15000);
         if (res?.snapshot) snapshot = res.snapshot;

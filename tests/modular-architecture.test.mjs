@@ -42,7 +42,7 @@ test('fresh install pre-installs only the 4 core modules and excludes optional m
     });
 
     assert.deepEqual(registry.activeIds(), DEFAULT_MODULE_IDS);
-    for (const optId of ['optics', 'accounts', 'proxy']) {
+    for (const optId of ['optics', 'proxy']) {
       assert.equal(registry.isActive(optId), false);
       assert.equal(existsSync(join(s.dataDir, 'modules', optId)), false);
     }
@@ -119,20 +119,21 @@ test('online SHA-256 verified module download, offline seed fallback, and data-p
     assert.equal(registry.isActive('proxy'), true);
 
     // 3. Tampered online checksum is rejected and safely falls back to verified local seed
+    await registry.uninstallModule('proxy', { purgeData: true });
     networkMode = 'tampered';
-    const resTamperFallback = await registry.installModule('accounts');
+    const resTamperFallback = await registry.installModule('proxy');
     assert.equal(resTamperFallback.delivery, 'seed');
-    assert.equal(registry.isActive('accounts'), true);
+    assert.equal(registry.isActive('proxy'), true);
 
     // 4. Customize optics settings, then uninstall WITHOUT purge -> settings snapshot preserved & restored on reinstall
-    settingsStore.set({ themePalette: 'obsidian', userBubbleTint: true, userBubbleColor: '#336699' });
+    settingsStore.set({ themePalette: 'aurora', userBubbleTint: true, userBubbleColor: '#336699' });
     await registry.uninstallModule('optics', { purgeData: false });
     assert.equal(registry.isActive('optics'), false);
     assert.equal(registry.listModules().find(m => m.id === 'optics').hasSavedData, true);
 
     settingsStore.set({ themePalette: 'native', userBubbleTint: false });
     await registry.installModule('optics', { preferSeed: true });
-    assert.equal(settingsStore.get().themePalette, 'obsidian');
+    assert.equal(settingsStore.get().themePalette, 'aurora');
     assert.equal(settingsStore.get().userBubbleTint, true);
     assert.equal(settingsStore.get().userBubbleColor, '#336699');
 
@@ -202,8 +203,7 @@ test('Scheme C dev-local directory takes priority and v1.4.x upgrade keeps the o
     const list = registry.listModules();
     const byId = new Map(list.map(m => [m.id, m]));
     assert.equal(byId.get('proxy').active, true);
-    assert.equal(byId.get('accounts').active, true);
-    assert.equal(byId.get('accounts').hasSavedData, true);
+    assert.equal(byId.has('accounts'), false);
     assert.equal(byId.get('ssh-remote').active, true);
     assert.equal(byId.get('ssh-remote').hasSavedData, true);
     assert.equal(registry.isActive('telemetry'), true);
@@ -251,7 +251,7 @@ test('ModulesCenter UI renders active/inactive cards, dev-local badges, and hide
   const activeSet = new Set(['telemetry', 'chat-flow', 'workspace-nav', 'i18n']);
   const mockCatalog = [
     { id: 'telemetry', active: true, source: 'store', installedVersion: PKG_VERSION, bytes: 51000, displayName: { 'zh-CN': '统计与额度' }, description: { 'zh-CN': '统计说明' } },
-    { id: 'optics', active: false, source: 'none', bytes: 0, hasSavedData: true, displayName: { 'zh-CN': '界面与光学' }, description: { 'zh-CN': '光学说明' } },
+    { id: 'optics', active: false, source: 'none', bytes: 0, hasSavedData: true, displayName: { 'zh-CN': '主题' }, description: { 'zh-CN': '主题说明' } },
     { id: 'ssh-remote', active: true, source: 'dev-local', localPath: '/dev/agy-ssh-remote', bytes: 32000, displayName: { 'zh-CN': 'SSH 远端工程' }, description: { 'zh-CN': 'SSH 说明' } }
   ];
 
@@ -309,27 +309,39 @@ test('ModulesCenter UI renders active/inactive cards, dev-local badges, and hide
   assert.ok(modHtml.includes('未加载 (已保留配置)'));
   assert.ok(modHtml.includes('agy-module-dev-ssh-remote'));
 
+  // Default Settings renders full-width Module Bento Grid with zero mixed left-category sidebar and no open drawer
   hookIdx = 0; stateSlots = [];
-  const settingsDefaultAppearance = renderTree(h(panels.Settings));
-  assert.equal(settingsDefaultAppearance.includes('agy-settings-cat-all'), false);
-  assert.equal(settingsDefaultAppearance.includes('agy-settings-cat-optics'), true);
-  assert.equal(settingsDefaultAppearance.includes('agy-settings-cat-sidebar'), true);
-  assert.equal(settingsDefaultAppearance.includes('agy-settings-cat-beta'), true);
-  assert.equal(settingsDefaultAppearance.includes('agy-setting-row-language'), true);
-  assert.equal(settingsDefaultAppearance.includes('agy-setting-row-compact'), true);
-  assert.equal(settingsDefaultAppearance.includes('agy-setting-row-userBubbleTint'), false);
-  assert.equal(settingsDefaultAppearance.includes('agy-setting-row-contextRing'), false);
+  const settingsDefaultGrid = renderTree(h(panels.Settings));
+  assert.equal(settingsDefaultGrid.includes('agy-settings-cat-optics'), false);
+  assert.equal(settingsDefaultGrid.includes('agy-settings-cat-modules'), false);
+  assert.equal(settingsDefaultGrid.includes('agy-modules-center'), true);
+  assert.equal(settingsDefaultGrid.includes('agy-module-card-telemetry'), true);
+  assert.equal(settingsDefaultGrid.includes('agy-module-card-__system__'), true);
+  assert.equal(settingsDefaultGrid.includes('agy-module-drawer'), false);
 
+  // Strict 1-to-1 per-module companion drawers (zero cross-module mixing)
   hookIdx = 0; stateSlots = [false, 'updates'];
   const settingsLegacyUpdates = renderTree(h(panels.Settings));
+  assert.equal(settingsLegacyUpdates.includes('agy-module-drawer'), true);
   assert.equal(settingsLegacyUpdates.includes('agy-auto-update'), true);
+  assert.equal(settingsLegacyUpdates.includes('agy-setting-row-coldStartReopen'), true);
+
+  hookIdx = 0; stateSlots = [false, 'i18n'];
+  const settingsI18n = renderTree(h(panels.Settings));
+  assert.equal(settingsI18n.includes('agy-setting-row-language'), true);
+  assert.equal(settingsI18n.includes('agy-setting-row-compact'), false);
+  assert.equal(settingsI18n.includes('agy-setting-row-userBubbleTint'), false);
 
   hookIdx = 0; stateSlots = [false, 'sidebar'];
   const settingsSidebar = renderTree(h(panels.Settings));
   assert.equal(settingsSidebar.includes('agy-setting-row-sidebarProjectPin'), true);
-  assert.equal(settingsSidebar.includes('agy-setting-row-auxFileTree'), true);
-  assert.equal(settingsSidebar.includes('agy-setting-row-btwSubtree'), true);
+  assert.equal(settingsSidebar.includes('agy-setting-row-btwSubtree'), false);
   assert.equal(settingsSidebar.includes('agy-setting-row-language'), false);
+
+  hookIdx = 0; stateSlots = [false, 'workspace-nav:files'];
+  const settingsWorkspaceFiles = renderTree(h(panels.Settings));
+  assert.equal(settingsWorkspaceFiles.includes('agy-setting-row-auxFileTree'), true);
+  assert.equal(settingsWorkspaceFiles.includes('agy-setting-row-gitStatusPill'), true);
 
   hookIdx = 0; stateSlots = [false, 'telemetry'];
   const settingsTelemetry = renderTree(h(panels.Settings));
@@ -339,18 +351,27 @@ test('ModulesCenter UI renders active/inactive cards, dev-local badges, and hide
   activeSet.add('optics');
   hookIdx = 0; stateSlots = [false, 'optics'];
   const settingsWithOptics = renderTree(h(panels.Settings));
-  assert.equal(settingsWithOptics.includes('agy-settings-cat-optics'), true);
-  assert.equal(settingsWithOptics.includes('agy-setting-row-language'), true);
-  assert.equal(settingsWithOptics.includes('agy-setting-row-userBubbleTint'), true);
-  assert.equal(settingsWithOptics.includes('agy-settings-disclosure-motion'), true);
+  assert.equal(settingsWithOptics.includes('agy-setting-row-userBubbleTint'), false);
+  assert.equal(settingsWithOptics.includes('agy-setting-row-language'), false);
+  assert.equal(settingsWithOptics.includes('agy-setting-row-compact'), false);
 
-  hookIdx = 0; stateSlots = [false, 'workbench'];
-  const settingsWorkbenchWithOptics = renderTree(h(panels.Settings));
-  assert.equal(settingsWorkbenchWithOptics.includes('agy-setting-row-language'), false);
-  assert.equal(settingsWorkbenchWithOptics.includes('agy-setting-row-compact'), false);
-  assert.equal(settingsWorkbenchWithOptics.includes('agy-setting-row-userBubbleTint'), false);
-  assert.equal(settingsWorkbenchWithOptics.includes('agy-setting-row-sidebarProjectPin'), false);
-  assert.equal(settingsWorkbenchWithOptics.includes('agy-setting-row-stageUpdates'), true);
+  assert.equal(settingsWithOptics.includes('agy-theme-aurora'), true);
+  assert.equal(settingsWithOptics.includes('agy-theme-custom'), true);
+  assert.equal(settingsWithOptics.includes('agy-custom-wallpaper-panel'), true);
+  assert.equal(settingsWithOptics.includes('agy-scene-preset-bar'), false); // the drawer is theme cards only
+  assert.equal(settingsWithOptics.includes('agy-module-drawer-tabs'), false);
+
+  hookIdx = 0; stateSlots = [false, 'chat-flow'];
+  const settingsChatComposer = renderTree(h(panels.Settings));
+  assert.equal(settingsChatComposer.includes('agy-setting-row-compact'), true);
+  assert.equal(settingsChatComposer.includes('agy-setting-row-queueReorder'), true);
+  assert.equal(settingsChatComposer.includes('agy-setting-row-language'), false);
+
+  hookIdx = 0; stateSlots = [false, 'chat-flow:efficiency'];
+  const settingsChatEff = renderTree(h(panels.Settings));
+  assert.equal(settingsChatEff.includes('agy-setting-row-btwSubtree'), true);
+  assert.equal(settingsChatEff.includes('agy-setting-row-stageUpdates'), true);
+  assert.equal(settingsChatEff.includes('agy-setting-row-sidebarProjectPin'), false);
 });
 
 test('all package manifests, module sources, and build scripts contain zero middle-dot characters (U+00B7)', () => {
@@ -389,7 +410,7 @@ test('all unpacked module bundles load service.mjs cleanly outside repo tree wit
       defaultSettings: DEFAULT_SETTINGS,
       version: PKG_VERSION
     });
-    for (const optId of ['optics', 'accounts', 'proxy']) {
+    for (const optId of ['optics', 'proxy']) {
       await registry.installModule(optId, { preferSeed: true });
     }
     const bus = createHookBus();
@@ -477,20 +498,20 @@ test('concurrent installs keep both modules, online modules refresh on core upgr
     writeFileSync(join(installedDir, 'plugin.json'), '{}');
     writeFileSync(join(installedDir, 'mcp_config.json'), JSON.stringify({ mcpServers: {} }));
     writeFileSync(join(installedDir, 'hooks.json'), JSON.stringify({ 'agy-max-ssh-boundary': { enabled: false } }));
-    const assets = Object.fromEntries(['proxy', 'accounts'].map(id => [
+    const assets = Object.fromEntries(['proxy', 'optics'].map(id => [
       moduleReleaseName(id, '1.4.0'),
       encodeModuleBundle(collectModuleBundle(join(REPO_ROOT, 'packages', id), '1.4.0', { repoRoot: REPO_ROOT }))
     ]));
-    let releaseAccounts;
-    const accountsGate = new Promise(resolve => { releaseAccounts = resolve; });
+    let releaseOptics;
+    const opticsGate = new Promise(resolve => { releaseOptics = resolve; });
     const fetcher = async url => {
       const name = String(url).split('/').pop();
       if (name.endsWith('.sha256')) return { ok: true, text: async () => `${sha256Hex(assets[name.slice(0, -7)])}  ${name.slice(0, -7)}\n` };
-      if (name.includes('accounts')) await accountsGate;
+      if (name.includes('optics')) await opticsGate;
       return { ok: true, url: 'https://objects.githubusercontent.com/asset', arrayBuffer: async () => assets[name] };
     };
-    const removed = { accounts: [], ssh: [] };
-    const vaults = { accounts: { removeSaved: id => (removed.accounts.push(id), { ok: true }) }, ssh: { removePassword: id => (removed.ssh.push(id), { ok: true, status: 'missing' }) } };
+    const removed = { providers: [], ssh: [] };
+    const vaults = { secrets: { deleteSecret: key => (removed.providers.push(key), { ok: true }) }, ssh: { removePassword: id => (removed.ssh.push(id), { ok: true, status: 'missing' }) } };
     const make = version => createModuleRegistry({
       home: s.home, pluginRoot: REPO_ROOT, installedPluginDir: installedDir, dataDir: s.dataDir,
       settingsStore: createSettingsStore(s.dataDir), defaultSettings: DEFAULT_SETTINGS,
@@ -498,12 +519,12 @@ test('concurrent installs keep both modules, online modules refresh on core upgr
     });
 
     const old = make('1.4.0');
-    const slowInstall = old.installModule('accounts');
+    const slowInstall = old.installModule('optics');
     await old.installModule('proxy');
-    releaseAccounts();
+    releaseOptics();
     assert.equal((await slowInstall).delivery, 'online');
     assert.equal(old.isActive('proxy'), true);
-    assert.equal(old.isActive('accounts'), true);
+    assert.equal(old.isActive('optics'), true);
 
     const upgraded = make(PKG_VERSION);
     upgraded.ensureInitialized();
@@ -511,9 +532,9 @@ test('concurrent installs keep both modules, online modules refresh on core upgr
     assert.notEqual(receipt.onlineInstalled, true);
     assert.ok(receipt.seedSha256);
 
-    writeFileSync(join(s.dataDir, 'accounts.json'), JSON.stringify({ activeId: 'acc-1', accounts: [{ id: 'acc-1', email: 'a@example.com' }, { id: 'acc-2', email: 'b@example.com' }] }));
-    await upgraded.uninstallModule('accounts', { purgeData: true });
-    assert.deepEqual(removed.accounts, ['acc-1', 'acc-2']);
+    writeFileSync(join(s.dataDir, 'ai-providers.json'), JSON.stringify({ providers: [{ id: 'p1', keyInVault: true }, { id: 'p2', keyInVault: true }] }));
+    await upgraded.uninstallModule('chat-flow', { purgeData: true });
+    assert.deepEqual(removed.providers, ['ai-provider:p1', 'ai-provider:p2']);
 
     mkdirSync(join(s.dataDir, 'ssh-projects'), { recursive: true });
     writeFileSync(join(s.dataDir, 'ssh-projects', 'hosts.json'), JSON.stringify({ format: 1, hosts: { 'host-1': { id: 'host-1' } } }));
@@ -675,8 +696,8 @@ test('coreRange is enforced at install and load time', async () => {
     assert.equal(registry.isActive('telemetry'), true);
 
     const oldCore = makeRegistry(s, { version: '1.3.9' });
-    await assert.rejects(() => oldCore.installModule('accounts', { preferSeed: true }), /核心版本 >=1\.4\.0/);
-    assert.equal(existsSync(join(s.dataDir, 'modules', 'accounts')), false);
+    await assert.rejects(() => oldCore.installModule('optics', { preferSeed: true }), /核心版本 >=1\.4\.0/);
+    assert.equal(existsSync(join(s.dataDir, 'modules', 'optics')), false);
 
     const v144Core = makeRegistry(s, { version: '1.4.4' });
     await assert.rejects(() => v144Core.installModule('chat-flow', { preferSeed: true }), /核心版本 >=1\.4\.5/);
@@ -727,21 +748,21 @@ test('purge removes the module data files and v1.4.x optics users are detected f
 test('purge keeps the credential index file and reports failures when keychain removal fails', async () => {
   const s = makeSandbox();
   try {
-    writeFileSync(join(s.dataDir, 'accounts.json'), JSON.stringify({ accounts: [{ id: 'acc-1' }, { id: 'acc-2' }] }));
+    writeFileSync(join(s.dataDir, 'ai-providers.json'), JSON.stringify({ providers: [{ id: 'p-1', keyInVault: true }, { id: 'p-2', keyInVault: true }] }));
     mkdirSync(join(s.dataDir, 'ssh-projects'), { recursive: true });
     writeFileSync(join(s.dataDir, 'ssh-projects', 'hosts.json'), JSON.stringify({ format: 1, hosts: { 'host-1': {} } }));
     const vaults = {
-      accounts: { removeSaved: id => (id === 'acc-2' ? { ok: false, error: 'keychain locked' } : { ok: true }) },
+      secrets: { deleteSecret: key => (key === 'ai-provider:p-2' ? { ok: false, error: 'keychain locked' } : { ok: true }) },
       ssh: { removePassword: () => { throw new Error('secret-tool missing'); } }
     };
     const registry = makeRegistry(s, { vaults });
-    await registry.installModule('accounts', { preferSeed: true });
+    await registry.installModule('chat-flow', { preferSeed: true });
     await registry.installModule('ssh-remote', { preferSeed: true });
 
-    const acc = await registry.uninstallModule('accounts', { purgeData: true });
-    assert.deepEqual(acc.credentialFailures, [{ id: 'acc-2', error: 'keychain locked' }]);
-    assert.equal(existsSync(join(s.dataDir, 'accounts.json')), true);
-    assert.equal(registry.isActive('accounts'), false);
+    const cf = await registry.uninstallModule('chat-flow', { purgeData: true });
+    assert.deepEqual(cf.credentialFailures, [{ id: 'p-2', error: 'keychain locked' }]);
+    assert.equal(existsSync(join(s.dataDir, 'ai-providers.json')), true);
+    assert.equal(registry.isActive('chat-flow'), false);
 
     const ssh = await registry.uninstallModule('ssh-remote', { purgeData: true });
     assert.deepEqual(ssh.credentialFailures, [{ id: 'host-1', error: 'secret-tool missing' }]);
@@ -749,10 +770,10 @@ test('purge keeps the credential index file and reports failures when keychain r
     assert.equal(registry.isActive('ssh-remote'), false);
 
     // Removal reported as "missing" counts as success and the data is purged.
-    await registry.installModule('accounts', { preferSeed: true });
-    const ok = await makeRegistry(s, { vaults: { accounts: { removeSaved: () => ({ ok: true, status: 'missing' }) } } }).uninstallModule('accounts', { purgeData: true });
+    await registry.installModule('chat-flow', { preferSeed: true });
+    const ok = await makeRegistry(s, { vaults: { secrets: { deleteSecret: () => ({ ok: true, status: 'missing' }) } } }).uninstallModule('chat-flow', { purgeData: true });
     assert.equal(ok.credentialFailures, undefined);
-    assert.equal(existsSync(join(s.dataDir, 'accounts.json')), false);
+    assert.equal(existsSync(join(s.dataDir, 'ai-providers.json')), false);
   } finally {
     s.clean();
   }
@@ -842,14 +863,14 @@ test('native-panels decouples Accounts & Quota tab and gitStatusPill from teleme
   const activeSet = new Set(['accounts', 'workspace-nav']);
   const panels = ctx.__agyPanels({
     adapter: { capabilities: () => ({ email: 'me@example.com' }) },
-    t: s => s,
+    t: s => { if (typeof s !== 'string') throw new TypeError('t() requires string'); return s.match(/^Your Plan:\s*(.+)$/) ? s : s; },
     version: PKG_VERSION,
     defaults: DEFAULT_SETTINGS,
     options: () => ({ ...DEFAULT_SETTINGS, enabled: true, multiAccount: true }),
     hasModuleCenter: true,
     hasModule: id => activeSet.has(id),
     activeModuleCount: () => activeSet.size,
-    modules: () => [],
+    modules: () => [{ id: 'telemetry', active: activeSet.has('telemetry'), category: 'core-pack', displayName: { 'zh-CN': '统计与额度' }, description: { 'zh-CN': '统计' }, bytes: 4096 }],
     consumeRequestedTab: () => 'quota',
     loadModules: async () => {},
     loadAccounts: async () => { loadAccountsCalls++; },
@@ -889,14 +910,14 @@ test('native-panels decouples Accounts & Quota tab and gitStatusPill from teleme
     return out;
   }
 
-  // 1. Page without telemetry still shows 'quota' tab when accounts + multiAccount is enabled and loads accounts
+  // 1. Page omits multi-account quota tab even without telemetry (multi-account switching removed)
   hookIdx = 0; stateSlots = []; effects.length = 0;
   const pageTree = expand(h(panels.Page));
   for (const eff of effects) eff();
-  assert.equal(loadAccountsCalls, 1);
+  assert.equal(loadAccountsCalls, 0);
   const tabsNode = findNodes(pageTree, n => n.props?.['data-testid'] === 'agy-page-tabs')[0];
   assert.ok(tabsNode, 'Page should render tab bar');
-  assert.ok(findNodes(pageTree, n => n.props?.['data-testid'] === 'agy-tab-quota').length >= 1 || JSON.stringify(pageTree).includes('Accounts & Quota') || JSON.stringify(pageTree).includes('账号与额度'));
+  assert.equal(findNodes(pageTree, n => n.props?.['data-testid'] === 'agy-tab-quota').length, 0);
 
   // 2. Settings workbench category renders gitStatusPill when workspace-nav is active without telemetry
   hookIdx = 0; stateSlots = [false, 'workbench']; effects.length = 0;
@@ -920,4 +941,60 @@ test('native-panels decouples Accounts & Quota tab and gitStatusPill from teleme
   const tbody = findNodes(errTree, n => n.type === 'tbody')[0];
   const rows = findNodes(tbody, n => n.type === 'tr');
   assert.equal(rows.length, 6);
+
+  // 4. With telemetry active, Page consolidates requests/errors/quota/pricing into Overview and merges modules into Settings left rail (4 top tabs)
+  activeSet.add('telemetry');
+  activeSet.add('memory-guard');
+  hookIdx = 0; stateSlots = []; effects.length = 0;
+  const unifiedPage = expand(h(panels.Page));
+  assert.ok(findNodes(unifiedPage, n => n.props?.['data-testid'] === 'agy-tab-overview').length === 1);
+  for (const removedTab of ['requests', 'errors', 'quota', 'pricing', 'modules']) {
+    assert.equal(findNodes(unifiedPage, n => n.props?.['data-testid'] === `agy-tab-${removedTab}`).length, 0, `${removedTab} should merge out of top bar`);
+  }
+  assert.equal(findNodes(unifiedPage, n => n.props?.['data-testid'] === 'agy-overview-quota-hub').length, 1);
+  assert.equal(findNodes(unifiedPage, n => n.props?.['data-testid'] === 'agy-overview-subtabs').length, 1);
+
+  hookIdx = 0; stateSlots = []; effects.length = 0;
+  const settingsModulesView = expand(h(panels.Settings));
+  assert.equal(findNodes(settingsModulesView, n => n.props?.['data-testid'] === 'agy-settings-category-filter').length, 0);
+  assert.equal(findNodes(settingsModulesView, n => n.props?.['data-testid'] === 'agy-modules-center').length, 1);
+  assert.equal(findNodes(settingsModulesView, n => n.props?.['data-testid'] === 'agy-module-drawer').length, 0);
+  const cfgTelBtn = findNodes(settingsModulesView, n => n.props?.['data-testid'] === 'agy-module-configure-telemetry')[0];
+  assert.ok(cfgTelBtn);
+  cfgTelBtn.props.onClick({ stopPropagation() {} });
+  hookIdx = 0; effects.length = 0;
+  const settingsTelDrawer = expand(h(panels.Settings));
+  assert.equal(findNodes(settingsTelDrawer, n => n.props?.['data-testid'] === 'agy-module-drawer')[0]?.props?.['data-module-id'], 'telemetry');
+  // Clicking another module card switches the companion drawer in place without closing first
+  findNodes(settingsTelDrawer, n => n.props?.['data-testid'] === 'agy-module-configure-__system__')[0].props.onClick({ stopPropagation() {} });
+  hookIdx = 0; effects.length = 0;
+  const settingsSysDrawer = expand(h(panels.Settings));
+  assert.equal(findNodes(settingsSysDrawer, n => n.props?.['data-testid'] === 'agy-module-drawer')[0]?.props?.['data-module-id'], '__system__');
+  // Close button collapses drawer back to full-width grid
+  findNodes(settingsSysDrawer, n => n.props?.['data-testid'] === 'agy-module-drawer-close')[0].props.onClick();
+  hookIdx = 0; effects.length = 0;
+  const settingsClosedDrawer = expand(h(panels.Settings));
+  assert.equal(findNodes(settingsClosedDrawer, n => n.props?.['data-testid'] === 'agy-module-drawer').length, 0);
+
+  hookIdx = 0; stateSlots = []; effects.length = 0;
+  const inRangeDash = {
+    activeAccountEmail: 'me@example.com',
+    requests: [{ id: 'req-e1', timestampMs: 0, status: 'error', error: 'Rate limit exceeded', model: 'Gemini', accountEmail: 'me@example.com' }],
+    errors: [{ id: 'req-e1', timestampMs: 0, status: 'error', error: 'Rate limit exceeded', model: 'Gemini', accountEmail: 'me@example.com' }]
+  };
+  const ovBefore = expand(h(panels.Overview, { dashboard: inRangeDash }));
+  const errDrill = findNodes(ovBefore, n => n.props?.['data-testid'] === 'agy-overview-drill-errors')[0];
+  assert.ok(errDrill, 'Overview should expose error drill-down button when in-range errors exist');
+  errDrill.props.onClick();
+  hookIdx = 0; effects.length = 0;
+  const ovDrilled = expand(h(panels.Overview, { dashboard: inRangeDash }));
+  assert.equal(findNodes(ovDrilled, n => n.props?.['data-testid'] === 'agy-events-quick-tabs').length, 1);
+
+  hookIdx = 0; stateSlots = []; effects.length = 0;
+  const unifiedErrTable = expand(h(panels.EventTable, {
+    unified: true,
+    controlledStatus: 'error',
+    dashboard: { activeAccountEmail: 'me@example.com', requests: [], errors: [] }
+  }));
+  assert.ok(findNodes(unifiedErrTable, n => n.props?.['data-testid'] === 'agy-copy-error').length >= 1);
 });

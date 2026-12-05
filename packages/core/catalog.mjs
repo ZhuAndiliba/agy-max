@@ -43,10 +43,10 @@ export const MODULE_CATALOG = Object.freeze([
       'omniViewer', 'linkTarget', 'quickContextMenu', 'contextLimit',
       'betaComposerPredict', 'betaAiModel', 'betaAiPredictModel',
       'longPasteMode', 'longPasteThreshold', 'docCompact', 'docCompactInlineChars', 'hdImagePaste',
-      'chatModeBeta', 'homeStudio'
+      'queueReorder', 'chatModeBeta', 'homeStudio'
     ]),
     clientHelpers: Object.freeze([]),
-    clientScripts: Object.freeze(['native-inline-images.js', 'prism-workbench.js', 'native-chat-tree.js', 'native-beta-ai.js', 'native-long-paste.js', 'native-hd-image-paste.js']),
+    clientScripts: Object.freeze(['native-inline-images.js', 'prism-workbench.js', 'native-chat-tree.js', 'native-beta-ai.js', 'native-long-paste.js', 'native-hd-image-paste.js', 'native-queue-reorder.js', 'native-reply-chips.js']),
     // Include the retired translation cache when users explicitly purge data from older installs.
     dataFiles: Object.freeze(['chat-flow-tree.json', 'goals.json', 'ai-providers.json', 'thinking-translate-cache.json', 'hd-paste'])
   }),
@@ -109,15 +109,16 @@ export const MODULE_CATALOG = Object.freeze([
     order: 50,
     defaultInstalled: false,
     category: 'optional-pack',
-    displayName: Object.freeze({ 'zh-CN': '界面与光学', 'zh-TW': '介面與光學', en: 'Interface & Optics' }),
+    displayName: Object.freeze({ 'zh-CN': '主题', 'zh-TW': '主題', en: 'Themes' }),
     description: Object.freeze({
-      'zh-CN': '场景预设、黑曜石/暖色调色板、流光墨迹、对话光环、平滑光标、电子宠物与用户气泡配色。',
-      'zh-TW': '場景預設、黑曜石/暖色調色盤、流光墨跡、對話光環、平滑游標、電子寵物與使用者氣泡配色。',
-      en: 'Scene presets, optical palettes, stream ink, conversation aura, smooth caret, desktop mascots, and bubble tinting.'
+      'zh-CN': '4 款精选深浅双模高定主题与自定义高清壁纸引擎，支持智能图片取色并一键换装全局毛玻璃外观。',
+      'zh-TW': '4 款精選深淺雙模高定主題與自訂高清壁紙引擎，支援智慧圖片取色並一鍵換裝全域毛玻璃外觀。',
+      en: 'Curated light/dark adaptive themes and custom HD wallpaper engine with automatic palette extraction.'
     }),
     settingsKeys: Object.freeze([
       'userBubbleTint', 'userBubblePreset', 'userBubbleColor',
-      'themePalette', 'lightThemePreset', 'accentTone', 'cornerStyle',
+      'themePalette', 'wallpaperOpacity', 'wallpaperBlur', 'wallpaperSwatch', 'wallpaperFit', 'wallpaperPosY',
+      'lightThemePreset', 'accentTone', 'cornerStyle',
       'codeFont', 'codeLigatures', 'fontSmoothing', 'ambientIntensity', 'sidebarCompact',
       'sidebarNavFold', 'sidebarTitleMarquee', 'composerRestyle', 'placeholderStyle', 'logoInk',
       'motionLevel', 'targetFps', 'contextStyle', 'smoothCaret',
@@ -125,26 +126,8 @@ export const MODULE_CATALOG = Object.freeze([
       'homeRipple', 'mascotMode'
     ]),
     clientHelpers: Object.freeze([]),
-    clientScripts: Object.freeze(['prism-optics.js'])
-  }),
-  Object.freeze({
-    id: 'accounts',
-    order: 60,
-    defaultInstalled: false,
-    category: 'optional-pack',
-    displayName: Object.freeze({ 'zh-CN': '多账号切换', 'zh-TW': '多帳號切換', en: 'Multi-Account Switcher' }),
-    description: Object.freeze({
-      'zh-CN': '通过系统原生钥匙串安全备份多个账号凭据，支持侧栏快捷切号。',
-      'zh-TW': '透過系統原生鑰匙圈安全備份多個帳號憑據，支援側欄快捷切號。',
-      en: 'Back up and switch multiple accounts via OS keyring with a sidebar quick switcher.'
-    }),
-    settingsKeys: Object.freeze([
-      'multiAccount', 'accountSwitcher',
-      'accountViewMode', 'accountQuotaWindow'
-    ]),
-    clientHelpers: Object.freeze(['account-helpers.mjs']),
-    clientScripts: Object.freeze([]),
-    dataFiles: Object.freeze(['accounts.json'])
+    clientScripts: Object.freeze(['prism-optics.js']),
+    dataFiles: Object.freeze(['optics-wallpaper.json'])
   }),
   Object.freeze({
     id: 'proxy',
@@ -231,7 +214,6 @@ export function detectLegacyUsedOptionalModules(rawSettings = {}, { hasSavedAcco
     Boolean(defaults && MODULE_BY_ID.get('optics').settingsKeys.some(key => key in s && key in defaults && !sameSetting(s[key], defaults[key])))
   );
   if (usedOptics) detected.add('optics');
-  if (s.multiAccount === true || hasSavedAccounts) detected.add('accounts');
   if (s.proxyEnabled === true || (typeof s.proxyUrl === 'string' && s.proxyUrl.trim() !== '')) detected.add('proxy');
   if (hasSavedSsh) detected.add('ssh-remote');
   return [...detected];

@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import { createHookBus } from './hook-bus.mjs';
 import { ALL_MODULE_IDS, DEFAULT_MODULE_IDS, MODULE_CATALOG, OPTIONAL_MODULE_IDS, coreRangeSatisfied, detectLegacyUsedOptionalModules } from './catalog.mjs';
 
-test('core catalog partitions 9 modules into 6 default and 3 optional without overlapping settings keys', async () => {
-  assert.equal(ALL_MODULE_IDS.length, 9);
+test('core catalog partitions 8 modules into 6 default and 2 optional without overlapping settings keys', async () => {
+  assert.equal(ALL_MODULE_IDS.length, 8);
   assert.deepEqual(DEFAULT_MODULE_IDS, ['telemetry', 'chat-flow', 'workspace-nav', 'i18n', 'memory-guard', 'ssh-remote']);
-  assert.deepEqual(OPTIONAL_MODULE_IDS, ['optics', 'accounts', 'proxy']);
+  assert.deepEqual(OPTIONAL_MODULE_IDS, ['optics', 'proxy']);
   const seenKeys = new Set();
   for (const meta of MODULE_CATALOG) {
     const schema = await import(`../${meta.id}/settings.mjs`);
@@ -20,7 +20,7 @@ test('core catalog partitions 9 modules into 6 default and 3 optional without ov
   assert.deepEqual(detectLegacyUsedOptionalModules({}), []);
   assert.deepEqual(
     detectLegacyUsedOptionalModules({ themePalette: 'obsidian', proxyEnabled: true }, { hasSavedAccounts: true, hasSavedSsh: true }).sort(),
-    ['accounts', 'optics', 'proxy', 'ssh-remote']
+    ['optics', 'proxy', 'ssh-remote']
   );
 });
 

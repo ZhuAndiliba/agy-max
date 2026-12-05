@@ -478,24 +478,36 @@ test('prism-optics supports Codex/Claude light-dark() palettes, fontSmoothing, c
     window: ctx.window,
     options: () => ({
       enabled: true,
-      themePalette: 'codex',
+      themePalette: 'aurora',
       fontSmoothing: false,
       motionLevel: 'standard',
       composerBeamGlow: true
     })
   });
-  assert.deepEqual(Array.from(ctx.__agyOpticsPaletteCanvas), ['#FFFFFF', '#181818']);
-  assert.equal(optics.getThemeVars()['--background'], '#181818');
+  assert.deepEqual(Array.from(ctx.__agyOpticsPaletteCanvas), ['#F2FAF8', '#080D14']);
+  assert.equal(optics.getThemeVars()['--background'], '#080D14');
   assert.equal(rootAttrs.get('data-agy-font-smoothing'), 'off');
   assert.equal(rootAttrs.get('data-agy-composer-glow'), '1');
-  assert.ok(styleNodes[0].textContent.includes('light-dark(#FFFFFF,#181818)'));
+  assert.ok(styleNodes[0].textContent.includes('light-dark(#F2FAF8,#080D14)'));
   assert.ok(styleNodes[0].textContent.includes('-webkit-font-smoothing:auto!important'));
   assert.ok(styleNodes[0].textContent.includes('conic-gradient(from var(--agy-beam-angle) in oklab'));
 
-  optics.sync({ enabled: true, themePalette: 'claude', fontSmoothing: true, motionLevel: 'off', composerBeamGlow: false });
-  assert.deepEqual(Array.from(ctx.__agyOpticsPaletteCanvas), ['#F9F9F7', '#0B0B0B']);
+  optics.sync({ enabled: true, themePalette: 'vesper', fontSmoothing: true, motionLevel: 'off', composerBeamGlow: false });
+  assert.deepEqual(Array.from(ctx.__agyOpticsPaletteCanvas), ['#FAF8F5', '#101010']);
   assert.equal(rootAttrs.has('data-agy-font-smoothing'), false);
   assert.equal(rootAttrs.has('data-agy-composer-glow'), false);
+
+  // Curated themes go through the light-dark() path and get the shared Prism atmospheric finish.
+  optics.sync({ enabled: true, themePalette: 'kanagawa', composerRestyle: true });
+  assert.deepEqual(Array.from(ctx.__agyOpticsPaletteCanvas), ['#F4EFE1', '#1F1F28']);
+  const finishCss = styleNodes.at(-1).textContent;
+  assert.ok(finishCss.includes('light-dark(#F4EFE1,#1F1F28)'));
+  assert.ok(finishCss.includes(':is(.agy-shell,.agy-inset-shell){--shell-canvas:var(--sidebar)!important}'));
+  assert.ok(finishCss.includes('--agy-sb-canvas:var(--sidebar)!important'));
+  assert.ok(finishCss.includes('[data-testid="conversation-row-sidebar"][data-selected="true"]'));
+  assert.ok(/surface-composer-card\{[^}]*box-shadow:[^}]*color-mix\(in srgb,var\(--agy-accent/.test(finishCss));
+  optics.sync({ enabled: true, themePalette: 'native', composerRestyle: true });
+  assert.equal(styleNodes.at(-1).textContent.includes('--shell-canvas'), false);
 
   optics.dispose();
   assert.equal(ctx.__agyOpticsPaletteCanvas, undefined);

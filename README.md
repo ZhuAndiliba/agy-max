@@ -2,7 +2,7 @@
   <img src="assets/logo.svg" width="72" height="72" alt="Antigravity Max Logo" />
   <h1>Antigravity Max (<code>agy-max</code>)</h1>
   <p><strong>Antigravity 2.0 满血原生全能工作台增强插件（已全面适配最新版 Antigravity 2.35.1+）</strong></p>
-  <p>按需模块化（1 核心 + 9 模块，装你要的） / 默认内置 <code>agy-fast</code> 加速引擎（可随时关闭） / 原生辅助侧栏文件结构 / 类 Codex 全套工作流与 PowerSlider / 输入框意图预测 / 双环额度与 53 周看板 / 多语言汉化 / 可选：Prism 光学美化、多账号切换、免 TUN 代理</p>
+  <p>按需模块化（1 核心 + 9 模块，装你要的） / 默认内置 <code>agy-fast</code> 加速引擎（可随时关闭） / 原生辅助侧栏文件结构 / 类 Codex 全套工作流与 PowerSlider / 输入框意图预测 / 双环额度与 53 周看板 / 多语言汉化 / 可选：高定与自定义壁纸主题、多账号切换、免 TUN 代理</p>
   <!-- plugin-badges:start -->
   <p>
     <a href="https://github.com/wangbingnan136/agy-max/releases"><img src="https://img.shields.io/github/v/release/wangbingnan136/agy-max?label=Release&color=4f46e5" height="20" alt="Release" /></a>
@@ -112,13 +112,13 @@
     </td>
   </tr>
   <tr>
-    <th>多语言与光学设置</th>
+    <th>多语言与主题设置</th>
     <th>免 TUN 独立代理（可选模块）</th>
   </tr>
   <tr>
     <td>
       <img src="docs/images/card-settings.png" alt="多语言与显示设置" width="100%" />
-      <p>支持简/繁/粤/英/日/韩多语言切换，设置按分类筛选；安装「界面与光学」模块后可用场景预设、光学主题与用户消息气泡着色。</p>
+      <p>支持简/繁/粤/英/日/韩多语言切换，设置按模块抽屉展示；安装「主题」模块后可用 4 款深浅双模高定主题与自定义高清壁纸智能取色。</p>
     </td>
     <td>
       <img src="docs/images/card-proxy.png" alt="免 TUN 独立代理设置" width="100%" />
@@ -131,7 +131,7 @@
 
 ## 主要功能
 
-默认安装 6 个模块。界面与光学、多账号切换、免 TUN 独立代理这 3 个模块可在 **Antigravity Max → 模块** 页按需安装或卸载。
+默认安装 6 个模块。主题、多账号切换、免 TUN 独立代理这 3 个模块可在 **Antigravity Max → 设置** 页按需安装或卸载。
 
 ### 通用底座
 
@@ -152,7 +152,7 @@
 
 ### 可选模块（默认不安装）
 
-- **界面与光学：Prism 光学美化**：Codex 与 Claude Code 深浅双模配色、四套 Prism 光学配色、字体平滑、场景一键预设（`Native` / `Ultra` / `Focus` / `Eco`）、强调色与圆角、代码字体、水波试管上下文指示器、流光墨迹与对话光环、平滑光标、像素桌宠与用户消息气泡着色（详见 [docs/PRISM_COMPATIBILITY.md](docs/PRISM_COMPATIBILITY.md)）。
+- **主题：高定主题与自定义高清壁纸**：内置极光琉璃、黑金暮影、神奈川浪、苍松雾林 4 套深浅双模高定主题（含顶栏双色漫射天光、磨砂提问气泡、内凹代码块与微光悬浮输入框），并支持本地上传高清图片（PNG / JPG / WebP）离线保存、自动吸取画面光影主色，以及自由调节壁纸显影度与背景柔焦度（详见 [docs/PRISM_COMPATIBILITY.md](docs/PRISM_COMPATIBILITY.md)）。
 - **多账号切换**：基于系统钥匙串 / 凭据管理器隔离多个 Google 账号，侧栏快捷切号，并有防串号校验。
 - **免 TUN 独立代理**：无需全局 TUN 即可单独为 Antigravity 注入 HTTP/SOCKS5 代理，内置连通性测试，并可选开启 `GODEBUG=http2client=0` 缓解空闲断连。
 
@@ -196,7 +196,7 @@ sh ./install.sh
 powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
-覆盖安装会保留已有设置，不会强制关闭客户端。完成当前任务后重启 Antigravity，打开右侧辅助侧栏，在 **插件** 里选择 **Antigravity Max** 即可使用。首次安装默认启用 6 个模块，界面与光学、多账号和代理可到 **模块** 页按需安装。macOS 会自动在 `~/Applications/Antigravity (Max).app` 生成带原版图标的启动器，拖入 Dock 替代原图标即可。
+覆盖安装会保留已有设置，不会强制关闭客户端。完成当前任务后重启 Antigravity，打开右侧辅助侧栏，在 **插件** 里选择 **Antigravity Max** 即可使用。首次安装默认启用 6 个模块，主题、多账号和代理可到 **设置** 页模块列表按需安装。macOS 会自动在 `~/Applications/Antigravity (Max).app` 生成带原版图标的启动器，拖入 Dock 替代原图标即可。
 
 ### 更新与卸载
 
