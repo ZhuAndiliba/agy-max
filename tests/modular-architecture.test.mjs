@@ -498,10 +498,14 @@ test('concurrent installs keep both modules, online modules refresh on core upgr
     writeFileSync(join(installedDir, 'plugin.json'), '{}');
     writeFileSync(join(installedDir, 'mcp_config.json'), JSON.stringify({ mcpServers: {} }));
     writeFileSync(join(installedDir, 'hooks.json'), JSON.stringify({ 'agy-max-ssh-boundary': { enabled: false } }));
-    const assets = Object.fromEntries(['proxy', 'optics'].map(id => [
-      moduleReleaseName(id, '1.4.0'),
-      encodeModuleBundle(collectModuleBundle(join(REPO_ROOT, 'packages', id), '1.4.0', { repoRoot: REPO_ROOT }))
-    ]));
+    const assets = Object.fromEntries(['proxy', 'optics'].map(id => {
+      // Stand-in for the module as published for core 1.4.0, before its coreRange was raised.
+      const srcDir = join(s.root, 'published', id);
+      fs.cpSync(join(REPO_ROOT, 'packages', id), srcDir, { recursive: true });
+      const manifest = JSON.parse(readFileSync(join(srcDir, 'module.json'), 'utf8'));
+      writeFileSync(join(srcDir, 'module.json'), JSON.stringify({ ...manifest, coreRange: '>=1.4.0' }));
+      return [moduleReleaseName(id, '1.4.0'), encodeModuleBundle(collectModuleBundle(srcDir, '1.4.0', { repoRoot: REPO_ROOT }))];
+    }));
     let releaseOptics;
     const opticsGate = new Promise(resolve => { releaseOptics = resolve; });
     const fetcher = async url => {
@@ -696,18 +700,18 @@ test('coreRange is enforced at install and load time', async () => {
     assert.equal(registry.isActive('telemetry'), true);
 
     const oldCore = makeRegistry(s, { version: '1.3.9' });
-    await assert.rejects(() => oldCore.installModule('optics', { preferSeed: true }), /核心版本 >=1\.4\.0/);
-    assert.equal(existsSync(join(s.dataDir, 'modules', 'optics')), false);
-
-    const v144Core = makeRegistry(s, { version: '1.4.4' });
-    await assert.rejects(() => v144Core.installModule('chat-flow', { preferSeed: true }), /核心版本 >=1\.4\.5/);
-    await assert.rejects(() => v144Core.installModule('telemetry', { preferSeed: true }), /核心版本 >=1\.4\.6/);
+    await assert.rejects(() => oldCore.installModule('i18n', { preferSeed: true }), /核心版本 >=1\.4\.0/);
 
     const v145Core = makeRegistry(s, { version: '1.4.5' });
-    for (const id of ['telemetry', 'memory-guard', 'ssh-remote']) {
-      await assert.rejects(() => v145Core.installModule(id, { preferSeed: true }), /核心版本 >=1\.4\.6/);
+    await assert.rejects(() => v145Core.installModule('telemetry', { preferSeed: true }), /核心版本 >=1\.4\.6/);
+
+    // These modules call core APIs first shipped in 1.4.7.
+    const v146Core = makeRegistry(s, { version: '1.4.6' });
+    for (const id of ['chat-flow', 'memory-guard', 'optics', 'ssh-remote', 'workspace-nav']) {
+      await assert.rejects(() => v146Core.installModule(id, { preferSeed: true }), /核心版本 >=1\.4\.7/);
     }
-    await v145Core.installModule('chat-flow', { preferSeed: true });
+    assert.equal(existsSync(join(s.dataDir, 'modules', 'optics')), false);
+    await v146Core.installModule('telemetry', { preferSeed: true });
   } finally {
     s.clean();
   }
