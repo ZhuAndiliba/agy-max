@@ -179,7 +179,9 @@ const settingsDiffer = (remote, local) => Boolean(remote) && Object.entries(loca
   .some(([key, value]) => Object.hasOwn(remote, key) && JSON.stringify(remote[key]) !== JSON.stringify(value));
 
 export function createRemoteMaxInstaller({
-  targetOf, configOf, installedBundle, latestBundle, compareVersions, execute = execFileAsync, env = process.env, egressPort = REMOTE_EGRESS_PORT
+  targetOf, configOf, installedBundle, latestBundle, compareVersions, execute = execFileAsync, env = process.env, egressPort = REMOTE_EGRESS_PORT,
+  // Colab hosts pin no host key (the generated config sends known_hosts to /dev/null).
+  hostKeyArgs = () => ['-o', 'StrictHostKeyChecking=yes']
 }) {
   const pending = new Map();
   const ssh = env.ANTIGRAVITY_SSH_BIN || (process.platform === 'win32' ? 'ssh.exe' : 'ssh');
@@ -188,7 +190,7 @@ export function createRemoteMaxInstaller({
     const { host: destination, port } = targetOf(host);
     const { configFile } = configOf(host);
     // Same ConnectTimeout as Antigravity's own ssh, so a slow host is never reported as off.
-    const args = ['-T', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', '-o', 'ConnectTimeout=15',
+    const args = ['-T', '-o', 'BatchMode=yes', ...hostKeyArgs(host), '-o', 'ConnectTimeout=15',
       '-o', 'ForwardAgent=no', '-o', 'ForwardX11=no', '-o', 'PermitLocalCommand=no', '-o', 'RemoteCommand=none', '-o', 'ClearAllForwardings=yes',
       ...(port ? ['-p', port] : []), ...(configFile ? ['-F', configFile] : []), '--', destination];
     const command = 'n="$HOME/.gemini/antigravity/agy-max-node/bin/node"; [ -x "$n" ] || n=node; exec "$n" -e ' + quote('(' + remoteRuntime.toString() + ')(...process.argv.slice(1)).catch(e=>{console.error(String(e?.message||e));process.exitCode=1})')

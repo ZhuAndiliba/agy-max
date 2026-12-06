@@ -5,6 +5,7 @@ import { createServerStore, parseServerProbe, probeFailure } from './servers.mjs
 import { createSkillSync } from './skills.mjs';
 import { createEgressTunnels, startEgressProxy } from './remote-egress.mjs';
 import { installSshKey } from './ssh-key.mjs';
+import { createColab } from './colab.mjs';
 
 export async function registerModule(bus, ctx) {
   const importCoreLib = name => import(pathToFileURL(join(ctx.pluginRoot, 'lib', name)).href);
@@ -36,10 +37,14 @@ export async function registerModule(bus, ctx) {
   };
 
   const userDataDir = antigravityUserDataDir();
+  const colab = createColab({ home: ctx.home, dataDir: ctx.dataDir });
+  // Colab hosts live in their own ssh config, which Antigravity only records once a window has used it.
+  const configOf = host => (colab.configFor(host) ? { configFile: colab.configFor(host) } : resolveSshWindowConfig(host, { userDataDir }));
   let installedBundle;
   const installRemoteMax = createRemoteMaxInstaller({
     targetOf: parseSshTarget,
-    configOf: host => resolveSshWindowConfig(host, { userDataDir }),
+    configOf,
+    hostKeyArgs: host => (colab.isHost(host) ? ['-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=/dev/null'] : ['-o', 'StrictHostKeyChecking=yes']),
     installedBundle: () => {
       if (!installedBundle) {
         const bundle = collectPackage(ctx.pluginRoot);
@@ -62,7 +67,7 @@ export async function registerModule(bus, ctx) {
   // Hosts that cannot reach Google directly borrow this desktop's network: the local Antigravity can, by definition.
   const sshTargetArgs = host => {
     const { host: destination, port } = parseSshTarget(host);
-    const { configFile } = resolveSshWindowConfig(host, { userDataDir });
+    const { configFile } = configOf(host);
     return [...(port ? ['-p', port] : []), ...(configFile ? ['-F', configFile] : []), '--', destination];
   };
   let egress = null;
@@ -109,8 +114,42 @@ export async function registerModule(bus, ctx) {
     syncRemote,
     prepareRemote,
     restartStaleServer: host => installRemoteMax.prepare(host, 'restart'),
+    colab,
     onProgress: reportProgress
   });
+
+  // Compute-unit balance for the Colab tabs, refreshed while a Colab window is open.
+  let colabUsage = null;
+  const refreshColabUsage = async () => {
+    const status = await colab.status();
+    colabUsage = status.signedIn ? { balance: status.balance, ratePerHour: status.ratePerHour, checkedAt: Date.now() } : null;
+    return status;
+  };
+  const usageTimer = setInterval(() => {
+    const open = (ctx.hubWindows?.list() || []).some(win => colab.isHost(win.sshHost || ''));
+    if (open) void refreshColabUsage().then(() => relay.broadcastRefresh()).catch(() => {});
+  }, 300000);
+  usageTimer.unref?.();
+  bus.onUnload('ssh-remote', () => clearInterval(usageTimer));
+
+  // Runs while this desktop is open: holds every running Colab runtime open with one connection of
+  // our own (closing their windows must not end training), and releases abandoned runtimes.
+  const colabTimer = setInterval(() => {
+    const openHosts = new Set((ctx.hubWindows?.list() || []).map(win => win.sshHost).filter(Boolean));
+    for (const host of colab.describe()) {
+      if (!host.running) { colab.dropKeepAlive(host.alias); continue; }
+      colab.ensureKeepAlive(host.alias);
+    }
+    void colab.sweep({ openHosts }).then(stopped => {
+      if (!stopped.length) return;
+      for (const { targetId } of ctx.hubWindows?.list() || []) {
+        void ctx.hubWindows.evalIn(targetId, `globalThis.__agyColabStopped?.(${JSON.stringify(stopped)})`, { awaitPromise: false }).catch(() => {});
+      }
+      relay.broadcastRefresh();
+    }).catch(() => {});
+  }, 120000);
+  colabTimer.unref?.();
+  bus.onUnload('ssh-remote', () => clearInterval(colabTimer));
 
   // Keyed by window: a reconnect after an upgrade opens a new window and is checked again.
   const provisioned = new Set();
@@ -131,7 +170,7 @@ export async function registerModule(bus, ctx) {
     const sourceTargetId = rpcCtx.clientId || '';
 
     if (request.method === 'sshTabs.list') {
-      return { ...relay.snapshot(callerHost), progress: currentProgress };
+      return { ...relay.snapshot(callerHost), progress: currentProgress, colabUsage };
     }
     if (request.method === 'sshTabs.switch') {
       return relay.switchTo({
@@ -161,6 +200,43 @@ export async function registerModule(bus, ctx) {
       return relay.ignoreAccount(request.host || '', request.ignore !== false);
     }
     throw new Error('不支持的顶栏服务器标签操作');
+  });
+
+  bus.registerRpc('ssh-remote', 'colab.', async (request, rpcCtx) => {
+    const callerHost = rpcCtx.sshKind === 'ssh' ? (await rpcCtx.resolveHost()) || '' : '';
+    // A Colab window may stop its own runtime; everything else is managed from the local window.
+    const ownStop = request.method === 'colab.stop' && callerHost && callerHost === request.host;
+    if (rpcCtx.sshKind === 'ssh' && request.method !== 'colab.status' && !ownStop) throw Error('只能在本机窗口管理 Colab');
+    if (request.method === 'colab.status') return refreshColabUsage();
+    if (request.method === 'colab.installCli') return colab.installCli();
+    if (request.method === 'colab.loginStart') return colab.startLogin();
+    if (request.method === 'colab.loginFinish') {
+      const status = await colab.finishLogin(request.code);
+      colabUsage = { balance: status.balance, ratePerHour: status.ratePerHour, checkedAt: Date.now() };
+      return status;
+    }
+    if (request.method === 'colab.save') {
+      const saved = await colab.saveHost(request);
+      relay.broadcastRefresh();
+      return saved;
+    }
+    if (request.method === 'colab.mountContinue') {
+      const host = validateSshDestination(request.host || '');
+      if (!colab.isHost(host)) throw Error('不是 Colab 服务器');
+      const result = await colab.mountContinue(host);
+      relay.broadcastRefresh();
+      return result;
+    }
+    if (request.method === 'colab.stop') {
+      const host = validateSshDestination(request.host || '');
+      // Close the window first: left open, it would reconnect to a runtime that is gone.
+      await relay.closeTab({ sourceTargetId: rpcCtx.clientId || '', callerHost, host, mode: 'window', keepPinnedTab: true });
+      const result = await colab.stop(host);
+      void refreshColabUsage().catch(() => {});
+      relay.broadcastRefresh();
+      return result;
+    }
+    throw new Error('不支持的 Colab 操作');
   });
 
   // Every server this desktop knows: ~/.ssh/config plus Antigravity's recent connections.
