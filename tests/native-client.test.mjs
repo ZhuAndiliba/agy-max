@@ -750,6 +750,43 @@ test('setSidebarProjectPin enables Codex-style project pinning, orders loose pin
   assert.equal(context.Tld,nativeProjectHeader);
 });
 
+test('setSidebarEmptyProjects keeps empty real projects in the redesigned sidebar with a stable groups array',()=>{
+  let seen=null;
+  const nativeSidebarData=args=>{seen=args;return {};};
+  const context=vm.createContext({
+    document:{querySelector:()=>null},
+    __agyNativeBindings:{names:{sidebarData:'Bkd'}},
+    Bkd:nativeSidebarData
+  });
+  vm.runInContext(readFileSync(new URL('../lib/native-client.js',import.meta.url),'utf8'),context);
+  const adapter=context.__agyNativeAdapter;
+  const projects=[{project:{id:'new'}},{project:{id:'full'}},{project:{id:'old',archived:true}}];
+  const groups=[
+    {id:'new',label:'CodexPlusPlus',items:[]},
+    {id:'full',label:'agy-max',items:[{cascadeId:'c1'}]},
+    {id:'old',label:'archived',items:[]},
+    {id:'custom-section',label:'My group',items:[]}
+  ];
+  const args={groupBy:'project',groups,projects};
+  assert.equal(context.Bkd,nativeSidebarData);
+
+  adapter.setSidebarEmptyProjects(true);
+  context.Bkd(args);
+  assert.deepEqual(Array.from(seen.groups,g=>Boolean(g.keepWhenEmpty)),[true,false,false,false]);
+  assert.equal(seen.groups[1],groups[1]);
+  const first=seen.groups;
+  context.Bkd({...args});
+  assert.equal(seen.groups,first);
+
+  context.Bkd({...args,groupBy:'repo'});
+  assert.equal(seen.groups,groups);
+  context.Bkd({...args,archivedOnly:true});
+  assert.equal(seen.groups,groups);
+
+  adapter.setSidebarEmptyProjects(false);
+  assert.equal(context.Bkd,nativeSidebarData);
+});
+
 test('composerCascadeId resolves nearest conversationId or effectiveCascadeId for side-question and split-pane composers',()=>{
   const context=vm.createContext({document:{querySelector:()=>null}});
   vm.runInContext(readFileSync(new URL('../lib/native-client.js',import.meta.url),'utf8'),context);
