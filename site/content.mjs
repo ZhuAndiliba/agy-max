@@ -292,9 +292,9 @@ export const SITE_CONTENT = {
           tag: '最新',
           title: "远端文件与 Skill、可排序的对话队列和照片主题",
           highlights: [
-            "在本机顶栏点「服务器管理」查看各机的 GPU、内存、磁盘和最近对话。「+ SSH 服务器」支持地址、端口、登录方式和跳板机。连接时显示当前步骤，失败可查看原因并重试。",
+            "在本机顶栏点「服务器管理」查看各机的 GPU、内存、磁盘和最近对话。「+ SSH 服务器」支持地址、端口、登录方式和跳板机。连接时显示当前步骤，失败可查看原因并重试。升级服务器时窗口照常可用，升级后不再丢失登录。",
             "SSH 窗口的文件树可浏览、搜索、编辑和保存。右键下载文件或将目录保存为 ZIP，传输可取消。服务器标签右键可同步本机 Skill，先对比和校验，再替换选中的同名副本。",
-            "拖动待发消息即可改顺序，临时重试也保持顺序。点击回答下方的后续建议会填入草稿，可先编辑再发送。长粘贴在 /goal 中保留为引用，会话右键移动菜单也已修复。",
+            "拖动待发消息即可改顺序，临时重试也保持顺序。点击回答下方的后续建议会填入草稿，可先编辑再发送。长粘贴在 /goal 中保留为引用，会话右键移动菜单也已修复。新建的项目在首次对话前就会出现在侧栏。",
             "设置改为模块卡片和配套抽屉。「主题」提供四套深浅配色，也可从照片取色。默认完整显示壁纸，选「铺满屏幕」可调上下裁切位置。透明主题下终端打开后收起加载指示。",
             "概览合并请求、错误、额度和价格。周额度显示已校准组的美元估算，并标明上轮参考。SSH 主机分别记账。内存球清理已连接窗口的可回收对象，低于 30 MiB 的变化显示为正常波动。",
             "下线多账号切换以及思考与活动翻译，覆盖升级保留本机账号记录，输入框意图预测仍可使用。v1.4.5 和 v1.4.6 可一键更新，v1.4.4 及更早版本请用 ZIP 覆盖安装。"
@@ -705,9 +705,9 @@ export const SITE_CONTENT = {
           tag: 'Latest',
           title: "Remote files and skills, a sortable chat queue, and photo themes",
           highlights: [
-            "Open Servers in the local strip to inspect GPU, memory, disks and recent conversations. The add-server form supports jump hosts and multiple sign-in methods. Connection progress and errors appear directly in the strip.",
+            "Open Servers in the local strip to inspect GPU, memory, disks and recent conversations. The add-server form supports jump hosts and multiple sign-in methods. Connection progress and errors appear directly in the strip. Upgrading a server no longer locks the window or loses its sign-in.",
             "Browse, search and edit server files in the SSH window. Download a file or a folder as a ZIP and cancel in progress. Sync selected local skills from a server tab after reviewing content differences.",
-            "Drag pending messages into order. Retries preserve that order. Click a suggested next step to start an editable draft. Long pastes in /goal remain references, and the move-to-project submenu works again.",
+            "Drag pending messages into order. Retries preserve that order. Click a suggested next step to start an editable draft. Long pastes in /goal remain references, and the move-to-project submenu works again. New projects appear in the sidebar before their first conversation.",
             "Settings pairs each module card with its own drawer. Themes offers four light/dark palettes and colors sampled from a photo. Auto fit shows the whole picture. Fill screen enables cropping and vertical adjustment.",
             "Overview brings requests, errors, quotas and pricing together. Weekly USD estimates identify calibrated groups and prior-cycle references. SSH hosts keep separate histories. Memory boost reports changes below 30 MiB as normal fluctuation.",
             "Account switching and thinking/activity translation have been removed. Existing account records survive an in-place upgrade and composer prediction remains available. Update in-app from v1.4.5 or v1.4.6. Use the release ZIP for earlier versions."
