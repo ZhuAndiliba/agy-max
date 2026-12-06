@@ -673,7 +673,9 @@ export function createWindowRelay({
       const { version } = await syncRemote(targetHost, { upgrade: true });
       const configFile = tabsStore.list().find(tab => tab.host === targetHost)?.configFile
         || readRecentAppSshHosts(userDataDir).find(entry => entry.host === targetHost)?.configFile || '';
-      await hubWindows.cdpSend(target.targetId, 'Page.bringToFront');
+      // stopServer asks with a native sheet on the server window. CDP bringToFront does not raise that window from the
+      // local one, so the sheet stayed hidden until the 90 s timeout; switchTo raises it through the native connect.
+      await switchTo({ sourceTargetId: callerTargetId || local.targetId, targetHost, configFile });
       onProgress(targetHost, 'restart');
       let stopError;
       try { await hubWindows.evalIn(target.targetId, 'globalThis.sshRemote.stopServer()', { timeout: 90000 }); }

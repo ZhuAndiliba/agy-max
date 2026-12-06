@@ -322,6 +322,10 @@ test('SSH upgrade syncs Max, respects native cancellation, and reconnects after 
         if (call.includes('stopServer')) {
           events.push('stop');
           if (approved) attached = null;
+        } else if (call.includes('sshRemote?.connect?.(')) {
+          // Native connect on an open host only raises its window; that is what brings the stop sheet into view.
+          events.push(`raise:${id}`);
+          assert.match(call, /\/test\/ssh\.config/);
         } else if (call.includes('sshRemote.connect(')) {
           events.push('connect');
           assert.match(call, /\/test\/ssh\.config/);
@@ -342,11 +346,11 @@ test('SSH upgrade syncs Max, respects native cancellation, and reconnects after 
       }
     });
     assert.deepEqual(await relay.upgrade('test-host'), { ok: true, cancelled: true });
-    assert.deepEqual(events, ['sync:test-host', 'sync-max', 'restart:test-host', 'stop', 'done:test-host'], 'steps go to the strip; no window is blocked');
+    assert.deepEqual(events, ['sync:test-host', 'sync-max', 'raise:local-win', 'restart:test-host', 'stop', 'done:test-host'], 'steps go to the strip, and the server window is raised so its stop sheet is visible');
     approved = true;
     events.length = 0;
     assert.deepEqual(await relay.upgrade('test-host'), { ok: true, version: '1.4.7' });
-    assert.deepEqual(events, ['sync:test-host', 'sync-max', 'restart:test-host', 'stop', 'connect', 'notice:reopened-win', 'done:test-host']);
+    assert.deepEqual(events, ['sync:test-host', 'sync-max', 'raise:local-win', 'restart:test-host', 'stop', 'connect', 'notice:reopened-win', 'done:test-host']);
 
     // A failed reconnect is reported once: by the local window when it asked, by the host when the asking window closed.
     connectResult = { ok: false, message: 'reconnect failed' };
