@@ -650,7 +650,8 @@ export function createWindowRelay({
     return { ok: true };
   }
 
-  async function upgrade(host) {
+  // callerTargetId: the window that asked; it reports a failure itself while it is still open.
+  async function upgrade(host, callerTargetId = '') {
     const targetHost = validateDestination(host);
     const target = findHostWindow(targetHost);
     if (!target || !syncRemote) throw Error('请先连接此 SSH 服务器');
@@ -667,10 +668,13 @@ export function createWindowRelay({
       if (!local) throw Error('未找到本机窗口，无法在重启后重新连接');
       const state = () => hubWindows.evalIn(local.targetId, 'globalThis.sshRemote?.getState?.()');
       if (!(await state())?.connectedHosts?.includes(targetHost)) throw Error('SSH 连接已断开，请重新连接后再升级');
+      // The bar in the strip, not a modal card: syncing takes minutes and the windows stay usable meanwhile.
+      onProgress(targetHost, 'sync');
       const { version } = await syncRemote(targetHost, { upgrade: true });
       const configFile = tabsStore.list().find(tab => tab.host === targetHost)?.configFile
         || readRecentAppSshHosts(userDataDir).find(entry => entry.host === targetHost)?.configFile || '';
       await hubWindows.cdpSend(target.targetId, 'Page.bringToFront');
+      onProgress(targetHost, 'restart');
       let stopError;
       try { await hubWindows.evalIn(target.targetId, 'globalThis.sshRemote.stopServer()', { timeout: 90000 }); }
       catch (error) { stopError = error; }
@@ -693,13 +697,14 @@ export function createWindowRelay({
       void hubWindows.evalIn(reopened.targetId, `globalThis.__agySshTabsUpgradeResult?.(${JSON.stringify(result)})`).catch(() => {});
       return result;
     } catch (error) {
-      if (local && !findHostWindow(targetHost)) {
+      if (local && !findHostWindow(targetHost) && local.targetId !== callerTargetId) {
         const result = { error: String(error?.message || error).split('\n')[0] };
         void hubWindows.evalIn(local.targetId, `globalThis.__agySshTabsUpgradeResult?.(${JSON.stringify(result)})`).catch(() => {});
       }
       throw error;
     } finally {
       upgradingHosts.delete(targetHost);
+      onProgress(targetHost, 'done');
     }
   }
 

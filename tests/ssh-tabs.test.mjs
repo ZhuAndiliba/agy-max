@@ -310,12 +310,14 @@ test('SSH upgrade syncs Max, respects native cancellation, and reconnects after 
     tabsStore.upsert('test-host', { configFile: '/test/ssh.config' });
     let attached = remote;
     let approved = false;
+    let connectResult = { ok: true };
     const hubWindows = {
       list: () => [local, ...(attached ? [attached] : [])],
       async cdpSend(_id, method) {
         if (method === 'Browser.getWindowForTarget') return { windowId: 1, bounds: { left: 20, top: 20, width: 900, height: 700 } };
       },
-      async evalIn(_id, call) {
+      async evalIn(id, call) {
+        if (call.includes('__agySshTabsUpgradeResult')) events.push(`notice:${id}`);
         if (call.includes('getState')) return { connectedHosts: attached ? [attached.sshHost] : [] };
         if (call.includes('stopServer')) {
           events.push('stop');
@@ -323,13 +325,15 @@ test('SSH upgrade syncs Max, respects native cancellation, and reconnects after 
         } else if (call.includes('sshRemote.connect(')) {
           events.push('connect');
           assert.match(call, /\/test\/ssh\.config/);
+          if (!connectResult.ok) return connectResult;
           attached = { ...remote, targetId: 'reopened-win' };
-          return { ok: true };
+          return connectResult;
         }
       }
     };
     const relay = createWindowRelay({
       hubWindows, tabsStore, validateDestination: validateSshDestination,
+      onProgress: (host, stage) => events.push(`${stage}:${host}`),
       syncRemote: async (host, options) => {
         assert.equal(host, 'test-host');
         assert.equal(options.upgrade, true);
@@ -338,10 +342,21 @@ test('SSH upgrade syncs Max, respects native cancellation, and reconnects after 
       }
     });
     assert.deepEqual(await relay.upgrade('test-host'), { ok: true, cancelled: true });
-    assert.deepEqual(events, ['sync-max', 'stop']);
+    assert.deepEqual(events, ['sync:test-host', 'sync-max', 'restart:test-host', 'stop', 'done:test-host'], 'steps go to the strip; no window is blocked');
     approved = true;
+    events.length = 0;
     assert.deepEqual(await relay.upgrade('test-host'), { ok: true, version: '1.4.7' });
-    assert.deepEqual(events, ['sync-max', 'stop', 'sync-max', 'stop', 'connect']);
+    assert.deepEqual(events, ['sync:test-host', 'sync-max', 'restart:test-host', 'stop', 'connect', 'notice:reopened-win', 'done:test-host']);
+
+    // A failed reconnect is reported once: by the local window when it asked, by the host when the asking window closed.
+    connectResult = { ok: false, message: 'reconnect failed' };
+    for (const [caller, notices] of [['local-win', []], ['remote-win', ['notice:local-win']]]) {
+      attached = remote;
+      events.length = 0;
+      await assert.rejects(relay.upgrade('test-host', caller), /reconnect failed/);
+      assert.deepEqual(events.filter(e => e.startsWith('notice:')), notices);
+      assert.equal(events.at(-1), 'done:test-host');
+    }
   } finally {
     f.clean();
   }

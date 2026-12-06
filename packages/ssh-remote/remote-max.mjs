@@ -119,7 +119,14 @@ write_env() {
     bash) rc="$HOME/.profile"; for _rcf in "$HOME/.bash_profile" "$HOME/.bash_login"; do [ -f "$_rcf" ] && { rc=$_rcf; break; }; done ;;
     *) rc="$HOME/.profile" ;;
   esac
-  grep -qF agy-max-remote-env.sh "$rc" 2>/dev/null || printf '\n%s\n' '[ -f "$HOME/.gemini/antigravity/agy-max-remote-env.sh" ] && . "$HOME/.gemini/antigravity/agy-max-remote-env.sh"  # Antigravity Max' >> "$rc"
+  _src='[ -f "$HOME/.gemini/antigravity/agy-max-remote-env.sh" ] && . "$HOME/.gemini/antigravity/agy-max-remote-env.sh"  # Antigravity Max'
+  # Kept last: a proxy another tool exports after it, often to a tunnel that no longer exists, would replace ours.
+  if [ "$(grep -v '^[[:space:]]*$' "$rc" 2>/dev/null | tail -n 1)" != "$_src" ]; then
+    if grep -qF agy-max-remote-env.sh "$rc" 2>/dev/null; then
+      grep -vF agy-max-remote-env.sh "$rc" > "$rc.agy-max.$$"; cat "$rc.agy-max.$$" > "$rc"; rm -f "$rc.agy-max.$$"
+    fi
+    printf '\n%s\n' "$_src" >> "$rc"
+  fi
 }
 if [ "$action" = restart ]; then
   for p in $(ls_pids); do stale "$p" && kill -TERM "$p" 2>/dev/null; done

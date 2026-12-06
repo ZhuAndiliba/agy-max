@@ -1295,8 +1295,13 @@
               });
             }
           }]
-          : [working ? uiText('正在升级…', 'Upgrading…') : (appVersion ? uiText(`升级到 ${appVersion}`, `Upgrade to ${appVersion}`) : uiText('升级', 'Upgrade')),
-            () => void act('sshTabs.upgrade', { host: info.host }, 480000)];
+          : [appVersion ? uiText(`升级到 ${appVersion}`, `Upgrade to ${appVersion}`) : uiText('升级', 'Upgrade'), () => {
+            // No card while it runs: its mask would block the window for minutes. The strip shows the steps.
+            close();
+            void env.request('sshTabs.upgrade', { host: info.host }, 480000)
+              .then(result => { if (!result?.ok) throw new Error(result?.error || uiText('操作未完成', 'The action did not finish')); })
+              .catch(err => env.notify?.({ title: uiText('远端安装或升级未完成', 'Remote installation or upgrade did not finish'), message: err?.message || String(err) }));
+          }];
       const secondary = isAccount
         ? [uiText('忽略这台', 'Ignore'), () => void act('sshTabs.ignoreAccount', { host: info.host, ignore: true }, 10000)]
         : [uiText('稍后', 'Later'), close];

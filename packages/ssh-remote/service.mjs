@@ -155,7 +155,7 @@ export async function registerModule(bus, ctx) {
     }
     if (request.method === 'sshTabs.upgrade' || request.method === 'sshTabs.relogin') {
       if (rpcCtx.sshKind === 'ssh' && (!callerHost || callerHost !== request.host)) throw Error('只能从本机窗口或该服务器自己的窗口操作');
-      return request.method === 'sshTabs.upgrade' ? relay.upgrade(request.host) : relay.relogin(request.host);
+      return request.method === 'sshTabs.upgrade' ? relay.upgrade(request.host, sourceTargetId) : relay.relogin(request.host);
     }
     if (request.method === 'sshTabs.ignoreAccount') {
       return relay.ignoreAccount(request.host || '', request.ignore !== false);

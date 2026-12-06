@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -133,6 +133,17 @@ test('remote prep script routes only the Antigravity server through the tunnel, 
     assert.equal(sourceEnv('unset ANTIGRAVITY_RESOLVING_ENVIRONMENT;'), '', 'ordinary logins keep their own network');
     run(7);
     assert.equal(readFileSync(join(home, '.profile'), 'utf8').match(/agy-max-remote-env\.sh/g).length, 2, 'one guarded source line, added once');
+    // Another tool appends its own proxy, to a tunnel that is gone, after ours: ours must still be the one the server gets.
+    writeFileSync(join(home, '.gemini', 'agy-ssh-proxy.env'), 'export https_proxy=http://127.0.0.1:17890\n');
+    appendFileSync(join(home, '.profile'), '[ -f "$HOME/.gemini/agy-ssh-proxy.env" ] && . "$HOME/.gemini/agy-ssh-proxy.env"\n');
+    run(7);
+    const profile = readFileSync(join(home, '.profile'), 'utf8');
+    assert.equal(profile.match(/agy-max-remote-env\.sh/g).length, 2, 'moved, not duplicated');
+    assert.match(profile, /^# user profile\n[\s\S]*agy-ssh-proxy\.env"\n\n.*agy-max-remote-env\.sh.*\n$/);
+    const viaProfile = execFileSync('sh', ['-c', 'ANTIGRAVITY_RESOLVING_ENVIRONMENT=1; . "$HOME/.profile"; printf %s "$https_proxy"'], { encoding: 'utf8', env: { HOME: home } });
+    assert.equal(viaProfile, 'http://127.0.0.1:37845');
+    run(7);
+    assert.equal(readFileSync(join(home, '.profile'), 'utf8'), profile, 'already last: left alone');
     assert.deepEqual(run(0), { google: 1, running: 0, stale: 0 });
     assert.equal(existsSync(envFile), false, 'hosts that reach Google directly keep no proxy');
     const privateNode = join(home, '.gemini', 'antigravity', 'agy-max-node', 'bin');
