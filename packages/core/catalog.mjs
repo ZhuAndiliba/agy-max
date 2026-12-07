@@ -94,12 +94,12 @@ export const MODULE_CATALOG = Object.freeze([
     category: 'core-pack',
     displayName: Object.freeze({ 'zh-CN': '内存加速与守护', 'zh-TW': '記憶體加速與守護', en: 'Memory Booster & Guard' }),
     description: Object.freeze({
-      'zh-CN': '360 风格液态内存加速球、无主孤儿进程安全清理、闲置数据库 WAL 归并、省电降帧与专属内存优化面板。',
-      'zh-TW': '360 風格液態記憶體加速球、無主孤兒行程安全清理、閒置資料庫 WAL 歸併、省電降幀與專屬記憶體最佳化面板。',
-      en: 'Liquid memory booster orb, safe orphan-process reaper, idle SQLite WAL checkpointing, eco animation mode, and dedicated Memory panel.'
+      'zh-CN': '输入框下方内存胶囊、无主孤儿进程安全清理、闲置数据库 WAL 归并、省电降帧与专属内存优化面板。',
+      'zh-TW': '輸入框下方記憶體膠囊、無主孤兒行程安全清理、閒置資料庫 WAL 歸併、省電降幀與專屬記憶體最佳化面板。',
+      en: 'Under-composer memory pill, safe orphan-process reaper, idle SQLite WAL checkpointing, eco animation mode, and dedicated Memory panel.'
     }),
     settingsKeys: Object.freeze([
-      'memoryOrb', 'memoryOrbMode', 'memoryOrbUnit', 'memoryEcoCss', 'memoryAutoCleanConsole'
+      'memoryOrb', 'memoryOrbUnit', 'memoryEcoCss', 'memoryAutoCleanConsole'
     ]),
     clientHelpers: Object.freeze([]),
     clientScripts: Object.freeze(['memory-orb.js'])

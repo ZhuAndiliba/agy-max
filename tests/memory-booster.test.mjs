@@ -396,7 +396,7 @@ test('memory-orb client module renders dedicated Memory panel and settings rows 
   const guard = sandbox.__agyCreateMemoryGuard({
     document: null,
     window: {},
-    options: () => ({ enabled: true, memoryOrb: true, memoryOrbMode: 'float', memoryOrbUnit: 'gb', memoryEcoCss: true, memoryAutoCleanConsole: true }),
+    options: () => ({ enabled: true, memoryOrb: true, memoryOrbUnit: 'gb', memoryEcoCss: true, memoryAutoCleanConsole: true }),
     hasModule: id => id === 'memory-guard',
     currentId: () => 'conv-1',
     isLanguageServerBusy: () => false,
@@ -757,7 +757,7 @@ test('native-panels Page switches to and from 内存优化 without changing Page
   guard.dispose();
 });
 
-test('memory-orb marks injected DOM roots and avoids redundant DOM mutations or rAF wakeups on no-op sync', async () => {
+test('memory pill marks its injected DOM root and avoids redundant DOM mutations on no-op sync', async () => {
   const vm = await import('node:vm');
   const { readFileSync } = await import('node:fs');
   const orbSrc = readFileSync(join(REPO_ROOT, 'packages', 'memory-guard', 'memory-orb.js'), 'utf8');
@@ -765,12 +765,10 @@ test('memory-orb marks injected DOM roots and avoids redundant DOM mutations or 
   let textWrites = 0;
   let titleWrites = 0;
   let attrWrites = 0;
-  let rafCallbacks = [];
-  let rafCalls = 0;
   let sampleCount = 0;
   const timers = new Map();
   const docEvents = new Map();
-  const options = { ...DEFAULT_SETTINGS, enabled: true, memoryOrb: true, memoryOrbMode: 'float' };
+  const options = { ...DEFAULT_SETTINGS, enabled: true, memoryOrb: true };
 
   function makeEl(tag) {
     let _text = '';
@@ -800,7 +798,7 @@ test('memory-orb marks injected DOM roots and avoids redundant DOM mutations or 
       removeAttribute(k) { attrWrites++; attrs.delete(k); },
       appendChild(c) { c.parentElement = el; el.children.push(c); return c; },
       insertBefore(c) { c.parentElement = el; el.children.unshift(c); return c; },
-      addEventListener() {},
+      addEventListener(type, fn) { if (type === 'click') el.onClick = fn; },
       removeEventListener() {},
       querySelector() { return null; },
       remove() {}
@@ -811,36 +809,19 @@ test('memory-orb marks injected DOM roots and avoids redundant DOM mutations or 
   const body = makeEl('body');
   const head = makeEl('head');
   const documentElement = makeEl('html');
+  const strip = makeEl('div');
   const doc = {
     body,
     head,
     documentElement,
     visibilityState: 'visible',
     createElement: tag => makeEl(tag),
-    createElementNS: (_ns, tag) => makeEl(tag),
-    querySelector: () => null,
+    querySelector: sel => (sel === '.agy-composer-under-right' ? strip : null),
     addEventListener(event, handler) { docEvents.set(event, handler); },
     removeEventListener(event) { docEvents.delete(event); }
   };
-  const win = {
-    innerWidth: 1280,
-    innerHeight: 800,
-    addEventListener() {},
-    removeEventListener() {},
-    requestAnimationFrame(fn) {
-      rafCalls++;
-      rafCallbacks.push(fn);
-      return rafCalls;
-    },
-    cancelAnimationFrame() { rafCallbacks = []; }
-  };
-
   const ctx = vm.createContext({
     document: doc,
-    window: win,
-    location: { pathname: '/c/conv-1' },
-    requestAnimationFrame: win.requestAnimationFrame,
-    cancelAnimationFrame: win.cancelAnimationFrame,
     setTimeout,
     clearTimeout,
     setInterval(handler, delay) { timers.set(handler, delay); return handler; },
@@ -849,10 +830,11 @@ test('memory-orb marks injected DOM roots and avoids redundant DOM mutations or 
   ctx.globalThis = ctx;
   vm.runInContext(orbSrc, ctx);
 
+  let openedTab = '';
   const guard = ctx.__agyCreateMemoryGuard({
     document: doc,
-    window: win,
     options: () => options,
+    openManagementTab: tab => { openedTab = tab; },
     hasModule: () => true,
     currentId: () => 'conv-1',
     isLanguageServerBusy: () => false,
@@ -876,31 +858,23 @@ test('memory-orb marks injected DOM roots and avoids redundant DOM mutations or 
   assert.equal(sampleCount, 1, 'manual and scheduled refresh share the in-flight request');
   assert.deepEqual([...timers.values()], [60_000]);
 
-  // Let initial wave settle to 0% CPU
-  let steps = 0;
-  while (rafCallbacks.length && steps++ < 400) {
-    const batch = rafCallbacks.splice(0);
-    for (const fn of batch) fn();
-  }
-  assert.equal(rafCallbacks.length, 0, 'wave animation should settle to idle');
+  // The pill lives in the composer strip, carries data-agy-powertools-root so MutationObserver ignores it, and opens the Memory panel
+  const pill = strip.children.find(c => c.dataset.testid === 'agy-memory-dock-pill');
+  assert.ok(pill, 'missing agy-memory-dock-pill');
+  assert.equal(pill.getAttribute('data-agy-powertools-root'), 'memory-guard');
+  assert.equal(body.children.length, 0, 'nothing floats over the page');
+  assert.equal(pill.children[1].textContent, '3.1G');
+  pill.onClick();
+  assert.equal(openedTab, 'memory');
 
-  // All floating roots must carry data-agy-powertools-root so MutationObserver ignores them
-  for (const testId of ['agy-memory-orb', 'agy-memory-toast', 'agy-memory-popover']) {
-    const el = body.children.find(c => c.dataset.testid === testId);
-    assert.ok(el, `missing ${testId}`);
-    assert.equal(el.getAttribute('data-agy-powertools-root'), 'memory-guard');
-  }
-
-  // A no-op sync() (as invoked by native-ui mount()) must perform zero DOM writes and zero rAF wakeups
+  // A no-op sync() (as invoked by native-ui mount()) must perform zero DOM writes
   textWrites = 0;
   titleWrites = 0;
   attrWrites = 0;
-  rafCalls = 0;
   guard.sync();
   assert.equal(textWrites, 0);
   assert.equal(titleWrites, 0);
   assert.equal(attrWrites, 0);
-  assert.equal(rafCalls, 0);
 
   options.memoryOrb = false;
   guard.sync();

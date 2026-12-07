@@ -10,12 +10,10 @@ test('memory-guard package manifest and settings schema stay aligned', () => {
   assert.deepEqual(manifest.clientScripts, ['memory-orb.js']);
   assert.deepEqual(MEMORY_GUARD_KEYS, [
     'memoryOrb',
-    'memoryOrbMode',
     'memoryOrbUnit',
     'memoryEcoCss',
     'memoryAutoCleanConsole'
   ]);
   assert.equal(MEMORY_GUARD_DEFAULTS.memoryOrb, true);
-  assert.equal(MEMORY_GUARD_DEFAULTS.memoryOrbMode, 'float');
   assert.equal(MEMORY_GUARD_DEFAULTS.memoryOrbUnit, 'gb');
 });
