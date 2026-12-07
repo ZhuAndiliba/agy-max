@@ -798,7 +798,7 @@ test('memory pill marks its injected DOM root and avoids redundant DOM mutations
       removeAttribute(k) { attrWrites++; attrs.delete(k); },
       appendChild(c) { c.parentElement = el; el.children.push(c); return c; },
       insertBefore(c) { c.parentElement = el; el.children.unshift(c); return c; },
-      addEventListener(type, fn) { if (type === 'click') el.onClick = fn; },
+      addEventListener(type, fn) { if (type === 'click') el.onClick = fn; if (type === 'contextmenu') el.onContextMenu = fn; },
       removeEventListener() {},
       querySelector() { return null; },
       remove() {}
@@ -831,6 +831,7 @@ test('memory pill marks its injected DOM root and avoids redundant DOM mutations
   vm.runInContext(orbSrc, ctx);
 
   let openedTab = '';
+  let boostCalls = 0;
   const guard = ctx.__agyCreateMemoryGuard({
     document: doc,
     options: () => options,
@@ -839,7 +840,7 @@ test('memory pill marks its injected DOM root and avoids redundant DOM mutations
     currentId: () => 'conv-1',
     isLanguageServerBusy: () => false,
     uiText: zh => zh,
-    request: async () => (++sampleCount, {
+    request: async method => method === 'memory.boost' ? (++boostCalls, { ok: true }) : (++sampleCount, {
       ok: true,
       updatedAtMs: 1000,
       totalMb: 3200,
@@ -858,13 +859,16 @@ test('memory pill marks its injected DOM root and avoids redundant DOM mutations
   assert.equal(sampleCount, 1, 'manual and scheduled refresh share the in-flight request');
   assert.deepEqual([...timers.values()], [60_000]);
 
-  // The pill lives in the composer strip, carries data-agy-powertools-root so MutationObserver ignores it, and opens the Memory panel
+  // The pill lives in the composer strip, carries data-agy-powertools-root so MutationObserver ignores it; click frees memory, right-click opens the Memory panel
   const pill = strip.children.find(c => c.dataset.testid === 'agy-memory-dock-pill');
   assert.ok(pill, 'missing agy-memory-dock-pill');
   assert.equal(pill.getAttribute('data-agy-powertools-root'), 'memory-guard');
   assert.equal(body.children.length, 0, 'nothing floats over the page');
   assert.equal(pill.children[1].textContent, '3.1G');
-  pill.onClick();
+  await pill.onClick();
+  assert.equal(boostCalls, 1);
+  assert.equal(openedTab, '');
+  pill.onContextMenu({ preventDefault() {} });
   assert.equal(openedTab, 'memory');
 
   // A no-op sync() (as invoked by native-ui mount()) must perform zero DOM writes

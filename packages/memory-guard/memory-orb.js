@@ -124,7 +124,7 @@
         dockPillBtn.type = 'button';
         dockPillBtn.className = 'agy-mem-dock-pill';
         dockPillBtn.dataset.testid = 'agy-memory-dock-pill';
-        dockPillBtn.title = uiText('打开内存优化面板', 'Open Memory panel');
+        dockPillBtn.title = uiText('点击清理内存，右键打开内存面板', 'Click to free memory, right-click for the Memory panel');
         dockPillBtn.setAttribute('data-agy-powertools-root', 'memory-guard');
         dockDotEl = doc.createElement('span');
         dockDotEl.style.cssText = 'width:7px;height:7px;border-radius:9999px;flex:none;background:#10b981';
@@ -136,7 +136,11 @@
         dockPillBtn.appendChild(dockDotEl);
         dockPillBtn.appendChild(dockLabelEl);
         dockPillBtn.appendChild(dockBadgeEl);
-        dockPillBtn.addEventListener?.('click', () => env.openManagementTab?.('memory'));
+        dockPillBtn.addEventListener?.('click', () => triggerBoost());
+        dockPillBtn.addEventListener?.('contextmenu', e => {
+          e.preventDefault?.();
+          env.openManagementTab?.('memory');
+        });
       }
       if (dockPillBtn.parentElement !== stripRight) {
         stripRight.insertBefore(dockPillBtn, stripRight.firstChild);
