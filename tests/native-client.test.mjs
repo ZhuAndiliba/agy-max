@@ -1330,6 +1330,14 @@ test('installRequestOverrides fails soft when conversation service is unmounted 
   assert.equal(rebuiltPayloads.length, 1);
   assert.equal(rebuiltPayloads[0].cascadeConfig.checkpointConfig.maxTokenLimit, 500000);
 
+  // A new service copied from the wrapped one already carries our wrapper; it must not become the "native" send (RangeError loop)
+  const copiedService = { ...rebuiltService };
+  currentElement = { '__reactFiber$copied': { tag: 10, type: {}, memoizedProps: { value: copiedService }, return: null } };
+  adapter.ensureRequestHook(currentElement);
+  await copiedService.sendUserCascadeMessage({ cascadeId: 'conv-copied', items: [{ chunk: { case: 'text', value: 'after-copy' } }] });
+  assert.equal(rebuiltPayloads.length, 2);
+  assert.equal(rebuiltPayloads[1].cascadeConfig.checkpointConfig.maxTokenLimit, 500000);
+
   adapter.dispose();
   assert.equal(context.sjc, nativeResolve);
   assert.equal(context.Yyc, nativeSegment);
