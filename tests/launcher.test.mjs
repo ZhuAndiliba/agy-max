@@ -75,11 +75,24 @@ test('Linux desktop launcher override patches and restores cleanly in sandbox', 
   }
 });
 
+test('macOS launcher app uses the bundled agy-max icon by default', () => {
+  const root = mkdtempSync(join(tmpdir(), 'agy-launcher-mac-icon-'));
+  try {
+    const home = join(root, 'home'), dataDir = join(root, 'data');
+    const res = configureLaunchers({ home, dataDir, platform: 'darwin', sandbox: true });
+    const iconPath = join(home, 'Applications', 'Antigravity (Max).app', 'Contents', 'Resources', 'icon.icns');
+    assert.equal(res.iconConfigured, true);
+    assert.deepEqual(readFileSync(iconPath), readFileSync(new URL('../assets/launcher.icns', import.meta.url)));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('macOS launcher app copies source icon when available, clears stale icon when absent, and removes on restore', () => {
   const root = mkdtempSync(join(tmpdir(), 'agy-launcher-mac-'));
   try {
     const home = join(root, 'home'), dataDir = join(root, 'data');
-    const res = configureLaunchers({ home, dataDir, platform: 'darwin', sandbox: true });
+    const res = configureLaunchers({ home, dataDir, platform: 'darwin', sandbox: true, macIconPath: '' });
     const appDir = join(home, 'Applications', 'Antigravity (Max).app');
     const plistPath = join(appDir, 'Contents', 'Info.plist');
     const iconPath = join(appDir, 'Contents', 'Resources', 'icon.icns');
@@ -95,7 +108,7 @@ test('macOS launcher app copies source icon when available, clears stale icon wh
     writeFileSync(join(sourceApp, 'Contents', 'Info.plist'), '<plist><dict><key>CFBundleIconFile</key><string>CustomIcon</string></dict></plist>', 'utf8');
     writeFileSync(join(sourceApp, 'Contents', 'Resources', 'CustomIcon.icns'), 'FAKE_ICNS', 'utf8');
 
-    const withIcon = configureLaunchers({ home, dataDir, platform: 'darwin', sandbox: true });
+    const withIcon = configureLaunchers({ home, dataDir, platform: 'darwin', sandbox: true, macIconPath: '' });
     assert.equal(withIcon.iconConfigured, true);
     assert.equal(withIcon.macApp, appDir);
     assert.equal(readFileSync(iconPath, 'utf8'), 'FAKE_ICNS');
@@ -103,7 +116,7 @@ test('macOS launcher app copies source icon when available, clears stale icon wh
     assert.ok(readFileSync(join(appDir, 'Contents', 'MacOS', 'launcher'), 'utf8').includes(sourceApp.replace(/(["\\$`])/g, '\\$1')));
 
     rmSync(sourceApp, { recursive: true, force: true });
-    const withoutIcon = configureLaunchers({ home, dataDir, platform: 'darwin', sandbox: true });
+    const withoutIcon = configureLaunchers({ home, dataDir, platform: 'darwin', sandbox: true, macIconPath: '' });
     assert.equal(withoutIcon.iconConfigured, false);
     assert.equal(existsSync(iconPath), false);
     assert.equal(readFileSync(plistPath, 'utf8').includes('CFBundleIconFile'), false);
