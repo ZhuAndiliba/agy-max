@@ -1,11 +1,18 @@
 {
   "id": "ssh-remote",
-  "version": "1.4.7",
+  "version": "1.4.8",
   "coreRange": ">=1.4.7",
   "defaultInstalled": true,
-  "displayName": { "zh-CN": "顶栏服务器标签页", "en": "Top-Bar SSH Server Tabs" },
+  "displayName": {
+    "zh-CN": "顶栏服务器标签页",
+    "en": "Top-Bar SSH Server Tabs"
+  },
   "serverEntry": "./service.mjs",
   "settingsSchema": "./settings.mjs",
-  "inlineModuleScripts": ["native-ssh-paste.mjs"],
-  "clientScripts": ["native-ssh-tabs.js"]
+  "inlineModuleScripts": [
+    "native-ssh-paste.mjs"
+  ],
+  "clientScripts": [
+    "native-ssh-tabs.js"
+  ]
 }

@@ -1,11 +1,20 @@
 {
   "id": "telemetry",
-  "version": "1.4.7",
-  "coreRange": ">=1.4.6",
+  "version": "1.4.8",
+  "coreRange": ">=1.4.8",
   "defaultInstalled": true,
-  "displayName": { "zh-CN": "统计与额度", "en": "Telemetry & Quota" },
+  "displayName": {
+    "zh-CN": "统计与额度",
+    "en": "Telemetry & Quota"
+  },
   "serverEntry": "./service.mjs",
   "settingsSchema": "./settings.mjs",
-  "clientHelpers": ["dashboard.mjs", "cache.mjs", "account-helpers.mjs"],
-  "clientScripts": ["calendar-vendor.js"]
+  "clientHelpers": [
+    "dashboard.mjs",
+    "cache.mjs",
+    "account-helpers.mjs"
+  ],
+  "clientScripts": [
+    "calendar-vendor.js"
+  ]
 }

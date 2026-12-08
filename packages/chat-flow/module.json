@@ -1,10 +1,22 @@
 {
   "id": "chat-flow",
-  "version": "1.4.7",
+  "version": "1.4.8",
   "coreRange": ">=1.4.7",
   "defaultInstalled": true,
-  "displayName": { "zh-CN": "对话交互增强", "en": "Chat Flow Enhancements" },
+  "displayName": {
+    "zh-CN": "对话交互增强",
+    "en": "Chat Flow Enhancements"
+  },
   "serverEntry": "./service.mjs",
   "settingsSchema": "./settings.mjs",
-  "clientScripts": ["native-inline-images.js", "prism-workbench.js", "native-chat-tree.js", "native-beta-ai.js", "native-long-paste.js", "native-hd-image-paste.js", "native-queue-reorder.js", "native-reply-chips.js"]
+  "clientScripts": [
+    "native-inline-images.js",
+    "prism-workbench.js",
+    "native-chat-tree.js",
+    "native-beta-ai.js",
+    "native-long-paste.js",
+    "native-hd-image-paste.js",
+    "native-queue-reorder.js",
+    "native-reply-chips.js"
+  ]
 }

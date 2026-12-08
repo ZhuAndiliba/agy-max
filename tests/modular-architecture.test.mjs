@@ -703,7 +703,7 @@ test('coreRange is enforced at install and load time', async () => {
     await assert.rejects(() => oldCore.installModule('i18n', { preferSeed: true }), /核心版本 >=1\.4\.0/);
 
     const v145Core = makeRegistry(s, { version: '1.4.5' });
-    await assert.rejects(() => v145Core.installModule('telemetry', { preferSeed: true }), /核心版本 >=1\.4\.6/);
+    await assert.rejects(() => v145Core.installModule('telemetry', { preferSeed: true }), /核心版本 >=1\.4\.8/);
 
     // These modules call core APIs first shipped in 1.4.7.
     const v146Core = makeRegistry(s, { version: '1.4.6' });
@@ -711,7 +711,11 @@ test('coreRange is enforced at install and load time', async () => {
       await assert.rejects(() => v146Core.installModule(id, { preferSeed: true }), /核心版本 >=1\.4\.7/);
     }
     assert.equal(existsSync(join(s.dataDir, 'modules', 'optics')), false);
-    await v146Core.installModule('telemetry', { preferSeed: true });
+    await v146Core.installModule('i18n', { preferSeed: true });
+
+    // telemetry imports lib/safety-log.mjs first shipped in 1.4.8.
+    const v147Core = makeRegistry(s, { version: '1.4.7' });
+    await assert.rejects(() => v147Core.installModule('telemetry', { preferSeed: true }), /核心版本 >=1\.4\.8/);
   } finally {
     s.clean();
   }

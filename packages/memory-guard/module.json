@@ -1,6 +1,6 @@
 {
   "id": "memory-guard",
-  "version": "1.4.7",
+  "version": "1.4.8",
   "coreRange": ">=1.4.7",
   "defaultInstalled": true,
   "displayName": {
@@ -10,5 +10,7 @@
   },
   "serverEntry": "./service.mjs",
   "settingsSchema": "./settings.mjs",
-  "clientScripts": ["memory-orb.js"]
+  "clientScripts": [
+    "memory-orb.js"
+  ]
 }

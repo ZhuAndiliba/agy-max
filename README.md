@@ -28,7 +28,7 @@
   </p>
 </div>
 
-v1.4.7 可以在 Antigravity 里查看服务器资源、修改远端文件、同步选中的 Skill，再把结果下载回来。回到对话里，可以拖动待发消息，点一下后续建议就能开始写下一条。 [完整 v1.4.7 发布说明](docs/releases/v1.4.7.md#中文)
+v1.4.8 已适配 Antigravity 2.39.0，修复在线更新代理与旧状态提示，并支持由 Google Drive 持久化的 Colab 云端 GPU 主机与 Carbon 额度池校准。[完整 v1.4.8 发布说明](docs/releases/v1.4.8.md#中文)
 
 Colab SSH 主机：把 Colab 当作临时 GPU 主机，使用 Google Drive 保存工作目录、检查点与结果，默认手动关机。[使用说明与换机恢复](docs/colab-workspace.md)。
 
@@ -186,6 +186,15 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
 ---
 
 ## 更新日志
+
+### v1.4.8
+
+- **Antigravity 2.39.0 兼容** 在内存中无损解封 2.39.0 `/main.js` 的外层 IIFE 闭包隔离，同步适配附件粘贴与默认深浅色主题联动；窗口先于调试连接打开时自动执行单次无缓存重载完成挂载。
+- **在线更新状态与代理** 修复降级面板每 3 秒被旧 `update-state.json` 覆盖成「更新失败，请稍后重试。」的问题；结束态 10 分钟自动归零，手动覆盖安装清理残留状态，检查与下载更新统一走插件及系统环境代理。
+- **Colab 云端 GPU 主机** 顶栏支持连接由 Google Drive 持久化的 Colab 运行时，保存 `~/workspace` 工作目录、独立 Python 环境、对话记录与登录态，默认手动关机并带刷盘保护，同时显示算力余额。[使用说明](docs/colab-workspace.md)
+- **Carbon 额度校准与内存胶囊** 独立识别 `Carbon`、`Argon`、`Gemini` 与 `Claude/GPT` 额度池，校准单模型周额度估算并计入安全审查消耗；内存守护精简为输入框下方胶囊（左键清理、右键详情），修复发送包装器自循环（#114）与 SSH 升级窗口置顶（#113），换上新图标与 macOS 启动器专属图标。
+
+[完整 v1.4.8 发布说明](docs/releases/v1.4.8.md#中文)
 
 ### v1.4.7
 

@@ -1,11 +1,19 @@
 {
   "id": "optics",
-  "version": "1.4.7",
+  "version": "1.4.8",
   "coreRange": ">=1.4.7",
   "defaultInstalled": false,
-  "displayName": { "zh-CN": "主题", "zh-TW": "主題", "en": "Themes" },
+  "displayName": {
+    "zh-CN": "主题",
+    "zh-TW": "主題",
+    "en": "Themes"
+  },
   "serverEntry": "./service.mjs",
   "settingsSchema": "./settings.mjs",
-  "clientScripts": ["prism-optics.js"],
-  "dataFiles": ["optics-wallpaper.json"]
+  "clientScripts": [
+    "prism-optics.js"
+  ],
+  "dataFiles": [
+    "optics-wallpaper.json"
+  ]
 }

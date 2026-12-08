@@ -1,11 +1,20 @@
 {
   "id": "i18n",
-  "version": "1.4.7",
+  "version": "1.4.8",
   "coreRange": ">=1.4.0",
   "defaultInstalled": true,
-  "displayName": { "zh-CN": "多语言与市场汉化", "en": "Localization & Marketplace i18n" },
+  "displayName": {
+    "zh-CN": "多语言与市场汉化",
+    "en": "Localization & Marketplace i18n"
+  },
   "serverEntry": "./service.mjs",
   "settingsSchema": "./settings.mjs",
-  "clientHelpers": ["zh-tw.mjs"],
-  "clientScripts": ["ja-locale.js", "ko-locale.js", "native-i18n.js"]
+  "clientHelpers": [
+    "zh-tw.mjs"
+  ],
+  "clientScripts": [
+    "ja-locale.js",
+    "ko-locale.js",
+    "native-i18n.js"
+  ]
 }

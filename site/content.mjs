@@ -277,7 +277,7 @@ export const SITE_CONTENT = {
       copyCmdLabel: '复制命令',
       links: [
         { label: '前往 GitHub Releases 下载 ZIP', href: RELEASES_URL },
-        { label: 'v1.4.7 完整发布说明', href: `${REPO_URL}/blob/main/docs/releases/v1.4.7.md` },
+        { label: 'v1.4.8 完整发布说明', href: `${REPO_URL}/blob/main/docs/releases/v1.4.8.md` },
         { label: '阅读 Agent 安装规范', href: INSTALL_GUIDE_URL },
         { label: '查看 Prism 兼容说明', href: PRISM_DOC_URL }
       ]
@@ -288,8 +288,19 @@ export const SITE_CONTENT = {
       allReleasesLabel: '在 GitHub 查看全部版本',
       entries: [
         {
-          version: 'v1.4.7',
+          version: 'v1.4.8',
           tag: '最新',
+          title: 'Antigravity 2.39 兼容、Colab 云端工作区与 Carbon 额度校准',
+          highlights: [
+            '兼容 Antigravity 2.39.0 外层 IIFE 闭包打包：在内存中无损解封 /main.js 并同步适配附件粘贴与深浅色主题联动，窗口先于调试端口打开时自动执行单次无缓存重载挂载。',
+            '修复降级面板每 3 秒被历史残留的 update-state.json 刷回「更新失败，请稍后重试。」的问题；结束态 10 分钟自动归零，手动覆盖安装自动清理旧状态，在线检查与下载更新统一走插件与系统代理。',
+            '新增由 Google Drive 持久化的 Colab 云端 GPU 主机：挂载云端硬盘保存工作目录、独立 Python 环境、对话与登录态，默认手动关机并带刷盘保护，显示算力余额且可选空闲 30 分钟自动停机。',
+            '独立识别 Carbon 与 Argon 等额度池，按观测消耗校准单模型周额度估算并计入安全审查开销；内存守护精简为输入框下方胶囊（左键清理、右键详情），换上彩虹 A 字拱门新图标与 macOS 启动器专属图标。'
+          ]
+        },
+        {
+          version: 'v1.4.7',
+          tag: '',
           title: "远端文件与 Skill、可排序的对话队列和照片主题",
           highlights: [
             "在本机顶栏点「服务器管理」查看各机的 GPU、内存、磁盘和最近对话。「+ SSH 服务器」支持地址、端口、登录方式和跳板机。连接时显示当前步骤，失败可查看原因并重试。升级服务器时窗口照常可用，升级后不再丢失登录。",
@@ -690,7 +701,7 @@ export const SITE_CONTENT = {
       copyCmdLabel: 'Copy command',
       links: [
         { label: 'Download ZIP on GitHub Releases', href: RELEASES_URL },
-        { label: 'Full v1.4.7 release notes', href: `${REPO_URL}/blob/main/docs/releases/v1.4.7.md#english` },
+        { label: 'Full v1.4.8 release notes', href: `${REPO_URL}/blob/main/docs/releases/v1.4.8.md#english` },
         { label: 'Read Agent installation guide', href: INSTALL_GUIDE_URL },
         { label: 'View Prism compatibility notes', href: PRISM_DOC_URL }
       ]
@@ -701,8 +712,19 @@ export const SITE_CONTENT = {
       allReleasesLabel: 'View all releases on GitHub',
       entries: [
         {
-          version: 'v1.4.7',
+          version: 'v1.4.8',
           tag: 'Latest',
+          title: 'Antigravity 2.39 compatibility, Colab Drive workspaces, and Carbon quota calibration',
+          highlights: [
+            'Compatible with Antigravity 2.39.0 IIFE bundle isolation: unwraps /main.js in memory, updates media-paste and theme-seed hooks, and reloads once without cache when a window opened before CDP attached.',
+            'Stopped stale update-state.json failures from overwriting update-check results in the fallback pane, expired terminal states after 10 minutes, cleared leftover state on manual installs, and routed update checks and downloads through configured or environment proxies.',
+            'Added Google Drive-backed Colab SSH GPU hosts that persist ~/workspace, a dedicated Python venv, chats and sign-in state on Drive, with flush-checked manual shutdown by default, compute unit display and optional 30-minute idle auto-stop.',
+            'Distinguished Carbon and Argon quota pools with calibrated per-model weekly USD cap estimates and safety-review accounting; streamlined Memory Guard to a single under-composer pill and refreshed the plugin and macOS launcher icons.'
+          ]
+        },
+        {
+          version: 'v1.4.7',
+          tag: '',
           title: "Remote files and skills, a sortable chat queue, and photo themes",
           highlights: [
             "Open Servers in the local strip to inspect GPU, memory, disks and recent conversations. The add-server form supports jump hosts and multiple sign-in methods. Connection progress and errors appear directly in the strip. Upgrading a server no longer locks the window or loses its sign-in.",

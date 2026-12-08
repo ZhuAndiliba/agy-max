@@ -1,10 +1,16 @@
 {
   "id": "workspace-nav",
-  "version": "1.4.7",
+  "version": "1.4.8",
   "coreRange": ">=1.4.7",
   "defaultInstalled": true,
-  "displayName": { "zh-CN": "工作区与会话导航", "en": "Workspace & Navigation" },
+  "displayName": {
+    "zh-CN": "工作区与会话导航",
+    "en": "Workspace & Navigation"
+  },
   "serverEntry": "./service.mjs",
   "settingsSchema": "./settings.mjs",
-  "clientScripts": ["aux-file-tree.js", "sidebar-drawers.js"]
+  "clientScripts": [
+    "aux-file-tree.js",
+    "sidebar-drawers.js"
+  ]
 }

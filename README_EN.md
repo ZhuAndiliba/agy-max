@@ -28,7 +28,7 @@
   </p>
 </div>
 
-In v1.4.7 you can inspect a server, edit its files, sync selected skills and download the results from Antigravity. Back in chat, drag queued messages into order and turn a suggested next step into a draft. [Full v1.4.7 release notes](docs/releases/v1.4.7.md#english)
+v1.4.8 adds Antigravity 2.39.0 compatibility, proxy-aware in-app updates, Google Drive-backed Colab SSH GPU hosts, and Carbon quota pool calibration. [Full v1.4.8 release notes](docs/releases/v1.4.8.md#english)
 
 Colab SSH hosts: use Colab as a temporary SSH GPU host with its workspace, checkpoints and results persisted on Google Drive. Shutdown is manual by default. [Setup and runtime recovery guide (Chinese)](docs/colab-workspace.md).
 
@@ -186,6 +186,15 @@ Every setting applies live in **Antigravity Max -> Settings** and saves automati
 ---
 
 ## Changelog
+
+### v1.4.8
+
+- **Antigravity 2.39.0 compatibility** Unwraps the outer IIFE closure of `/main.js` in memory, updates media-paste and default light/dark theme seed hooks, and reloads once without cache when a window opened before CDP attached.
+- **Updater status and proxy routing** Stopped stale `update-state.json` failures from overwriting update-check results every 3 seconds, expired terminal update states after 10 minutes, cleared leftover state on manual installs, and routed update checks and downloads through configured or environment proxies.
+- **Colab SSH GPU hosts** Connect Colab runtimes from the SSH strip with `~/workspace`, a dedicated Python virtual environment, chats and sign-in state persisted on Google Drive, flush-checked manual shutdown by default, and compute unit balance display.
+- **Carbon quota calibration and memory pill** Distinguished `Carbon`, `Argon`, `Gemini` and `Claude/GPT` quota pools with calibrated per-model weekly USD cap estimates and safety-review accounting; streamlined Memory Guard to a single under-composer pill (#115), fixed send-wrapper self-loops (#114) and SSH upgrade window focus (#113), and refreshed the plugin and macOS launcher icons.
+
+[Full v1.4.8 release notes](docs/releases/v1.4.8.md#english)
 
 ### v1.4.7
 
