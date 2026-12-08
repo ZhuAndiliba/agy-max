@@ -231,7 +231,9 @@ export function createWindowRelay({
   syncRemote,
   prepareRemote,
   restartStaleServer,
-  // (host, stage): 'prepare' | 'connect' | 'window' | 'sync' | 'restart' | 'done', shown as the strip's progress bar.
+  // Google Colab runtimes (colab.mjs): started and mounted before anything connects to them.
+  colab = null,
+  // (host, stage): 'colab' | 'prepare' | 'connect' | 'window' | 'sync' | 'restart' | 'done', shown as the strip's progress bar.
   onProgress = () => {},
   hiddenHosts = () => [], // servers the user hid in the server manager; left out of the + SSH list
   sleep = ms => new Promise(r => setTimeout(r, ms))
@@ -362,8 +364,10 @@ export function createWindowRelay({
       }
     }
 
+    const colabHosts = new Map((colab?.describe() || []).map(item => [item.alias, item]));
     const tabs = visibleSaved.map(t => {
       const win = findHostWindow(t.host, windows);
+      const runtime = colabHosts.get(t.host);
       return {
         host: t.host,
         configFile: t.configFile || '',
@@ -373,7 +377,8 @@ export function createWindowRelay({
         ignoreAccount: Boolean(t.ignoreAccount),
         email: (win && emails.get(win.targetId)) || '',
         serverVersion: serverVersions.get(t.host) || '',
-        maxVersion: maxVersions.get(t.host) || ''
+        maxVersion: maxVersions.get(t.host) || '',
+        ...(runtime ? { colab: { gpu: runtime.gpu, running: runtime.running, mounting: runtime.mounting } } : {})
       };
     });
 
@@ -399,6 +404,16 @@ export function createWindowRelay({
         configFile: existing?.configFile || '',
         source: existing ? 'recent' : 'config',
         open: openHosts.has(c.alias)
+      });
+    }
+    for (const runtime of colabHosts.values()) {
+      candidateMap.set(runtime.alias, {
+        host: runtime.alias,
+        detail: `Colab ${runtime.gpu}`,
+        configFile: colab.configFor(runtime.alias),
+        source: 'colab',
+        colab: { gpu: runtime.gpu, running: runtime.running, mounting: runtime.mounting },
+        open: openHosts.has(runtime.alias)
       });
     }
 
@@ -467,7 +482,7 @@ export function createWindowRelay({
 
     closedUnpinnedHosts.delete(destHost);
     const savedEntry = tabsStore.list().find(t => t.host === destHost);
-    const resolvedConfigFile = configFile || savedEntry?.configFile || '';
+    const resolvedConfigFile = configFile || savedEntry?.configFile || colab?.configFor(destHost) || '';
     tabsStore.upsert(destHost, { configFile: resolvedConfigFile });
 
     let destWin = findHostWindow(destHost);
@@ -495,6 +510,16 @@ export function createWindowRelay({
       }
       if (!localWin) {
         throw new Error('未找到本地主窗口以发起原生 SSH 连接，请先点击「本机」打开主窗口');
+      }
+
+      // A Colab runtime is started, Drive mounted and its persistent data linked before anything connects.
+      if (colab?.isHost(destHost)) {
+        await colab.ensureRunning(destHost, () => onProgress(destHost, 'colab'));
+        const mount = await colab.ensureMounted(destHost);
+        if (mount?.failed) throw Error(mount.failed);
+        // Never connects without Drive: the runtime keeps nothing after it is gone.
+        if (mount?.needsConsent || mount?.pending) return { ok: true, host: destHost, needsDriveConsent: mount.needsConsent || '' };
+        await colab.prepareHost(destHost);
       }
 
       // Network setup first, so the server starts with the proxy when the host cannot reach Google itself.

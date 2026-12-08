@@ -6,6 +6,16 @@ import { promisify } from 'node:util';
 
 const execFileAsync = promisify(execFile);
 
+// Antigravity Max's own key, created on first use and shared by password-installed servers and Colab runtimes.
+export async function ensureMaxKey({ home = homedir(), platform = process.platform, execute = execFileAsync,
+  keygen = platform === 'win32' ? 'ssh-keygen.exe' : 'ssh-keygen' } = {}) {
+  const keyPath = join(home, '.ssh', 'agy-max_ed25519');
+  if (!existsSync(keyPath)) await execute(keygen, ['-q', '-t', 'ed25519', '-N', '', '-C', 'antigravity-max', '-f', keyPath], { windowsHide: true });
+  const publicKey = readFileSync(`${keyPath}.pub`, 'utf8').trim();
+  if (!/^ssh-ed25519 [A-Za-z0-9+/=]+ [\w.@-]+$/.test(publicKey)) throw Error('密钥文件异常');
+  return { keyPath, publicKey };
+}
+
 // Uses a pasted password once to install Antigravity Max's key, so later SSH work (tunnel, Max install) needs no prompt.
 // The password only reaches ssh through the askpass helper's environment; it is never written to disk or argv.
 export async function installSshKey({
@@ -13,10 +23,7 @@ export async function installSshKey({
   ssh = platform === 'win32' ? 'ssh.exe' : 'ssh', keygen = platform === 'win32' ? 'ssh-keygen.exe' : 'ssh-keygen'
 }) {
   if (typeof password !== 'string' || !password || password.length > 1024 || /[\r\n]/.test(password)) throw Error('密码格式无效');
-  const keyPath = join(home, '.ssh', 'agy-max_ed25519');
-  if (!existsSync(keyPath)) await execute(keygen, ['-q', '-t', 'ed25519', '-N', '', '-C', 'antigravity-max', '-f', keyPath], { windowsHide: true });
-  const publicKey = readFileSync(`${keyPath}.pub`, 'utf8').trim();
-  if (!/^ssh-ed25519 [A-Za-z0-9+/=]+ [\w.@-]+$/.test(publicKey)) throw Error('密钥文件异常');
+  const { keyPath, publicKey } = await ensureMaxKey({ home, platform, execute, keygen });
   const dir = mkdtempSync(join(tmpdir(), 'agy-max-askpass-'));
   try {
     // shortcut: the Windows .cmd askpass is untested on real Windows OpenSSH; verify there before relying on it.
