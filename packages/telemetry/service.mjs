@@ -74,6 +74,7 @@ export async function registerModule(bus, ctx) {
     { buildModelCacheTtlMap },
     { createPricingStore, estimateCost },
     { createQuotaTracker },
+    { createSafetyLogScanner },
     { estimateRequestsCost, summarizeSubagentSession },
     { computeSessionInputStamp, readConversationState }
   ] = await Promise.all([
@@ -81,12 +82,14 @@ export async function registerModule(bus, ctx) {
     importCoreLib('cache.mjs'),
     importCoreLib('pricing.mjs'),
     importCoreLib('quota.mjs'),
+    importCoreLib('safety-log.mjs'),
     importCoreLib('subagents.mjs'),
     importCoreLib('session-parser.mjs')
   ]);
 
   const pricing = createPricingStore(ctx.dataDir);
   const quota = createQuotaTracker(ctx.dataDir);
+  const safetyLogs = createSafetyLogScanner(ctx.dataDir);
   const remoteQuotas = new Map();
   const getRemoteQuota = sshHost => {
     const key = shortHash(sshHost);
@@ -310,13 +313,15 @@ export async function registerModule(bus, ctx) {
         { knownAccountCount: 1, planKey, recordTimeline: false }
       );
     }
+    const now = Date.now();
+    const safetyEvents = safetyLogs.eventsSince(now - 7 * 24 * 60 * 60 * 1000, now);
     return quota.observe(
       request.groups,
       usageDashboard(ctx.appDir, { force: true, cacheDir: ctx.dataDir }).requests,
       rates,
-      Date.now(),
+      now,
       request.accountKey,
-      { knownAccountCount: knownAccountCount(), planKey }
+      { knownAccountCount: knownAccountCount(), planKey, safetyEvents }
     );
   });
 }

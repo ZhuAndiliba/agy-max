@@ -600,10 +600,20 @@
       emit();
     }
 
-    async function handleSwitch(targetHost, configFile = '') {
+    async function handleSwitch(targetHost, configFile = '', gpu) {
       const normTarget = String(targetHost || '').trim();
       const curHost = data.currentHost || currentSshHostFromWindow();
       if (normTarget === curHost || switchingHost !== null) return;
+      const target = [...data.availableHosts, ...data.tabs].find(item => item.host === normTarget && item.colab);
+      if (!curHost && target?.colab && !target.open && !target.colab.running && gpu === undefined) {
+        popoverOpen = false;
+        contextMenu = null;
+        managerRect = null;
+        card = { host: normTarget, kind: 'boot', configFile: configFile || target.configFile, gpu: target.colab.gpu,
+          rect: doc?.querySelector?.('[data-testid="agy-ssh-tab-add"]')?.getBoundingClientRect?.() };
+        emit();
+        return;
+      }
       switchingHost = normTarget;
       if (failedHost === normTarget) failedHost = '';
       // A server whose window is not open yet takes a while: show the bar at once, the host reports the later steps.
@@ -616,8 +626,7 @@
       try {
         // The host allows 20 s of network setup, 40 s for the native connection and 4.5 s for the window;
         // a Colab runtime is started and its Drive mounted first, which may take a few minutes.
-        const isColab = [...data.availableHosts, ...data.tabs].some(item => item.host === normTarget && item.colab);
-        const res = await env.request('sshTabs.switch', { host: normTarget, configFile }, isColab ? 480000 : 90000);
+        const res = await env.request('sshTabs.switch', { host: normTarget, configFile, ...(gpu ? { gpu } : {}) }, target || gpu ? 900000 : 90000);
         // The runtime is up, but its Drive needs the user to allow access in the browser first.
         if (res?.needsDriveConsent !== undefined) {
           setProgress(normTarget, 'mount');
@@ -631,7 +640,7 @@
         // A card, not a toast: it stays until read, says why, and offers a retry.
         failedHost = normTarget;
         const anchor = doc?.querySelector?.('[data-testid="agy-ssh-tab-add"]');
-        card = { host: normTarget, kind: 'error', configFile, message: err?.message || String(err), rect: anchor?.getBoundingClientRect?.() };
+        card = { host: normTarget, kind: 'error', configFile, gpu, message: err?.message || String(err), rect: anchor?.getBoundingClientRect?.() };
         void refreshData();
       } finally {
         switchingHost = null;
@@ -876,7 +885,7 @@
         return [...known.values()];
       }, [data]);
 
-      const kindSeg = h('div', { className: 'agy-ssh-seg', role: 'radiogroup', 'aria-label': uiText('服务器类型', 'Server type') },
+      const kindSeg = env.isMac && !(data.currentHost || currentSshHostFromWindow()) && h('div', { className: 'agy-ssh-seg', role: 'radiogroup', 'aria-label': uiText('服务器类型', 'Server type') },
         [['ssh', uiText('普通 SSH 服务器', 'SSH server')], ['colab', 'Google Colab']].map(([value, label]) => h('button', {
           key: value,
           type: 'button',
@@ -1069,6 +1078,10 @@
       const [gpu, setGpu] = R.useState('A100');
       const [highMem, setHighMem] = R.useState(false);
       const [driveFolder, setDriveFolder] = R.useState('');
+      const [rcloneRemote, setRcloneRemote] = R.useState(undefined);
+      const [keepSignIn, setKeepSignIn] = R.useState(undefined);
+      const [installRequirements, setInstallRequirements] = R.useState(undefined);
+      const [autoStop, setAutoStop] = R.useState(false);
       const [name, setName] = R.useState('');
       const [busy, setBusy] = R.useState(''); // '' | 'check' | 'install' | 'login' | 'code' | 'save' | 'connect'
       const [errMsg, setErrMsg] = R.useState('');
@@ -1077,8 +1090,12 @@
       // The folder is fixed once the host exists: changing it moves nothing, it just points elsewhere.
       const existing = knownHosts.find(item => item.host === alias && item.colab);
       R.useEffect(() => {
-        if (existing?.driveFolder && !driveFolder) setDriveFolder(existing.driveFolder);
-      }, [existing?.driveFolder]);
+        if (existing?.colab.driveFolder) setDriveFolder(existing.colab.driveFolder);
+        setRcloneRemote(existing?.colab.rcloneRemote);
+        setKeepSignIn(existing?.colab.keepSignIn);
+        setInstallRequirements(existing?.colab.installRequirements);
+        setAutoStop(existing?.colab.autoStop === true);
+      }, [existing?.host]);
 
       const run = async (step, work) => {
         setBusy(step);
@@ -1114,10 +1131,10 @@
         setBusy(connect ? 'connect' : 'save');
         setErrMsg('');
         try {
-          const saved = await env.request('colab.save', { alias, gpu, highMem, driveFolder }, 30000);
+          const saved = await env.request('colab.save', { alias, gpu, highMem, driveFolder, rcloneRemote, keepSignIn, installRequirements, autoStop }, 30000);
           await refreshData();
           onClose();
-          if (connect) void handleSwitch(saved.alias, saved.configFile);
+          if (connect) void handleSwitch(saved.alias, saved.configFile, gpu);
           else env.notify?.({
             title: uiText(`已保存 Colab 服务器 ${saved.alias}`, `Saved Colab server ${saved.alias}`),
             message: uiText('在「+ SSH」的列表里点一下就会开机并连接', 'Pick it from the + SSH list to start and connect')
@@ -1259,9 +1276,21 @@
                   onChange: ev => { setDriveFolder(ev.target.value); setErrMsg(''); }
                 }),
                 h('span', { className: 'agy-ssh-hint' }, uiText(
-                  '代码、结果和对话记录都留在这个文件夹里，关机不会丢。只能是你 Colab 账号自己的 Drive。',
-                  'Code, results and conversations stay in this folder across runtimes. It is always the Colab account\'s own Drive.'
+                  '连接后打开 ~/workspace 即可访问。代码、数据和结果保存在 Drive，Python 环境在新机器上重建。',
+                  'Open ~/workspace after connecting. Code, data and results stay on Drive; Python is rebuilt on each new runtime.'
                 ))),
+              h('details', null,
+                h('summary', null, uiText('高级选项', 'Advanced options')),
+                h('div', { className: 'agy-ssh-field' },
+                  h('label', { htmlFor: 'agy-colab-rclone' }, uiText('本机 rclone remote（可选）', 'Local rclone remote (optional)')),
+                  h('input', { id: 'agy-colab-rclone', className: 'agy-ssh-pop-input', value: rcloneRemote || '', onChange: ev => setRcloneRemote(ev.target.value), autoComplete: 'off' }),
+                  h('span', { className: 'agy-ssh-hint' }, uiText('留空使用官方挂载。此选项需要运行时支持通用 FUSE；运行时上的程序可以访问你授权的 remote。', 'Leave blank for the official mount. This option needs FUSE support; programs on the runtime can access the remote you authorize.'))),
+                option(keepSignIn === true, setKeepSignIn, uiText('记住远端 Antigravity 登录', 'Remember remote Antigravity sign-in'),
+                  uiText('正常关机时存到这台 Mac 的钥匙串，不放进 Drive。', 'Saves to this Mac’s Keychain on orderly shutdown, never to Drive.'), 'agy-colab-keep-signin'),
+                option(installRequirements === true, setInstallRequirements, uiText('启动时安装 requirements.txt', 'Install requirements.txt at startup'),
+                  uiText('只对可信项目启用。安装到临时盘，终端自动使用该环境。', 'For trusted projects. Installs on the temporary disk; terminals use this environment automatically.'), 'agy-colab-install-requirements'),
+                option(autoStop, setAutoStop, uiText('空闲 30 分钟后自动释放', 'Release after 30 idle minutes'),
+                  uiText('默认关闭，由你手动关机。开启后仅在无窗口、无后台任务时释放。', 'Off by default: shut down manually. When enabled, requires no open window or background work.'), 'agy-colab-auto-stop')),
               h('div', { className: 'agy-ssh-field', style: { marginTop: 4 } },
                 h('label', { htmlFor: 'agy-colab-name' }, uiText('在列表里叫什么', 'Name in the list')),
                 h('input', {
@@ -1581,6 +1610,7 @@
     function HostCard({ info }) {
       const [working, setWorking] = R.useState(false);
       const [error, setError] = R.useState('');
+      const [gpu, setGpu] = R.useState(info.gpu || 'T4');
       const { uiText } = env;
       const tab = data.tabs.find(item => item.host === info.host) || { host: info.host };
       const curHost = data.currentHost || currentSshHostFromWindow();
@@ -1588,6 +1618,23 @@
       const canAct = !curHost || curHost === info.host;
       const isAccount = info.kind === 'account';
       const close = () => { card = null; emit(); };
+      if (info.kind === 'boot') {
+        const title = uiText(`启动 ${info.host}`, `Start ${info.host}`);
+        return h(R.Fragment, null,
+          h('div', { className: 'agy-ssh-popover-mask', onClick: close }),
+          h('form', { className: 'agy-ssh-popover', role: 'dialog', 'aria-label': title,
+            style: { top: `${(info.rect?.bottom || STRIP_H) + 8}px`, left: `${Math.min(Math.max(12, info.rect?.left || 12), Math.max(12, (win?.innerWidth || 1280) - 356))}px` },
+            onSubmit: ev => { ev.preventDefault(); void handleSwitch(info.host, info.configFile, gpu); },
+            onKeyDown: ev => { if (ev.key === 'Escape') close(); }
+          },
+            h('strong', null, title),
+            h('select', { className: 'agy-ssh-pop-input', 'aria-label': 'GPU', autoFocus: true, value: gpu, onChange: ev => setGpu(ev.target.value) },
+              ['T4', 'L4', 'A100', 'H100', 'G4'].map(id => h('option', { value: id, key: id }, id))),
+            h('div', { className: 'agy-ssh-card-note' }, uiText('这次选择不改变默认 GPU，也不改变 Drive 工作目录。', 'This selection does not change your default GPU or Drive folder.')),
+            h('button', { className: 'agy-ssh-pop-btn', type: 'submit' }, uiText('开机并连接', 'Start and connect'))
+          )
+        );
+      }
       if (info.kind === 'error') {
         const [summary, ...detail] = String(info.message || '').split('\n');
         const title = info.host
@@ -1610,7 +1657,7 @@
             detail.length > 0 && h('pre', { className: 'agy-ssh-card-detail' }, detail.join('\n')),
             h('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: 6 } },
               h('button', { type: 'button', className: 'agy-ssh-btn-ghost', onClick: close }, uiText('知道了', 'Dismiss')),
-              h('button', { type: 'button', className: 'agy-ssh-pop-btn', autoFocus: true, onClick: () => { close(); void handleSwitch(info.host, info.configFile || ''); } }, uiText('重试', 'Retry'))
+              h('button', { type: 'button', className: 'agy-ssh-pop-btn', autoFocus: true, onClick: () => { close(); void handleSwitch(info.host, info.configFile || '', info.gpu); } }, uiText('重试', 'Retry'))
             )
           )
         );
@@ -1631,12 +1678,12 @@
           },
             h('strong', { style: { fontSize: 13 } }, uiText('这台 Colab 机器要接上你的 Google Drive', 'This Colab runtime needs your Google Drive')),
             h('div', { className: 'agy-ssh-card-note' }, uiText(
-              '浏览器里已经打开 Google 的授权页：选你登录 Colab 的那个账号，点「允许」，然后回到这里点「已允许，继续」。挂的只能是这个账号自己的 Drive；每开一台新机器都要点一次，这是 Google 的规定。',
-              'The Google consent page is open in your browser: pick the account you signed in to Colab with, click Allow, then press "Allowed, continue" here. It always mounts that account\'s own Drive; Google asks once per runtime.'
+              '在浏览器选你登录 Colab 的账号，点「允许」，再回这里点「已允许，继续」。每次开新机器都要授权一次。点「稍后」不会关机，仍可能扣额度。',
+              'The Google consent page is open in your browser: pick the account you signed in to Colab with, click Allow, then press "Allowed, continue" here. It always mounts that account\'s own Drive; Google asks once per runtime. The runtime keeps billing if you dismiss this card.'
             )),
             h('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: 6 } },
               h('button', { type: 'button', className: 'agy-ssh-tab', onClick: () => { if (info.url) openExternal(info.url); } }, uiText('再打开授权页', 'Open the page again')),
-              // Leaving the card is allowed: the runtime it started is released by the idle sweep if left alone.
+              // Dismissing authorization does not stop the paid runtime.
               h('button', { type: 'button', className: 'agy-ssh-tab', onClick: () => { if (progress?.host === info.host && progress.stage === 'mount') progress = null; close(); } }, uiText('稍后', 'Later')),
               h('button', { type: 'button', className: 'agy-ssh-pop-btn', autoFocus: true, onClick: () => void continueDriveMount(info.host) }, uiText('已允许，继续', 'Allowed, continue'))
             )
@@ -1663,20 +1710,20 @@
       const colabView = info.kind === 'colab' && {
         title: uiText(`Colab 机器 ${info.host}`, `Colab runtime ${info.host}`),
         rows: [
-          ['GPU', runtime.gpu || '—'],
+          ['GPU', runtime.activeGpu || runtime.gpu || '—'],
           [uiText('状态', 'State'), runtime.running ? uiText('运行中', 'Running') : uiText('未开机', 'Stopped')],
           [uiText('已运行', 'Uptime'), runtime.running && runtime.startedAt ? formatDuration(Date.now() - runtime.startedAt) : '—'],
-          ['Drive', runtime.driveFolder || `agy-max/${info.host}`],
-          [uiText('额度', 'Units'), usage
-            ? uiText(`剩 ${formatCu(usage.balance)} CU，约 ${Number(usage.ratePerHour || 0).toFixed(1)} CU/小时`, `${formatCu(usage.balance)} left, ${Number(usage.ratePerHour || 0).toFixed(1)}/h`)
+          ['Drive', `/content/drive/MyDrive/${runtime.driveFolder || `agy-max/${info.host}`}`],
+          [uiText('账号额度', 'Account units'), usage
+            ? uiText(`剩 ${formatCu(usage.balance)} CU，合计 ${Number(usage.ratePerHour || 0).toFixed(1)} CU/小时`, `${formatCu(usage.balance)} left, ${Number(usage.ratePerHour || 0).toFixed(1)}/h total`)
             : '—']
         ],
-        note: uiText('不关机会一直扣额度；窗口关掉、GPU 空闲 30 分钟后会自动关机。关机后本机磁盘清空，Drive 上的东西还在。',
-          'A running runtime keeps using compute units; it stops by itself 30 minutes after its windows close with the GPU idle. Stopping wipes the local disk, not Drive.'),
+        note: uiText('关窗口不会立即关机。能确认连续 30 分钟闲置时会自动释放；查不清就保持运行并可能继续扣额度。手动关机也会先确认 Drive 写完。',
+          'Closing the window does not stop the runtime immediately. It releases after 30 confirmed idle minutes. If the check is inconclusive it keeps running and may still cost units. Manual stop also flushes Drive first.'),
         primary: !canAct
           ? [uiText('切换过去', 'Switch there'), () => { close(); void handleSwitch(info.host, tab.configFile); }]
           : runtime.running
-            ? [working ? uiText('关机中…', 'Stopping…') : uiText('关机并释放', 'Stop and release'), () => void act('colab.stop', { host: info.host }, 120000), true]
+            ? [working ? uiText('正在写完 Drive 并关机…', 'Flushing Drive and stopping…') : uiText('关机并释放', 'Stop and release'), () => void act('colab.stop', { host: info.host }, 360000), true]
             : [uiText('开机并连接', 'Start and connect'), () => { close(); void handleSwitch(info.host, tab.configFile); }],
         secondary: [uiText('关闭', 'Close'), close]
       };
@@ -2120,21 +2167,17 @@
     const onWindowFocus = () => { if (enabled) ensureOverlay(); void refreshData(); };
     win?.addEventListener('focus', onWindowFocus);
     globalThis.__agySshTabsRefresh = () => { void refreshData(); };
-    globalThis.__agyOpenSkillSync = host => openSkillSync(String(host || ''));
-    globalThis.__agySkillPrompt = info => { if (info?.host) { skillPrompt = { host: String(info.host), missing: Number(info.missing) || 0, total: Number(info.total) || 0 }; emit(); } };
-    globalThis.__agySshTabsProgress = update => setProgress(String(update?.host || ''), String(update?.stage || ''));
-    // Runtimes the host released for being idle; said here because the host cannot tell a toast.
-    globalThis.__agyColabStopped = hosts => {
-      if (!Array.isArray(hosts) || !hosts.length) return;
+    globalThis.__agyColabExpired = items => {
+      if (!Array.isArray(items) || !items.length) return;
       env.notify?.({
-        title: env.uiText('已自动关掉闲置的 Colab 机器', 'Stopped an idle Colab runtime'),
-        message: env.uiText(
-          `${hosts.join('、')}：窗口已关、GPU 空闲 30 分钟，Drive 上的东西都还在。`,
-          `${hosts.join(', ')}: no window open and the GPU idle for 30 minutes. Everything on Drive is still there.`
-        )
+        title: env.uiText('Colab 运行时已结束', 'Colab runtime ended'),
+        message: items.map(({ alias, driveFolder }) => `${alias}: Drive / ${driveFolder}`).join('\n')
       });
       void refreshData();
     };
+    globalThis.__agyOpenSkillSync = host => openSkillSync(String(host || ''));
+    globalThis.__agySkillPrompt = info => { if (info?.host) { skillPrompt = { host: String(info.host), missing: Number(info.missing) || 0, total: Number(info.total) || 0 }; emit(); } };
+    globalThis.__agySshTabsProgress = update => setProgress(String(update?.host || ''), String(update?.stage || ''));
     globalThis.__agySshTabsUpgradeResult = result => env.notify?.({
       title: result.error
         ? env.uiText('远端安装或升级未完成', 'Remote installation or upgrade did not finish')
@@ -2168,6 +2211,7 @@
       disposed = true;
       enabled = false;
       if (globalThis.__agySshTabsRefresh) delete globalThis.__agySshTabsRefresh;
+      delete globalThis.__agyColabExpired;
       delete globalThis.__agySshTabsUpgradeResult;
       delete globalThis.__agyOpenSkillSync;
       delete globalThis.__agySkillPrompt;

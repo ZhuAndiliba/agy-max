@@ -83,9 +83,8 @@ test('egress tunnels reverse-forward the fixed remote port, reconnect after drop
   assert.equal(timers.length, 0, 'no restart after stopAll');
 });
 
-test('installing the SSH key keeps the password out of argv and leaves no askpass file behind', async () => {
+test('installing the SSH key creates .ssh on first use and keeps the password out of argv', async () => {
   const home = mkdtempSync(join(tmpdir(), 'agy-key-'));
-  mkdirSync(join(home, '.ssh'));
   const calls = [];
   try {
     const result = await installSshKey({

@@ -30,6 +30,8 @@
 
 v1.4.7 可以在 Antigravity 里查看服务器资源、修改远端文件、同步选中的 Skill，再把结果下载回来。回到对话里，可以拖动待发消息，点一下后续建议就能开始写下一条。 [完整 v1.4.7 发布说明](docs/releases/v1.4.7.md#中文)
 
+Colab SSH 主机：把 Colab 当作临时 GPU 主机，使用 Google Drive 保存工作目录、检查点与结果，默认手动关机。[使用说明与换机恢复](docs/colab-workspace.md)。
+
 <p align="center">
   <img src="docs/images/usage-overview.png" alt="用量概览" width="100%" />
 </p>

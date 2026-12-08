@@ -354,17 +354,18 @@ export function createWindowRelay({
     }
 
     const saved = tabsStore.list();
-    // Keep pinned tabs, currently open tabs, and any connecting tabs in the strip.
-    const visibleSaved = saved.filter(t => t.pinned || openHosts.has(t.host) || connectingHosts.has(t.host));
+    const colabHosts = new Map((colab?.describe() || []).map(item => [item.alias, item]));
+    const runningHosts = [...colabHosts.values()].filter(host => host.running).map(host => host.alias);
+    // A running Colab host needs a shutdown button even after its window closes.
+    const visibleSaved = saved.filter(t => t.pinned || openHosts.has(t.host) || connectingHosts.has(t.host) || colabHosts.get(t.host)?.running);
     const seen = new Set(visibleSaved.map(t => t.host));
-    for (const h of connectingHosts) {
+    for (const h of [...connectingHosts, ...runningHosts]) {
       if (!seen.has(h)) {
         visibleSaved.push({ host: h, configFile: '', pinned: false });
         seen.add(h);
       }
     }
 
-    const colabHosts = new Map((colab?.describe() || []).map(item => [item.alias, item]));
     const tabs = visibleSaved.map(t => {
       const win = findHostWindow(t.host, windows);
       const runtime = colabHosts.get(t.host);
@@ -378,7 +379,7 @@ export function createWindowRelay({
         email: (win && emails.get(win.targetId)) || '',
         serverVersion: serverVersions.get(t.host) || '',
         maxVersion: maxVersions.get(t.host) || '',
-        ...(runtime ? { colab: { gpu: runtime.gpu, running: runtime.running, mounting: runtime.mounting } } : {})
+        ...(runtime ? { colab: { gpu: runtime.gpu, ...(runtime.activeGpu ? { activeGpu: runtime.activeGpu } : {}), running: runtime.running, mounting: runtime.mounting, autoStop: runtime.autoStop === true, driveFolder: runtime.driveFolder, startedAt: runtime.startedAt, ...(runtime.rcloneRemote ? { rcloneRemote: runtime.rcloneRemote } : {}), ...(runtime.keepSignIn ? { keepSignIn: true } : {}), ...(runtime.installRequirements ? { installRequirements: true } : {}) } } : {})
       };
     });
 
@@ -412,7 +413,7 @@ export function createWindowRelay({
         detail: `Colab ${runtime.gpu}`,
         configFile: colab.configFor(runtime.alias),
         source: 'colab',
-        colab: { gpu: runtime.gpu, running: runtime.running, mounting: runtime.mounting },
+        colab: { gpu: runtime.gpu, ...(runtime.activeGpu ? { activeGpu: runtime.activeGpu } : {}), running: runtime.running, mounting: runtime.mounting, autoStop: runtime.autoStop === true, driveFolder: runtime.driveFolder, startedAt: runtime.startedAt, ...(runtime.rcloneRemote ? { rcloneRemote: runtime.rcloneRemote } : {}), ...(runtime.keepSignIn ? { keepSignIn: true } : {}), ...(runtime.installRequirements ? { installRequirements: true } : {}) },
         open: openHosts.has(runtime.alias)
       });
     }
@@ -451,7 +452,7 @@ export function createWindowRelay({
     return null;
   }
 
-  async function switchTo({ sourceTargetId, callerHost = '', targetHost = '', configFile = '' }) {
+  async function switchTo({ sourceTargetId, callerHost = '', targetHost = '', configFile = '', gpu }) {
     const wantLocal = !targetHost || targetHost === 'local';
     const destHost = wantLocal ? '' : validateDestination(targetHost);
     if (callerHost === destHost && sourceTargetId) {
@@ -480,9 +481,10 @@ export function createWindowRelay({
       return { ok: true, host: '' };
     }
 
+    if (colab?.isHost(destHost) && connectingHosts.has(destHost)) throw Error('这台 Colab 主机正在连接，请稍等。');
     closedUnpinnedHosts.delete(destHost);
     const savedEntry = tabsStore.list().find(t => t.host === destHost);
-    const resolvedConfigFile = configFile || savedEntry?.configFile || colab?.configFor(destHost) || '';
+    const resolvedConfigFile = colab?.configFor(destHost) || configFile || savedEntry?.configFile || '';
     tabsStore.upsert(destHost, { configFile: resolvedConfigFile });
 
     let destWin = findHostWindow(destHost);
@@ -512,13 +514,13 @@ export function createWindowRelay({
         throw new Error('未找到本地主窗口以发起原生 SSH 连接，请先点击「本机」打开主窗口');
       }
 
-      // A Colab runtime is started, Drive mounted and its persistent data linked before anything connects.
+      // The local window owns the paid start and handles the Drive consent URL.
       if (colab?.isHost(destHost)) {
-        await colab.ensureRunning(destHost, () => onProgress(destHost, 'colab'));
+        if (callerHost) throw Error('请在本机窗口开机或重新连接 Colab。');
+        await colab.ensureRunning(destHost, () => onProgress(destHost, 'colab'), gpu);
         const mount = await colab.ensureMounted(destHost);
-        if (mount?.failed) throw Error(mount.failed);
-        // Never connects without Drive: the runtime keeps nothing after it is gone.
-        if (mount?.needsConsent || mount?.pending) return { ok: true, host: destHost, needsDriveConsent: mount.needsConsent || '' };
+        if (mount.needsConsent) return { ok: true, host: destHost, needsDriveConsent: mount.needsConsent };
+        if (!mount.mounted) throw Error(mount.failed || 'Google Drive 尚未挂载');
         await colab.prepareHost(destHost);
       }
 
@@ -744,6 +746,7 @@ export function createWindowRelay({
     relogin,
     ignoreAccount,
     upgrade,
+    isInUse: host => connectingHosts.has(host) || Boolean(findHostWindow(host)),
     broadcastRefresh
   };
 }
