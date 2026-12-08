@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { COLAB_DRIVE_FLUSH } from '../packages/ssh-remote/colab-drive.mjs';
 
-test('official Drive flush distinguishes a lost mount from a confirmed unmount', () => {
+test('official Drive flush distinguishes a lost mount from a confirmed unmount', { skip: process.platform === 'win32' }, () => {
   const base = mkdtempSync(join(tmpdir(), 'agy-drive-flush-'));
   const content = join(base, 'content');
   const info = join(base, 'mountinfo');

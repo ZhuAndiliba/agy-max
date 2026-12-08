@@ -27,6 +27,7 @@ const AUTH_PROMPT = '\nTo authorize colab-cli, visit this URL in any browser:\n\
 const MOUNT_PROMPT = '\n[colab] REQUIRED: Google Drive Authorization needed.\nPlease visit:\n\nhttps://accounts.google.com/o/oauth2/v2/auth?access_type=offline&state=x\n\nPress Enter after you have granted access... ';
 const SESSIONS = '[colab] Pruned 1 stale local session(s).\n[colab-a100] gpu-a100-s-usw1b2-abc123 | Hardware: A100 | Shape: Standard | Variant: GPU\n[?] gpu-t4-s-usw1b2-orphan | Hardware: T4 | Shape: Standard | Variant: GPU\n';
 const hasSsh = spawnSync('ssh', ['-V']).status === 0;
+const posixOnly = process.platform === 'win32' && 'Colab SSH config requires POSIX paths';
 
 function fixture() {
   const root = mkdtempSync(join(tmpdir(), 'agy-colab-'));
@@ -84,7 +85,7 @@ test('the Colab CLI and uv are found where uv, pipx and Homebrew put them, even 
   }
 });
 
-test('generated ssh config: Antigravity hops through one shared connection that never starts a runtime itself', { skip: !hasSsh && 'needs ssh' }, () => {
+test('generated ssh config: Antigravity hops through one shared connection that never starts a runtime itself', { skip: posixOnly || (!hasSsh && 'needs ssh') }, () => {
   const f = fixture();
   try {
     const keyPath = join(f.home, '.ssh', 'agy-max_ed25519');
@@ -196,7 +197,17 @@ function fakeMount(f, state) {
   };
 }
 
-test('Colab hosts: sign-in, saving with a Drive folder, starting once, mounting, preparing and stopping', async () => {
+test('Colab status reports unsupported on Windows and Linux', async () => {
+  const f = fixture();
+  try {
+    assert.deepEqual(await createColab({ home: f.home, dataDir: f.dataDir, platform: 'win32' }).status(), { supported: false });
+    assert.deepEqual(await createColab({ home: f.home, dataDir: f.dataDir, platform: 'linux' }).status(), { supported: false });
+  } finally {
+    f.clean();
+  }
+});
+
+test('Colab hosts: sign-in, saving with a Drive folder, starting once, mounting, preparing and stopping', { skip: posixOnly }, async () => {
   const f = fixture();
   try {
     const calls = [];
@@ -211,7 +222,7 @@ test('Colab hosts: sign-in, saving with a Drive folder, starting once, mounting,
     state.signedIn = true;
     assert.equal((await colab.status()).balance, 723.54);
     assert.equal((await colab.status()).uv, true, 'the dialog may offer one-click install');
-    assert.deepEqual(await createColab({ home: f.home, dataDir: f.dataDir, env: { PATH: '' }, exists: () => false }).status(), { supported: true, installed: false, uv: false });
+    assert.deepEqual(await createColab({ home: f.home, dataDir: f.dataDir, platform: 'darwin', env: { PATH: '' }, exists: () => false }).status(), { supported: true, installed: false, uv: false });
     assert.deepEqual(await createColab({ home: f.home, dataDir: f.dataDir, platform: 'win32' }).status(), { supported: false });
     assert.deepEqual(await colab.installCli(), { supported: true, installed: true, signedIn: true, uv: true, balance: 723.54, ratePerHour: 1.76, assignments: 1 });
     assert.ok(calls.some(call => call.endsWith('tool install google-colab-cli')));
@@ -303,7 +314,7 @@ test('Colab hosts: sign-in, saving with a Drive folder, starting once, mounting,
   }
 });
 
-test('Drive mount: the consent link reaches the dialog, Enter releases it, and nothing connects unmounted', async () => {
+test('Drive mount: the consent link reaches the dialog, Enter releases it, and nothing connects unmounted', { skip: posixOnly }, async () => {
   const f = fixture();
   try {
     const state = { signedIn: true };
@@ -326,7 +337,7 @@ test('Drive mount: the consent link reaches the dialog, Enter releases it, and n
   }
 });
 
-test('drive mount is skipped when the runtime already has it', async () => {
+test('drive mount is skipped when the runtime already has it', { skip: posixOnly }, async () => {
   const f = fixture();
   try {
     const state = { signedIn: true, mounted: true };
@@ -339,7 +350,7 @@ test('drive mount is skipped when the runtime already has it', async () => {
   }
 });
 
-test('late Drive consent retries only the mount on the same runtime', async () => {
+test('late Drive consent retries only the mount on the same runtime', { skip: posixOnly }, async () => {
   const f = fixture();
   try {
     const state = {};
@@ -363,7 +374,7 @@ test('late Drive consent retries only the mount on the same runtime', async () =
   } finally { f.clean(); }
 });
 
-test('preparing a host links conversations without copying credentials or executable files', async () => {
+test('preparing a host links conversations without copying credentials or executable files', { skip: posixOnly }, async () => {
   const f = fixture();
   try {
     const scripts = [];
@@ -403,7 +414,7 @@ test('rclone copies only the selected Drive remote and requires a custom OAuth c
   assert.throws(() => colabRcloneConfig(text.replace('"refresh_token"', '"access_token"'), 'work'), /授权/);
 });
 
-test('rclone mounts the selected remote over pinned SSH and refuses to release without confirmed flush', async () => {
+test('rclone mounts the selected remote over pinned SSH and refuses to release without confirmed flush', { skip: posixOnly }, async () => {
   const f = fixture();
   try {
     const alias = 'rclone-test';
@@ -439,7 +450,7 @@ test('rclone mounts the selected remote over pinned SSH and refuses to release w
   } finally { f.clean(); }
 });
 
-test('remembered sign-in is sent only over a host-verified SSH session, via stdin', async () => {
+test('remembered sign-in is sent only over a host-verified SSH session, via stdin', { skip: posixOnly }, async () => {
   const f = fixture();
   try {
     const alias = 'remember';
@@ -476,7 +487,7 @@ test('remembered sign-in is sent only over a host-verified SSH session, via stdi
   } finally { f.clean(); }
 });
 
-test('idle release is opt-in and requires 30 observed minutes without activity or probe failure', async () => {
+test('idle release is opt-in and requires 30 observed minutes without activity or probe failure', { skip: posixOnly }, async () => {
   const f = fixture();
   try {
     const state = { idle: true };
@@ -507,7 +518,7 @@ test('idle release is opt-in and requires 30 observed minutes without activity o
   } finally { f.clean(); }
 });
 
-test('a running host holds one SSH child and prevents idle sleep only for its lifetime', async () => {
+test('a running host holds one SSH child and prevents idle sleep only for its lifetime', { skip: posixOnly }, async () => {
   const f = fixture();
   try {
     const calls = [];
