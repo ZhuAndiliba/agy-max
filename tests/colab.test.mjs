@@ -18,6 +18,7 @@ import {
   parseColabUsage,
   renderColabSshConfig
 } from '../packages/ssh-remote/colab.mjs';
+import { colabRcloneConfig } from '../packages/ssh-remote/colab-rclone.mjs';
 import { createRemoteMaxInstaller } from '../packages/ssh-remote/remote-max.mjs';
 import { createSshTabsStore, createWindowRelay } from '../packages/ssh-remote/window-relay.mjs';
 
@@ -52,7 +53,7 @@ function fixture() {
 }
 
 // The CLI's own store layout: json.dumps(..., indent=2), one top-level key per session.
-const writeStore = (file, names) => writeFileSync(file, JSON.stringify(Object.fromEntries(names.map(name => [name, { name, accelerator: 'A100' }])), null, 2));
+const writeStore = (file, names) => writeFileSync(file, JSON.stringify(Object.fromEntries(names.map(name => [name, { name, endpoint: `runtime-${name}`, accelerator: 'A100' }])), null, 2));
 
 test('Colab CLI output: balance, sign-in link, sessions and the reasons it gives', () => {
   assert.deepEqual(parseColabUsage(USAGE), { balance: 723.54, ratePerHour: 1.76, assignments: 1 });
@@ -98,10 +99,21 @@ test('generated ssh config: Antigravity hops through one shared connection that 
     const outer = resolved('colab-a100');
     assert.equal(outer.hostname, '127.0.0.1');
     assert.equal(outer.port, '2222');
-    assert.equal(outer.stricthostkeychecking, 'false', 'a new runtime has a new host key');
+    assert.equal(outer.stricthostkeychecking, 'true');
+    assert.equal(outer.userknownhostsfile, join(f.dataDir, 'colab-known-colab-a100'));
     assert.equal(outer.proxycommand, `ssh -F "${f.conf}" -W %h:%p ${COLAB_LINK_PREFIX}colab-a100`);
     const link = resolved(`${COLAB_LINK_PREFIX}colab-a100`);
     assert.equal(link.controlmaster, 'auto');
+    assert.equal(link.stricthostkeychecking, 'true');
+    assert.equal(link.hostkeyalias, outer.hostkeyalias);
+    assert.equal(link.userknownhostsfile, outer.userknownhostsfile);
+    assert.notEqual(link.controlpath, resolved(`${COLAB_LINK_PREFIX}colab-t4`).controlpath);
+    assert.match(link.controlpath, /agy-colab-v2-/);
+    writeFileSync(f.conf, renderColabSshConfig({
+      hosts: [{ alias: 'colab-a100' }], configPath: f.conf, storePath: f.store, colabPath: f.colabBin, keyPath, logPath: f.log,
+      endpoints: { 'colab-a100': { endpoint: 'new-runtime' } }
+    }));
+    assert.notEqual(link.controlpath, resolved(`${COLAB_LINK_PREFIX}colab-a100`).controlpath, 'a replacement runtime cannot reuse the old master');
     assert.equal(link.controlpersist, '600', 'Max holds the runtime open and releases it itself');
     assert.doesNotMatch(link.proxycommand, /--rm/, 'stopping is Max\'s decision, not ssh\'s');
 
@@ -118,7 +130,7 @@ test('generated ssh config: Antigravity hops through one shared connection that 
     writeStore(f.store, ['colab-a100']);
     run = connect();
     assert.equal(run.status, 0);
-    assert.equal(run.stdout.trim(), `--config ${f.store} ssh --proxy-mode -s colab-a100 -i ${keyPath}.pub`);
+    assert.equal(run.stdout.trim(), `--config ${f.store} ssh --proxy-mode --colab-internal-mode cmd -s colab-a100 -i ${keyPath}.pub`);
 
     assert.throws(() => renderColabSshConfig({ hosts: [], configPath: '/tmp/a"b', storePath: '/s', colabPath: '/c', keyPath: '/k', logPath: '/l' }), /不支持的字符/);
   } finally {
@@ -137,10 +149,17 @@ function fakeExecute(f, calls, state) {
     } else if (args.includes('usage')) {
       result = state.signedIn ? Promise.resolve({ stdout: USAGE }) : Promise.reject(Object.assign(Error('exit 1'), { stderr: AUTH_PROMPT }));
     } else if (args.includes('sessions')) {
-      result = Promise.resolve({ stdout: state.sessions ?? '' });
+      result = state.sessionsError ? Promise.reject(Error('network down')) : Promise.resolve({ stdout: state.sessions ?? '' });
     } else if (args.includes('new')) {
-      if (state.newError) result = Promise.reject(Object.assign(Error('exit 1'), { stderr: state.newError }));
-      else { writeStore(f.store, [args[args.indexOf('-s') + 1]]); result = Promise.resolve({ stdout: '' }); }
+      if (state.newError) {
+        if (state.sessionsAfterError) state.sessions = state.sessionsAfterError;
+        result = Promise.reject(Object.assign(Error('exit 1'), { stderr: state.newError }));
+      } else { writeStore(f.store, [args[args.indexOf('-s') + 1]]); result = Promise.resolve({ stdout: '' }); }
+    } else if (args.includes('exec')) {
+      const key = `AGY_HOST_KEY ${'ssh-' + 'ed25519'} ${'A'.repeat(68)} fixture\n`;
+      result = args.includes('125')
+        ? (state.flushError ? Promise.reject(Error('Drive upload did not finish')) : Promise.resolve({ stdout: state.flushUnconfirmed ? '' : 'AGY_DRIVE_FLUSHED\n' }))
+        : Promise.resolve({ stdout: key });
     } else if (args.includes('stop')) {
       writeStore(f.store, []);
       result = Promise.resolve({ stdout: '' });
@@ -152,10 +171,8 @@ function fakeExecute(f, calls, state) {
       const command = String(args.at(-1));
       const encoded = command.match(/echo ([A-Za-z0-9+/=]+) \| base64 -d/);
       const decoded = encoded ? Buffer.from(encoded[1], 'base64').toString('utf8') : command;
-      if (decoded.includes('nvidia-smi')) {
-        result = state.gpu == null
-          ? Promise.reject(Object.assign(Error('exit 255'), { stderr: 'unreachable' }))
-          : Promise.resolve({ stdout: `${state.gpu}\n` });
+      if (decoded.includes('/proc')) {
+        result = state.probeError ? Promise.reject(Error('probe failed')) : Promise.resolve({ stdout: command.endsWith(" 'baseline'") ? '["1:234:docker-init"]' : state.idle ? 'idle\n' : 'busy\n' });
       } else {
         result = Promise.resolve({ stdout: decoded.includes('mountpoint') && state.mounted ? 'yes\n' : 'no\n' });
       }
@@ -173,6 +190,7 @@ function fakeMount(f, state) {
     child.stderr = new PassThrough();
     child.kill = () => child.emit('close', null);
     child.stdin = { write: () => { state.continued = true; setImmediate(() => { child.stdout.write('[colab] Credentials propagated. Resuming mount...\nMounted at /content/drive\n'); child.emit('close', 0); }); } };
+    state.mounts = (state.mounts || 0) + 1;
     setImmediate(() => child.stderr.write(MOUNT_PROMPT));
     return child;
   };
@@ -203,6 +221,7 @@ test('Colab hosts: sign-in, saving with a Drive folder, starting once, mounting,
     await assert.rejects(colab.saveHost({ alias: `${COLAB_LINK_PREFIX}x`, gpu: 'A100' }), /名称/);
     await assert.rejects(colab.saveHost({ alias: 'gpu-box', gpu: 'V100' }), /GPU/);
     await assert.rejects(colab.saveHost({ alias: 'gpu-box', gpu: 'A100', driveFolder: '../escape' }), /Drive 文件夹/);
+    await assert.rejects(colab.saveHost({ alias: 'gpu-box', gpu: 'A100', driveFolder: '/absolute/path' }), /Drive 文件夹/);
     const saved = await colab.saveHost({ alias: 'colab-a100', gpu: 'A100', driveFolder: 'labs/a100' });
     assert.deepEqual(saved, { ok: true, alias: 'colab-a100', configFile: f.conf });
     assert.match(readFileSync(f.conf, 'utf8'), /^Host colab-a100$/m);
@@ -211,35 +230,74 @@ test('Colab hosts: sign-in, saving with a Drive folder, starting once, mounting,
     assert.equal(colab.driveRoot({ alias: 'colab-a100', driveFolder: 'labs/a100' }), '/content/drive/MyDrive/labs/a100');
     assert.equal(colab.describe()[0].running, false);
     assert.equal(colab.describe()[0].driveFolder, 'labs/a100');
+    await assert.rejects(colab.saveHost({ alias: 'another', gpu: 'A100', driveFolder: 'labs/a100' }), /另一台/);
+    await assert.rejects(colab.saveHost({ alias: 'colab-a100', gpu: 'T4', driveFolder: 'labs/other' }), /新建/);
 
     calls.length = 0;
     let started = 0;
+    state.sessionsError = true;
+    await assert.rejects(colab.ensureRunning('colab-a100', () => started++), /没有开新机器/);
+    assert.equal(calls.length, 1, 'no allocation when the existing sessions could not be checked');
+    state.sessionsError = false;
+    calls.length = 0;
     assert.equal(await colab.ensureRunning('colab-a100', () => started++), true);
     const link = `ssh -F ${f.conf} -o BatchMode=yes -o ConnectTimeout=60 ${COLAB_LINK_PREFIX}colab-a100 true`;
-    assert.deepEqual(calls.filter(call => !call.includes('-N')), [
+    assert.deepEqual(calls, [
       `${f.colabBin} --config ${f.store} sessions`,
       `${f.colabBin} --config ${f.store} new -s colab-a100 --gpu A100`,
+      `${f.colabBin} --config ${f.store} exec -s colab-a100 --timeout 20`,
       link
-    ], 'the account is reconciled first, then the runtime starts, then the one shared connection opens');
+    ], 'verify the runtime key before opening the single shared SSH connection');
     assert.equal(started, 1);
     assert.equal(colab.describe()[0].running, true);
     calls.length = 0;
     await colab.ensureRunning('colab-a100', () => started++);
-    assert.deepEqual(calls.filter(call => !call.includes('-N')), [`${f.colabBin} --config ${f.store} sessions`, link], 'a running runtime is reused');
+    assert.deepEqual(calls, [`${f.colabBin} --config ${f.store} sessions`, link], 'a running runtime is reused');
     assert.equal(started, 1);
     assert.equal(await colab.ensureRunning('autodl-4090'), false);
 
     calls.length = 0;
+    state.flushError = true;
+    await assert.rejects(colab.stop('colab-a100'), /已取消关机/);
+    assert.equal(calls.length, 1, 'a failed flush must not send a stop or close SSH');
+    assert.equal(colab.describe()[0].running, true);
+    calls.length = 0;
+    state.flushError = false;
+    state.flushUnconfirmed = true;
+    await assert.rejects(colab.stop('colab-a100'), /已取消关机/);
+    assert.equal(calls.length, 1, 'an exit code without confirmation is not enough');
+    calls.length = 0;
+    state.flushUnconfirmed = false;
     await colab.stop('colab-a100');
-    assert.equal(calls.some(call => call.includes('base64')), true, 'the last writes reach DriveFS before the runtime goes');
-    assert.deepEqual(calls.filter(call => !call.includes('base64')), [`ssh -F ${f.conf} -O exit ${COLAB_LINK_PREFIX}colab-a100`, `${f.colabBin} --config ${f.store} stop -s colab-a100`]);
+    assert.equal(calls[0], `${f.colabBin} --config ${f.store} exec -s colab-a100 --timeout 125`);
+    assert.deepEqual(calls.slice(1), [`${f.colabBin} --config ${f.store} stop -s colab-a100`, `ssh -F ${f.conf} -O exit ${COLAB_LINK_PREFIX}colab-a100`]);
     assert.equal(colab.describe()[0].running, false);
 
     state.newError = "[colab] Creating session 'colab-a100'...\n[colab] Backend rejected accelerator 'A100'. You may not have quota";
     await assert.rejects(colab.ensureRunning('colab-a100'), /没有这种 GPU 的额度/);
+    state.sessionsAfterError = '[?] untracked-runtime | Hardware: T4 | Shape: Standard | Variant: GPU';
+    calls.length = 0;
+    await assert.rejects(colab.ensureRunning('colab-a100'), /可能正在计费/);
+    assert.equal(calls.filter(call => call.includes(' new ')).length, 1);
+    assert.equal(calls.some(call => call.includes(' stop ')), false);
+    const reopened = createColab({ home: f.home, dataDir: f.dataDir, platform: 'darwin', env: { PATH: f.bin }, execute: fakeExecute(f, calls, state) });
+    await assert.rejects(reopened.ensureRunning('colab-a100'), /已阻止重复开机/);
+    assert.equal(calls.filter(call => call.includes(' new ')).length, 1, 'uncertain allocations survive an app restart');
+    state.sessions = '';
+    const registry = join(f.dataDir, 'colab-hosts.json');
+    const records = JSON.parse(readFileSync(registry, 'utf8'));
+    records.hosts[0].allocationPending.at -= 300001;
+    writeFileSync(registry, JSON.stringify(records));
     state.newError = '';
     state.linkError = '[colab] Forbidden (HTTP 403): the server refused this request\n';
-    await assert.rejects(colab.ensureRunning('colab-a100'), /issues\/320/, 'the reason is read back from the log');
+    calls.length = 0;
+    await assert.rejects(colab.ensureRunning('colab-a100', undefined, 'invalid'), /GPU/);
+    assert.equal(calls.length, 0);
+    await assert.rejects(colab.ensureRunning('colab-a100', undefined, 'L4'), /issues\/320/, 'the reason is read back from the log');
+    assert.ok(calls.some(call => call.endsWith('new -s colab-a100 --gpu L4')));
+    assert.equal(colab.describe()[0].gpu, 'A100', 'a one-time GPU does not replace the default');
+    await colab.saveHost({ alias: 'gpu-box', gpu: 'A100', driveFolder: '训练数据/实验 一' });
+    assert.equal(colab.describe().find(item => item.alias === 'gpu-box').driveFolder, '训练数据/实验 一');
   } finally {
     f.clean();
   }
@@ -255,10 +313,10 @@ test('Drive mount: the consent link reaches the dialog, Enter releases it, and n
     });
     await colab.saveHost({ alias: 'colab-a100', gpu: 'A100' });
 
-    const mount = await colab.ensureMounted('colab-a100');
+    const [mount, again] = await Promise.all([colab.ensureMounted('colab-a100'), colab.ensureMounted('colab-a100')]);
     assert.equal(mount.needsConsent, 'https://accounts.google.com/o/oauth2/v2/auth?access_type=offline&state=x');
-    const again = await colab.ensureMounted('colab-a100');
-    assert.equal(again.needsConsent, mount.needsConsent, 'a second call reports the same waiting mount');
+    assert.deepEqual(again, mount, 'both callers get the same waiting mount');
+    assert.equal(state.mounts, 1);
     assert.equal(state.continued, undefined);
     assert.deepEqual(await colab.mountContinue('colab-a100'), { mounted: true });
     assert.equal(state.continued, true);
@@ -281,7 +339,31 @@ test('drive mount is skipped when the runtime already has it', async () => {
   }
 });
 
-test('preparing a host links brain, the sign-in token and the service to its Drive folder', async () => {
+test('late Drive consent retries only the mount on the same runtime', async () => {
+  const f = fixture();
+  try {
+    const state = {};
+    const calls = [];
+    let mounts = 0;
+    const spawnProcess = () => {
+      const child = new EventEmitter();
+      child.stdout = new PassThrough(); child.stderr = new PassThrough();
+      child.kill = () => child.emit('close', null);
+      child.stdin = { write: () => setImmediate(() => { child.stdout.write('[colab] Credentials propagated. Resuming mount...\nValueError: mount failed\n'); child.emit('close', 1); }) };
+      if (++mounts === 1) setImmediate(() => child.stderr.write(MOUNT_PROMPT));
+      else setImmediate(() => { child.stdout.write('Mounted at /content/drive\n'); child.emit('close', 0); });
+      return child;
+    };
+    const colab = createColab({ home: f.home, dataDir: f.dataDir, platform: 'darwin', env: { PATH: f.bin }, execute: fakeExecute(f, calls, state), spawnProcess });
+    await colab.saveHost({ alias: 'gpu', gpu: 'T4' });
+    assert.ok((await colab.ensureMounted('gpu')).needsConsent);
+    assert.deepEqual(await colab.mountContinue('gpu'), { mounted: true });
+    assert.equal(mounts, 2);
+    assert.equal(calls.some(call => call.includes(' new ')), false);
+  } finally { f.clean(); }
+});
+
+test('preparing a host links conversations without copying credentials or executable files', async () => {
   const f = fixture();
   try {
     const scripts = [];
@@ -298,32 +380,170 @@ test('preparing a host links brain, the sign-in token and the service to its Dri
     await colab.prepareHost('colab-a100');
     assert.equal(scripts.length, 1);
     const script = scripts[0];
-    assert.match(script, /D="\/content\/drive\/MyDrive\/\$1"/);
-    assert.match(script, /ln -sfn "\$D\/brain" "\$HOME\/\.gemini\/antigravity\/brain"/);
-    assert.match(script, /jetski-standalone-oauth-token/);
-    assert.match(script, /antigravity-hub-server/);
+    assert.match(script, /mountpoint -q \/content\/drive/);
+    assert.match(script, /link\(root, home \/ 'workspace'\)/);
+    assert.match(script, /link\(root \/ 'brain', home \/ '.gemini\/antigravity\/brain'\)/);
+    assert.doesNotMatch(script, /rm -rf|jetski-standalone-oauth-token|antigravity-hub-server/);
+    await colab.saveHost({ alias: 'colab-a100', gpu: 'A100', installRequirements: true });
+    await colab.prepareHost('colab-a100');
+    assert.equal(scripts.length, 2);
+    assert.match(scripts[1], /\/content\/\.agy-colab-venv/);
+    assert.match(scripts[1], /'pip', 'install', '-r', 'requirements\.txt'/);
     await assert.rejects(colab.prepareHost('not-a-colab-host'), /不是 Colab 服务器/);
   } finally {
     f.clean();
   }
 });
 
-test('idle sweep stops a runtime nobody uses, and leaves busy or open ones alone', async () => {
+test('rclone copies only the selected Drive remote and requires a custom OAuth client', () => {
+  const text = '[other]\ntype = drive\nrefresh = DO_NOT_COPY\n[work]\ntype = drive\nclient_id = test.apps.googleusercontent.com\nclient_secret = fixture-only\ntoken = {"refresh_token":"fixture-token"}\n';
+  assert.match(colabRcloneConfig(text, 'work'), /^\[agy-drive\]\ntype = drive\n/m);
+  assert.doesNotMatch(colabRcloneConfig(text, 'work'), /DO_NOT_COPY/);
+  assert.throws(() => colabRcloneConfig(text, 'other'), /自有 OAuth/);
+  assert.throws(() => colabRcloneConfig(text.replace('"refresh_token"', '"access_token"'), 'work'), /授权/);
+});
+
+test('rclone mounts the selected remote over pinned SSH and refuses to release without confirmed flush', async () => {
   const f = fixture();
   try {
-    const state = { signedIn: true, gpu: 0 };
-    const colab = createColab({ home: f.home, dataDir: f.dataDir, platform: 'darwin', env: { PATH: f.bin }, execute: fakeExecute(f, [], state), ssh: 'ssh' });
-    await colab.saveHost({ alias: 'colab-a100', gpu: 'A100' });
-    writeStore(f.store, ['colab-a100']);
-    // A window is open: never touched.
-    assert.deepEqual(await colab.sweep({ openHosts: new Set(['colab-a100']), idleMinutes: 0 }), []);
-    // GPU busy: training is running, keep it.
-    state.gpu = 80;
-    assert.deepEqual(await colab.sweep({ openHosts: new Set(), idleMinutes: 0 }), []);
-    // Quiet and unwatched: stopped on this sweep.
-    state.gpu = 0;
-    assert.deepEqual(await colab.sweep({ openHosts: new Set(), idleMinutes: 0 }), ['colab-a100']);
+    const alias = 'rclone-test';
+    const rclone = join(f.bin, 'rclone');
+    writeFileSync(rclone, 'fixture');
+    const config = '[work]\ntype = drive\nclient_id = test.apps.googleusercontent.com\nclient_secret = fixture\ntoken = {"refresh_token":"fixture-refresh"}\n';
+    const calls = [];
+    let flushed = false;
+    const execute = (file, args) => {
+      const call = { file, args };
+      calls.push(call);
+      const code = Buffer.from(String(args.at(-1)).match(/echo ([A-Za-z0-9+/=]+) \| base64 -d/)?.[1] || '', 'base64').toString();
+      const run = Promise.resolve({ stdout: file === rclone ? config
+        : args.includes('exec') ? `AGY_HOST_KEY ssh-ed25519 ${'A'.repeat(68)} fixture\n`
+          : code.includes('fusermount3 -u') && flushed ? 'AGY_DRIVE_FLUSHED\n' : 'no\n' });
+      run.child = { stdin: { end: input => { call.input = input; } } };
+      return run;
+    };
+    const colab = createColab({ home: f.home, dataDir: f.dataDir, platform: 'darwin', env: { PATH: f.bin }, execute });
+    await colab.saveHost({ alias, gpu: 'T4', rcloneRemote: 'work' });
+    writeStore(f.store, [alias]);
+    assert.deepEqual(await colab.ensureMounted(alias), { mounted: true });
+    const mount = calls.find(call => call.input?.includes('[agy-drive]'));
+    assert.equal(mount.args.at(-2), `${COLAB_LINK_PREFIX}${alias}`);
+    assert.match(readFileSync(f.conf, 'utf8'), /StrictHostKeyChecking yes/);
+    assert.ok(mount.input.includes('fixture-refresh'));
+    assert.equal(calls.some(call => call.args.join(' ').includes('fixture-refresh')), false);
+    await assert.rejects(colab.stop(alias), /已取消关机/);
+    assert.equal(calls.some(call => call.args.includes('stop')), false);
+    flushed = true;
+    await colab.stop(alias);
+    assert.ok(calls.some(call => call.args.includes('stop')));
+  } finally { f.clean(); }
+});
+
+test('remembered sign-in is sent only over a host-verified SSH session, via stdin', async () => {
+  const f = fixture();
+  try {
+    const alias = 'remember';
+    const secret = Buffer.from('synthetic sign in').toString('base64');
+    const publicKey = `ssh-ed25519 ${'A'.repeat(68)}`;
+    const calls = [];
+    let stored = '';
+    const vault = {
+      readSecret: scope => { assert.equal(scope, 'colab-signin:remember'); return { ok: true, exists: true, value: secret }; },
+      writeSecret: (scope, value) => { assert.equal(scope, 'colab-signin:remember'); stored = value; return { ok: true }; }
+    };
+    const execute = (file, args) => {
+      const call = { file, args };
+      calls.push(call);
+      const run = Promise.resolve().then(() => ({ stdout: call.input?.includes('AGY_HOST_KEY') ? `AGY_HOST_KEY ${publicKey} fixture\n`
+        : call.input?.includes('AGY_DRIVE_FLUSHED') ? 'AGY_DRIVE_FLUSHED\n'
+          : Buffer.from(String(args.at(-1)).match(/echo ([A-Za-z0-9+/=]+) \| base64 -d/)?.[1] || '', 'base64').toString().includes('base64 -w 0') ? secret : '' }));
+      run.child = { stdin: { end: input => { call.input = input; } } };
+      return run;
+    };
+    const colab = createColab({ home: f.home, dataDir: f.dataDir, platform: 'darwin', env: { PATH: f.bin }, execute, vault });
+    await colab.saveHost({ alias, gpu: 'T4', keepSignIn: true });
+    writeStore(f.store, [alias]);
+    await colab.prepareHost(alias);
+    const verified = calls.find(call => call.input === secret);
+    assert.match(readFileSync(f.conf, 'utf8'), /StrictHostKeyChecking yes/);
+    assert.equal(verified.args.at(-2), `${COLAB_LINK_PREFIX}${alias}`);
+    assert.equal(verified.input, secret);
+    assert.equal(calls.some(call => call.args.join(' ').includes(secret)), false);
+    assert.equal(readFileSync(join(f.dataDir, 'colab-known-remember'), 'utf8'), `remember ${publicKey}\n`);
+    await colab.stop(alias);
+    assert.equal(stored, secret, 'orderly shutdown saves only to the local vault');
+    assert.ok(calls.some(call => call.args.includes('stop')));
+  } finally { f.clean(); }
+});
+
+test('idle release is opt-in and requires 30 observed minutes without activity or probe failure', async () => {
+  const f = fixture();
+  try {
+    const state = { idle: true };
+    const colab = createColab({ home: f.home, dataDir: f.dataDir, platform: 'darwin', env: { PATH: f.bin }, execute: fakeExecute(f, [], state), spawnProcess: () => ({ on() {}, kill() {} }) });
+    const alias = 'gpu';
+    await colab.saveHost({ alias, gpu: 'T4' });
+    await colab.ensureRunning(alias);
+    await colab.prepareHost(alias);
+    const m = n => n * 60000;
+    const sweep = (n, open = false) => colab.sweep(() => open, m(n));
+    for (let n = 0; n <= 60; n++) assert.deepEqual(await sweep(n), [], 'manual shutdown is the default, including old hosts');
+    assert.equal(colab.describe()[0].running, true);
+    await colab.saveHost({ alias, gpu: 'T4', autoStop: true });
+    await colab.prepareHost(alias);
+    for (let n = 0; n <= 25; n++) assert.deepEqual(await sweep(n), []);
+    state.idle = false;
+    assert.deepEqual(await sweep(26), [], 'a new process blocks release');
+    state.idle = true;
+    assert.deepEqual(await sweep(27), []);
+    assert.deepEqual(await sweep(28, true), [], 'reopening the window resets the clock');
+    assert.deepEqual(await sweep(29), []);
+    state.probeError = true;
+    assert.deepEqual(await sweep(58), [], 'a failed probe after waking cannot release');
+    state.probeError = false;
+    for (let n = 59; n < 89; n++) assert.deepEqual(await sweep(n), []);
+    assert.deepEqual(await sweep(89), [alias]);
     assert.equal(colab.describe()[0].running, false);
+  } finally { f.clean(); }
+});
+
+test('a running host holds one SSH child and prevents idle sleep only for its lifetime', async () => {
+  const f = fixture();
+  try {
+    const calls = [];
+    const children = [];
+    const pending = new Map();
+    const timers = { setTimeout: (fn, ms) => (pending.set(fn, ms), fn), clearTimeout: fn => pending.delete(fn) };
+    const spawnProcess = (file, args) => {
+      const child = new EventEmitter();
+      child.pid = 42;
+      child.kill = () => child.emit('close', 0);
+      calls.push([file, ...args]);
+      children.push(child);
+      return child;
+    };
+    const queries = [];
+    const state = {};
+    const colab = createColab({ home: f.home, dataDir: f.dataDir, platform: 'darwin', env: { PATH: f.bin }, spawnProcess, timers, execute: fakeExecute(f, queries, state) });
+    await colab.saveHost({ alias: 'colab-a100', gpu: 'A100' });
+    colab.ensureKeepAlive('colab-a100');
+    assert.deepEqual(calls, [], 'a stopped runtime must not get a keep-alive connection');
+    writeStore(f.store, ['colab-a100']);
+    colab.ensureKeepAlive('colab-a100');
+    colab.ensureKeepAlive('colab-a100');
+    assert.equal(calls.length, 2);
+    assert.deepEqual(calls[1], ['/usr/bin/caffeinate', '-i', '-w', '42']);
+    children[0].emit('close', 255);
+    const [[retry, delay]] = pending;
+    assert.equal(delay, 5000);
+    pending.delete(retry);
+    await retry();
+    assert.ok(queries.some(call => call.endsWith(' sessions')), 'a reconnect first reconciles the original runtime');
+    assert.equal(calls.length, 4, 'retrying replaces the failed connection without allocating a runtime');
+    children[2].emit('close', 255);
+    assert.deepEqual([...pending.values()], [10000]);
+    colab.dropKeepAlive('colab-a100');
+    assert.equal(pending.size, 0, 'manual release cancels the queued reconnect');
   } finally {
     f.clean();
   }
@@ -362,7 +582,7 @@ test('connecting a Colab server starts it, mounts Drive and prepares it before a
     const windows = [{ targetId: 'win-local', sshHost: '', sshKind: 'local' }];
     const conf = '/home/u/.ssh/agy-max-colab.conf';
     const colab = {
-      describe: () => [{ alias: 'colab-a100', gpu: 'A100', running: false, mounting: false }],
+      describe: () => [{ alias: 'colab-a100', gpu: 'A100', running: Boolean(colab.running), mounting: false, driveFolder: 'labs/a100', startedAt: 123 }],
       isHost: host => host === 'colab-a100',
       configFor: host => (host === 'colab-a100' ? conf : ''),
       ensureRunning: async (host, onStart) => {
@@ -401,7 +621,7 @@ test('connecting a Colab server starts it, mounts Drive and prepares it before a
     });
 
     const listed = relay.snapshot('').availableHosts.find(item => item.host === 'colab-a100');
-    assert.deepEqual(listed, { host: 'colab-a100', detail: 'Colab A100', configFile: conf, source: 'colab', colab: { gpu: 'A100', running: false, mounting: false }, open: false });
+    assert.deepEqual(listed, { host: 'colab-a100', detail: 'Colab A100', configFile: conf, source: 'colab', colab: { gpu: 'A100', running: false, mounting: false, autoStop: false, driveFolder: 'labs/a100', startedAt: 123 }, open: false });
 
     colab.fail = true;
     await assert.rejects(relay.switchTo({ sourceTargetId: 'win-local', targetHost: 'colab-a100' }), /没能开出/);
@@ -413,7 +633,7 @@ test('connecting a Colab server starts it, mounts Drive and prepares it before a
       'start:colab-a100', 'progress:colab', 'mount', 'prepare-host:colab-a100', 'progress:prepare', 'prepare:colab-a100', 'progress:connect',
       `connect:("colab-a100",{"configFile":"${conf}"})`, 'progress:window', 'progress:done'
     ]);
-    assert.deepEqual(relay.snapshot('').tabs.find(tab => tab.host === 'colab-a100').colab, { gpu: 'A100', running: false, mounting: false });
+    assert.deepEqual(relay.snapshot('').tabs.find(tab => tab.host === 'colab-a100').colab, { gpu: 'A100', running: false, mounting: false, autoStop: false, driveFolder: 'labs/a100', startedAt: 123 });
 
     // Without an allowed Drive, no window is opened and the caller is told to ask the user.
     colab.consent = true;
@@ -423,6 +643,11 @@ test('connecting a Colab server starts it, mounts Drive and prepares it before a
     assert.deepEqual(consent, { ok: true, host: 'colab-a100', needsDriveConsent: 'https://accounts.google.com/x' });
     assert.equal(events.some(event => event.startsWith('connect:')), false);
     assert.equal(events.includes('prepare-host:colab-a100'), false, 'the host is prepared after the mount');
+    colab.running = true;
+    const closed = relay.snapshot('').tabs.find(tab => tab.host === 'colab-a100');
+    assert.equal(closed.open, false);
+    assert.equal(closed.colab.running, true, 'a closed window still leaves access to shutdown');
+    await assert.rejects(relay.switchTo({ sourceTargetId: 'win-other', callerHost: 'other', targetHost: 'colab-a100' }), /请在本机窗口/);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

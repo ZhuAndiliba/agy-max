@@ -1256,12 +1256,12 @@ test('OverviewQuotaBanner and Cost KPI render weekly USD estimates (remaining an
   assert.ok(hubText.includes('本轮未消耗（满 1% 后推算）'), 'untouched 100% pool shows clear pending guidance');
 
   const headerTotal = partialUi.collectText(partialUi.find(ovPartial, 'agy-overview-weekly-usd-total'));
-  assert.ok(headerTotal.includes('已校准周预估 (Gemini)') && headerTotal.includes('$87.49') && headerTotal.includes('$107.40'), `got: ${headerTotal}`);
+  assert.ok(headerTotal.includes('Gemini 周剩 $87.49 / 满 $107.40'), `got: ${headerTotal}`);
 
   const kpiWeekly = partialUi.collectText(partialUi.find(ovPartial, 'agy-overview-kpi-weekly-usd'));
   assert.ok(kpiWeekly.includes('Gemini 周剩 $87.49 / 满 $107.40'), `Cost KPI must display calibrated weekly USD, got: ${kpiWeekly}`);
 
-  // When both pools are calibrated, header and Cost KPI sum remaining and full USD across all pools ($87.49+$85=$172.49 / $107.40+$85=$192.40)
+  // When both pools are calibrated, header and Cost KPI keep Gemini and Claude/GPT strictly separate (never summed across pools)
   const fullUi = createPanelHarness(
     null,
     { multiAccount: false },
@@ -1273,7 +1273,7 @@ test('OverviewQuotaBanner and Cost KPI render weekly USD estimates (remaining an
         ]
       },
       estimates: [
-        { bucketId: 'gemini-weekly', estimateUsd: 107.4, remainingUsd: 87.49, observedCostUsd: 19.91, observedRequests: 151 },
+        { bucketId: 'gemini-weekly', estimateUsd: 107.4, remainingUsd: 87.49, observedCostUsd: 19.91, observedRequests: 151, reservedFraction: 0.006, safetyCostUsd: 0.35, modelCaps: [{ model: 'Carbon', estimateUsd: 105 }, { model: 'Hydrogen', estimateUsd: 210 }] },
         { bucketId: 'claude-weekly', estimateUsd: 85, remainingUsd: 76.5, observedCostUsd: 8.5, observedRequests: 12 }
       ],
       accountFetchedAt: now
@@ -1281,9 +1281,11 @@ test('OverviewQuotaBanner and Cost KPI render weekly USD estimates (remaining an
   );
   const ovFull = fullUi.renderOverview({ activeAccountEmail: 'alice@example.com', requests: [] });
   const fullHeaderText = fullUi.collectText(fullUi.find(ovFull, 'agy-overview-weekly-usd-total'));
-  assert.ok(fullHeaderText.includes('每周总预估：剩 $163.99 / 满 $192.40'), `got: ${fullHeaderText}`);
+  assert.ok(fullHeaderText.includes('Gemini 周剩 $87.49 / 满 $107.40') && fullHeaderText.includes('Claude/GPT 周剩 $76.50 / 满 $85.00'), `got: ${fullHeaderText}`);
+  assert.ok(!fullHeaderText.includes('$163.99') && !fullHeaderText.includes('$192.40') && !fullHeaderText.includes('\u00B7'), `must never sum across pools or render middle dot, got: ${fullHeaderText}`);
   const fullKpiText = fullUi.collectText(fullUi.find(ovFull, 'agy-overview-kpi-weekly-usd'));
-  assert.ok(fullKpiText.includes('周预估剩 $163.99 / 满 $192.40'), `got: ${fullKpiText}`);
+  assert.ok(fullKpiText.includes('Gemini 周剩 $87.49 / 满 $107.40') && fullKpiText.includes('Claude/GPT 周剩 $76.50 / 满 $85.00'), `got: ${fullKpiText}`);
+  assert.ok(!fullKpiText.includes('$163.99') && !fullKpiText.includes('$192.40'), `KPI must keep pools separate, got: ${fullKpiText}`);
 });
 
 test('quota tracker heals SSH 60s ping-pong timeline bursts, preserves clean segments across >64 checkpoints & overnight mixed gaps, and supports same-plan prior-cycle fallback', () => {

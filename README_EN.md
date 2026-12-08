@@ -30,6 +30,8 @@
 
 In v1.4.7 you can inspect a server, edit its files, sync selected skills and download the results from Antigravity. Back in chat, drag queued messages into order and turn a suggested next step into a draft. [Full v1.4.7 release notes](docs/releases/v1.4.7.md#english)
 
+Colab SSH hosts: use Colab as a temporary SSH GPU host with its workspace, checkpoints and results persisted on Google Drive. Shutdown is manual by default. [Setup and runtime recovery guide (Chinese)](docs/colab-workspace.md).
+
 <p align="center">
   <img src="docs/images/en/usage-overview.png" alt="Usage overview" width="100%" />
 </p>

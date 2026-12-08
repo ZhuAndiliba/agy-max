@@ -17,7 +17,8 @@ export async function registerModule(bus, ctx) {
     { checkForUpdates, compareVersions },
     { fetchVerifiedUpdatePackage },
     { createRemoteMaxInstaller },
-    { PORTABLE_SETTINGS_KEYS }
+    { PORTABLE_SETTINGS_KEYS },
+    { createCredentialVault }
   ] = await Promise.all([
     importCoreLib('ssh-config.mjs'),
     importCoreLib('ssh-remote.mjs'),
@@ -26,7 +27,8 @@ export async function registerModule(bus, ctx) {
     importCoreLib('updates.mjs'),
     importCoreLib('update-manager.mjs'),
     import('./remote-max.mjs'),
-    importCoreLib('prism-service.mjs')
+    importCoreLib('prism-service.mjs'),
+    importCoreLib('credential-vault.mjs')
   ]);
 
   // Settings that change what Max does on the server (prompt rules, hooks) on top of the exportable UI ones.
@@ -37,14 +39,13 @@ export async function registerModule(bus, ctx) {
   };
 
   const userDataDir = antigravityUserDataDir();
-  const colab = createColab({ home: ctx.home, dataDir: ctx.dataDir });
+  const colab = createColab({ home: ctx.home, dataDir: ctx.dataDir, vault: createCredentialVault({ home: ctx.home }) });
   // Colab hosts live in their own ssh config, which Antigravity only records once a window has used it.
   const configOf = host => (colab.configFor(host) ? { configFile: colab.configFor(host) } : resolveSshWindowConfig(host, { userDataDir }));
   let installedBundle;
   const installRemoteMax = createRemoteMaxInstaller({
     targetOf: parseSshTarget,
     configOf,
-    hostKeyArgs: host => (colab.isHost(host) ? ['-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=/dev/null'] : ['-o', 'StrictHostKeyChecking=yes']),
     installedBundle: () => {
       if (!installedBundle) {
         const bundle = collectPackage(ctx.pluginRoot);
@@ -132,24 +133,41 @@ export async function registerModule(bus, ctx) {
   usageTimer.unref?.();
   bus.onUnload('ssh-remote', () => clearInterval(usageTimer));
 
-  // Runs while this desktop is open: holds every running Colab runtime open with one connection of
-  // our own (closing their windows must not end training), and releases abandoned runtimes.
-  const colabTimer = setInterval(() => {
-    const openHosts = new Set((ctx.hubWindows?.list() || []).map(win => win.sshHost).filter(Boolean));
-    for (const host of colab.describe()) {
-      if (!host.running) { colab.dropKeepAlive(host.alias); continue; }
-      colab.ensureKeepAlive(host.alias);
-    }
-    void colab.sweep({ openHosts }).then(stopped => {
-      if (!stopped.length) return;
-      for (const { targetId } of ctx.hubWindows?.list() || []) {
-        void ctx.hubWindows.evalIn(targetId, `globalThis.__agyColabStopped?.(${JSON.stringify(stopped)})`, { awaitPromise: false }).catch(() => {});
+  // Closing a window leaves training running. Unknown activity blocks idle release.
+  let colabSweepRunning = false;
+  const colabTimer = setInterval(async () => {
+    if (colabSweepRunning) return;
+    colabSweepRunning = true;
+    try {
+      const previous = colab.describe().filter(host => host.running);
+      if (previous.length && !previous.some(host => host.mounting)) {
+        const active = await colab.syncSessions().catch(() => null);
+        if (!active) return;
+        if (active) {
+          const known = new Set(colab.describe().filter(host => host.running).map(host => host.alias));
+          const lost = previous.filter(host => !known.has(host.alias));
+          const local = (ctx.hubWindows?.list() || []).find(win => !win.sshHost && win.sshKind !== 'ssh');
+          if (lost.length && local) {
+            const items = lost.map(({ alias, driveFolder }) => ({ alias, driveFolder }));
+            void ctx.hubWindows.evalIn(local.targetId, `globalThis.__agyColabExpired?.(${JSON.stringify(items)})`, { awaitPromise: false }).catch(() => {});
+          }
+          if (lost.length) relay.broadcastRefresh();
+        }
       }
-      relay.broadcastRefresh();
-    }).catch(() => {});
-  }, 120000);
+      for (const host of colab.describe()) {
+        if (host.running) colab.ensureKeepAlive(host.alias);
+        else colab.dropKeepAlive(host.alias);
+      }
+      const released = await colab.sweep(relay.isInUse);
+      if (released.length) relay.broadcastRefresh();
+    } catch { /* A failed check must not stop a runtime. */ }
+    finally { colabSweepRunning = false; }
+  }, 60000);
   colabTimer.unref?.();
-  bus.onUnload('ssh-remote', () => clearInterval(colabTimer));
+  bus.onUnload('ssh-remote', () => {
+    clearInterval(colabTimer);
+    for (const host of colab.describe()) colab.dropKeepAlive(host.alias);
+  });
 
   // Keyed by window: a reconnect after an upgrade opens a new window and is checked again.
   const provisioned = new Set();
@@ -177,7 +195,8 @@ export async function registerModule(bus, ctx) {
         sourceTargetId,
         callerHost,
         targetHost: request.host || '',
-        configFile: request.configFile || ''
+        configFile: request.configFile || '',
+        gpu: request.gpu
       });
     }
     if (request.method === 'sshTabs.close') {
@@ -216,6 +235,8 @@ export async function registerModule(bus, ctx) {
       return status;
     }
     if (request.method === 'colab.save') {
+      const alias = String(request.alias || '').trim();
+      if (!colab.isHost(alias) && listServers().some(row => row.host === alias)) throw Error('这个名称已被另一台 SSH 主机使用。');
       const saved = await colab.saveHost(request);
       relay.broadcastRefresh();
       return saved;
@@ -229,7 +250,8 @@ export async function registerModule(bus, ctx) {
     }
     if (request.method === 'colab.stop') {
       const host = validateSshDestination(request.host || '');
-      // Close the window first: left open, it would reconnect to a runtime that is gone.
+      if (!colab.isHost(host)) throw Error('不是 Colab 服务器');
+      // Close the window first so it cannot reconnect while stopping the runtime.
       await relay.closeTab({ sourceTargetId: rpcCtx.clientId || '', callerHost, host, mode: 'window', keepPinnedTab: true });
       const result = await colab.stop(host);
       void refreshColabUsage().catch(() => {});

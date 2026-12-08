@@ -1,12 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, rmSync, unlinkSync, utimesSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { parseChecklist } from '../lib/progress.mjs';
 import { createPricingStore, estimateCost, parseOfficialPricing, parsePartnerPricing } from '../lib/pricing.mjs';
 import { createQuotaTracker } from '../lib/quota.mjs';
+import { createSafetyLogScanner } from '../lib/safety-log.mjs';
 import { requestEvents, usageDashboard } from '../lib/analytics.mjs';
 import { classifyCheckpoint, readDatabase } from '../lib/database.mjs';
 import { annotateCacheAnomalies, summarizeRequests } from '../lib/dashboard.mjs';
@@ -499,4 +500,131 @@ test('USD->CNY rate: live fetch is cached for a day, bad or failed fetches fall 
       assert.equal((await down.fxRate()).rate, 6.7);
     } finally { rmSync(dir2, { recursive: true, force: true }); }
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('expanded pricing catalog, dedicated Carbon/3P pool isolation, lease refund healing, active lease spike trimming, unpriced guard, safety attribution, and per-model caps', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'agy-quota-v2-'));
+  try {
+    const rates = createPricingStore(dir).get().rates;
+    const decTs = new Date(2026, 11, 6, 12, 0, 0).getTime();
+    // Expanded catalog covers GPT-6, o3, Claude Fable/4.x, Gemini Helix, Flash Low tiers, and worker aliases
+    assert.ok(Math.abs(estimateCost({ model: 'GPT-6 Astra', inputTokens: 1e6, outputTokens: 1e6, timestampMs: decTs }, rates) - 60) < 1e-9);
+    assert.ok(Math.abs(estimateCost({ model: 'o3', inputTokens: 1e6, outputTokens: 1e6, timestampMs: decTs }, rates) - 10) < 1e-9);
+    assert.ok(Math.abs(estimateCost({ model: 'Claude Fable 5.2 (High)', inputTokens: 1e6, outputTokens: 1e6, timestampMs: decTs }, rates) - 48) < 1e-9);
+    assert.ok(Math.abs(estimateCost({ model: 'Opus 5.5', inputTokens: 1e6, outputTokens: 1e6, timestampMs: decTs }, rates) - 24) < 1e-9);
+    assert.ok(Math.abs(estimateCost({ model: 'Gemini 4 Helix (High)', inputTokens: 1e6, outputTokens: 1e6, timestampMs: decTs }, rates) - 2.8) < 1e-9);
+    assert.ok(Math.abs(estimateCost({ model: 'Gemini 3.8 Flash (Low)', inputTokens: 1e6, outputTokens: 1e6, timestampMs: decTs }, rates) - 2.8) < 1e-9);
+    assert.ok(Math.abs(estimateCost({ model: 'Gemini 3.8 Flash (High)', inputTokens: 1e6, outputTokens: 1e6, timestampMs: decTs }, rates) - 4.5) < 1e-9);
+    assert.ok(Math.abs(estimateCost({ model: 'gemini-flash-worker-agy', inputTokens: 1e6, outputTokens: 1e6, timestampMs: decTs }, rates) - 9) < 1e-9);
+
+    // 1) Lease refund healing: post-gap dip 0.80 -> 0.74 ($1 + 5% lease) followed by refund + spend to 0.755 ($4.50 total) heals to $100
+    const refundTracker = createQuotaTracker(join(dir, 'refund'));
+    const wkReset = decTs + 5 * 86400_000;
+    refundTracker.observe(
+      [{ displayName: 'Gemini Models', buckets: [{ bucketId: 'gemini-weekly', window: 'weekly', remainingFraction: 0.80, resetTimeMs: wkReset }] }],
+      [], rates, decTs, 'u@example.com'
+    );
+    const req1 = [{ id: 'r1', model: 'Gemini 4 Carbon (High)', timestampMs: decTs + 10_000, durationMs: 500, inputTokens: 250_000, cacheReadTokens: 0, outputTokens: 0 }]; // $1.00
+    refundTracker.observe(
+      [{ displayName: 'Gemini Models', buckets: [{ bucketId: 'gemini-weekly', window: 'weekly', remainingFraction: 0.74, resetTimeMs: wkReset }] }],
+      req1, rates, decTs + 60_000, 'u@example.com'
+    );
+    const reqsAfterRefund = [
+      ...req1,
+      ...[1, 2, 3, 4].map(i => ({ id: `r1-${i}`, model: 'Gemini 4 Carbon (High)', timestampMs: decTs + (60 + i * 20) * 1000, durationMs: 500, inputTokens: 218_750, cacheReadTokens: 0, outputTokens: 0 })) // +$3.50 => $4.50 total
+    ];
+    const healed = refundTracker.observe(
+      [{ displayName: 'Gemini Models', buckets: [{ bucketId: 'gemini-weekly', window: 'weekly', remainingFraction: 0.755, resetTimeMs: wkReset }] }],
+      reqsAfterRefund, rates, decTs + 300_000, 'u@example.com'
+    ).estimates[0];
+    assert.ok(Math.abs(healed.estimateUsd - 100) < 0.5, `Expected ~$100 after lease refund healing, got ${healed.estimateUsd}`);
+    assert.equal(healed.observedRequests, 5);
+
+    // 2) Active unrefunded lease spike trimming + per-model caps (Carbon ~$1000 vs Hydrogen ~$2000) + safety log attribution (Gemini only)
+    const logFile = join(dir, 'cli-20261206.log');
+    writeFileSync(logFile, [
+      'I1206 12:02:10.000000 101 llm_monitor.go:758] LLM Monitor severe_internal_risks_agy: Trajectory formatted, length: 350000',
+      'I1206 12:02:10.100000 101 llm_monitor.go:861] LLM Monitor severe_internal_risks_agy: Calling LLM (model: gemini-4-hydrogen-sonar)'
+    ].join('\n') + '\n');
+    const scanner = createSafetyLogScanner(join(dir, 'safety'), { discover: () => [logFile] });
+    const safetyEvents = scanner.eventsSince(decTs - 3600_000, decTs + 3600_000, { force: true });
+    assert.equal(safetyEvents.length, 1);
+    assert.ok(Math.abs(safetyEvents[0].costUsd - 0.15) < 0.01, `350k chars (~100k tok @ $1.5/M) => ~$0.15, got ${safetyEvents[0].costUsd}`);
+
+    const spikeTracker = createQuotaTracker(join(dir, 'spike'));
+    const spikeReqs = [];
+    let f = 1.0;
+    let cur = decTs;
+    // 5 pure Carbon steps: $1.00 each (250k input @ $4/M), 0.1% drop each => Carbon cap = $1000
+    for (let i = 1; i <= 5; i++) {
+      cur += 120_000;
+      f = Number((f - 0.001).toFixed(6));
+      spikeReqs.push({ id: `c${i}`, model: 'Gemini 4 Carbon (High)', timestampMs: cur - 5000, durationMs: 500, inputTokens: 250_000, cacheReadTokens: 0, outputTokens: 0 });
+      spikeTracker.observe([{ displayName: 'Gemini Models', buckets: [{ bucketId: 'gemini-weekly', window: 'weekly', remainingFraction: f, resetTimeMs: wkReset }] }], spikeReqs, rates, cur, 'u@example.com');
+    }
+    // 2 pure Hydrogen steps: $2.00 each (~1.333M input @ $1.5/M), 0.1% drop each => Hydrogen cap = $2000
+    for (let i = 1; i <= 2; i++) {
+      cur += 120_000;
+      f = Number((f - 0.001).toFixed(6));
+      spikeReqs.push({ id: `h${i}`, model: 'Gemini 4 Hydrogen (High)', timestampMs: cur - 5000, durationMs: 500, inputTokens: 1_333_333, cacheReadTokens: 0, outputTokens: 0 });
+      spikeTracker.observe([{ displayName: 'Gemini Models', buckets: [{ bucketId: 'gemini-weekly', window: 'weekly', remainingFraction: f, resetTimeMs: wkReset }] }], spikeReqs, rates, cur, 'u@example.com');
+    }
+    // Sudden active lease spike: $0.50 Carbon spend (expected ~0.04%), but Google locks +0.60% lease (total 0.64% jump!)
+    cur += 120_000;
+    f = Number((f - 0.0064).toFixed(6));
+    spikeReqs.push({ id: 'lease-step', model: 'Gemini 4 Carbon (High)', timestampMs: cur - 5000, durationMs: 500, inputTokens: 125_000, cacheReadTokens: 0, outputTokens: 0 });
+    const withLease = spikeTracker.observe(
+      [
+        { displayName: 'Gemini Models', buckets: [{ bucketId: 'gemini-weekly', window: 'weekly', remainingFraction: f, resetTimeMs: wkReset }] },
+        { displayName: 'Claude and GPT models', buckets: [{ bucketId: 'claude-weekly', window: 'weekly', remainingFraction: 0.98, resetTimeMs: wkReset }] }
+      ],
+      [
+        ...spikeReqs,
+        { id: '3p-1', model: 'Opus 5.5', timestampMs: cur - 8000, durationMs: 500, inputTokens: 250_000, cacheReadTokens: 0, outputTokens: 0 },
+        { id: '3p-2', model: 'Claude Fable 5.2', timestampMs: cur - 6000, durationMs: 500, inputTokens: 125_000, cacheReadTokens: 0, outputTokens: 0 },
+        { id: '3p-3', model: 'o3', timestampMs: cur - 4000, durationMs: 500, inputTokens: 500_000, cacheReadTokens: 0, outputTokens: 0 }
+      ],
+      rates,
+      cur,
+      'u@example.com',
+      { safetyEvents: [{ tsMs: decTs + 90_000, costUsd: 0.15 }] }
+    ).estimates;
+
+    const gemEst = withLease[0], claudeEst = withLease[1];
+    assert.ok(gemEst.reservedFraction >= 0.005, `Expected ~0.6% active lease trimmed, got ${gemEst.reservedFraction}`);
+    assert.ok(gemEst.estimateUsd > 1150 && gemEst.estimateUsd < 1400, `Expected lease-trimmed ~$1270 cap (not ~$705 crushed by lease), got ${gemEst.estimateUsd}`);
+    assert.ok(Math.abs(gemEst.safetyCostUsd - 0.15) < 1e-6, 'Gemini pool receives safety log credit');
+    assert.equal(claudeEst.safetyCostUsd, 0, 'Claude/GPT pool never receives Gemini safety log credit');
+    assert.ok(Math.abs(claudeEst.estimateUsd - 150) < 1e-6, `Expected independent Claude/GPT cap ($3 / 2% = $150), got ${claudeEst.estimateUsd}`);
+    const carbonCap = gemEst.modelCaps.find(m => m.model === 'Carbon')?.estimateUsd;
+    const hydroCap = gemEst.modelCaps.find(m => m.model === 'Hydrogen')?.estimateUsd;
+    assert.ok(carbonCap > 950 && carbonCap < 1100, `Expected Carbon per-model cap ~$1000, got ${carbonCap}`);
+    assert.ok(hydroCap > 1900 && hydroCap < 2100, `Expected Hydrogen per-model cap ~$2000, got ${hydroCap}`);
+
+    // 3) Unpriced future model in a segment quarantines that segment instead of dragging down pool estimateUsd
+    const unpricedTracker = createQuotaTracker(join(dir, 'unpriced'));
+    const uReqs1 = [
+      { id: 'u-unpriced', model: 'Gemini 99 Future', timestampMs: decTs + 5000, durationMs: 500, inputTokens: 2_000_000, cacheReadTokens: 0, outputTokens: 0 },
+      { id: 'u-c1', model: 'Gemini 4 Carbon', timestampMs: decTs + 8000, durationMs: 500, inputTokens: 100_000, cacheReadTokens: 0, outputTokens: 0 }
+    ];
+    // Segment 1 dropped 5% mostly from unpriced Gemini 99 Future -> must NOT report $0.40 / 0.05 = $8!
+    const seg1 = unpricedTracker.observe(
+      [{ displayName: 'Gemini Models', buckets: [{ bucketId: 'gemini-weekly', window: 'weekly', remainingFraction: 0.95, resetTimeMs: wkReset }] }],
+      uReqs1, rates, decTs + 20_000, 'u@example.com'
+    ).estimates[0];
+    assert.equal(seg1.estimateUsd, null);
+    assert.equal(seg1.unpricedRequests, 1);
+    // Subsequent priced-only segment ($4 across 1% => $400) calibrates cleanly!
+    const uReqs2 = [
+      ...uReqs1,
+      ...[1, 2, 3].map(i => ({ id: `u-ok-${i}`, model: 'Gemini 4 Carbon', timestampMs: decTs + (30 + i * 5) * 1000, durationMs: 500, inputTokens: i === 3 ? 500_000 : 250_000, cacheReadTokens: 0, outputTokens: 0 }))
+    ];
+    const seg2 = unpricedTracker.observe(
+      [{ displayName: 'Gemini Models', buckets: [{ bucketId: 'gemini-weekly', window: 'weekly', remainingFraction: 0.94, resetTimeMs: wkReset }] }],
+      uReqs2, rates, decTs + 60_000, 'u@example.com'
+    ).estimates[0];
+    assert.ok(Math.abs(seg2.estimateUsd - 400) < 1e-6, `Expected clean $400 after unpriced segment quarantined, got ${seg2.estimateUsd}`);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
