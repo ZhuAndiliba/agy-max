@@ -485,6 +485,12 @@ test('native-bindings resolves all optional inline-image bindings uniquely', () 
   assert.equal(names.commonSchemas, 'G');
   assert.equal(bindings.commonSchemas, ctx.G);
   assert.equal(bindings.names.mediaLightbox, 'DJ');
+
+  // Antigravity 2.39+ extracts 'Maximum number of attachments reached' out of composerMediaHandler
+  delete ctx.pEb;
+  ctx.rUb = () => 'handleMediaFiles: handleMediaPaste: qUb() webkitGetAsEntry';
+  const resolved239 = ctx.__agyResolveNativeBindings([]);
+  assert.equal(resolved239.names.composerMediaHandler, 'rUb');
 });
 
 test('composer bridge never hides images when chip insertion fails, and hides only confirmed chips when Gy/IJ succeeds', () => {

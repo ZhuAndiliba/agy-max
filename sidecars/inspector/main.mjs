@@ -109,13 +109,13 @@ if (isMain()) {
         macLauncherApp: process.platform === 'darwin' ? join(paths.home, 'Applications', 'Antigravity (Max).app') : '',
         mode: remoteSsh ? 'ssh-remote' : 'local',
         manualCommand: remoteSsh ? '' : manualLaunchCommand({ home: paths.home }),
-        update: updateStatus()
+        update: updateStatus(paths.home)
       };
     },
     onRelaunch: () => remoteSsh ? { scheduled: false, reason: 'ssh-remote' } : scheduleRelaunchWithDebugPort({ dataDir: paths.data, home: paths.home }),
-    onCheckUpdate: () => checkForUpdates({ currentVersion: version }),
-    onInstallUpdate: ({ version: expectedVersion } = {}) => startUpdate({ currentVersion: version, expectedVersion }),
-    onUpdateStatus: () => updateStatus()
+    onCheckUpdate: () => checkForUpdates({ currentVersion: version, home: paths.home }),
+    onInstallUpdate: ({ version: expectedVersion } = {}) => startUpdate({ currentVersion: version, expectedVersion, home: paths.home }),
+    onUpdateStatus: () => updateStatus(paths.home)
   }).catch(error => {
     console.error('Sidecar Web UI startup failed:', error);
     return async () => {};

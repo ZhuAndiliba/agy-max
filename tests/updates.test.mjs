@@ -62,3 +62,36 @@ test('rate-limited API falls back to the public releases feed and keeps checksum
   const empty=await checkForUpdates({currentVersion:'2.11.0',project:{githubUrl:'https://github.com/owner/repo'},fetcher:async url=>url.startsWith('https://api.github.com/')?new Response('',{status:429}):new Response('<feed></feed>')});
   assert.equal(empty.status,'no-release');
 });
+
+test('update check honors configured proxy in settings.json when NODE_USE_ENV_PROXY=0',async()=>{
+  const {mkdtempSync,mkdirSync,writeFileSync,rmSync}=await import('node:fs');
+  const {createServer}=await import('node:http');
+  const {join}=await import('node:path');
+  const {tmpdir}=await import('node:os');
+  const home=mkdtempSync(join(tmpdir(),'agy-update-proxy-'));
+  const dataDir=join(home,'.gemini','antigravity','plugin_data','agy-max');
+  mkdirSync(dataDir,{recursive:true});
+  let connectHits=0;
+  const proxy=createServer();
+  proxy.on('connect',(req,socket)=>{
+    connectHits++;
+    socket.write('HTTP/1.1 502 Bad Gateway\r\n\r\n');
+    socket.end();
+  });
+  await new Promise(r=>proxy.listen(0,'127.0.0.1',r));
+  try{
+    writeFileSync(join(dataDir,'settings.json'),JSON.stringify({
+      proxyEnabled:true,
+      proxyUrl:`http://127.0.0.1:${proxy.address().port}`
+    }));
+    const prevFetch=globalThis.fetch;
+    globalThis.fetch=async()=>{throw new Error('direct fetch blocked');};
+    try{
+      await assert.rejects(()=>checkForUpdates({currentVersion:'1.4.7',home,project:{githubUrl:'https://github.com/owner/repo'}}),/代理拒绝连接/);
+      assert.equal(connectHits,1,'checkForUpdates must attempt the configured HTTP CONNECT proxy');
+    }finally{globalThis.fetch=prevFetch;}
+  }finally{
+    await new Promise(r=>proxy.close(r));
+    rmSync(home,{recursive:true,force:true});
+  }
+});

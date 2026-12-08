@@ -435,3 +435,23 @@ test('installed uninstaller retains the entry point and credential indexes on fa
     assert.equal(existsSync(installed), false);
   } finally { s.clean(); }
 });
+
+test('stale terminal update-state expires to idle and manual source installs clear leftover failed update-state', async () => {
+  const s = sandbox();
+  try {
+    mkdirSync(s.paths.data, { recursive: true });
+    const statePath = join(s.paths.data, 'update-state.json');
+    const now = 1_800_000_000_000;
+    atomicJson(statePath, { status: 'failed', version: '0.9.0', at: now - 5 * 60 * 1000 });
+    assert.equal(updateStatus(s.home, { now }).status, 'failed', 'recent failure within 10m TTL remains visible');
+    assert.equal(updateStatus(s.home, { now: now + 6 * 60 * 1000 }).status, 'idle', 'stale failure past 10m TTL expires to idle');
+
+    // Manual install from source directory clears any lingering update-state.json
+    const srcDir = join(s.root, 'manual-src');
+    writePackage(older, srcDir);
+    atomicJson(statePath, { status: 'failed', version: '0.8.0', at: Date.now() });
+    await installPlugin({ source: srcDir, home: s.home, stop, skipAgyFast: true });
+    assert.equal(existsSync(statePath), false);
+    assert.equal(updateStatus(s.home).status, 'idle');
+  } finally { s.clean(); }
+});

@@ -80,6 +80,17 @@ test('workbench-resource patches /main.js menu serializer, Appearance seeds, and
     responseStatusCode: 200
   }, 'https://127.0.0.1:51234/main.js'));
   assert.equal(fallbackCalls.some(c => c.method === 'Fetch.continueRequest' && c.params.requestId === 'req-2'), true);
+
+  // Antigravity 2.39+ wraps /main.js in Closure IIFE isolation and extracts default-preset check into u_(mode, sel[mode])
+  const sample239 = `(function(){'use strict';var dSeed={background:"#070708",foreground:"#FFFFFF",primary:"#2F71E3"},lSeed={background:"#FFFFFF",foreground:"#0A0A0C",primary:"#2F75C3"};function apply239(l,b){var p=u_(l,h_[l])?e3c(b,l):b??{};v3c(h,k,r,p);}}).call(this);\n`;
+  const patched239 = patchWorkbenchScript(sample239);
+  assert.equal(patched239.iifeUnwrapped, true);
+  assert.equal(patched239.darkPresetPatched, true);
+  assert.ok(patched239.body.startsWith("'use strict';globalThis.__agyWorkbenchUnwrapped=!0;"), 'strict-mode prologue must remain first');
+  const ctx239 = vm.createContext({});
+  vm.runInContext(patched239.body, ctx239);
+  assert.equal(ctx239.__agyWorkbenchUnwrapped, true);
+  assert.equal(typeof ctx239.apply239, 'function', 'unwrapped declarations must bind onto global scope');
 });
 
 test('opens the Max inspector in the native pane when the sidebar starts closed', () => {

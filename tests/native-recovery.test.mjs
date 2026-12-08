@@ -569,3 +569,68 @@ test('CDP discovery and real WebSocket upgrades bypass NODE_USE_ENV_PROXY and HT
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('2.39+ IIFE-isolated window reloads once with ignoreCache to unwrap /main.js and never loops on genuine symbol mismatch', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'agy-239-unwrap-'));
+  const portFile = join(dir, 'port');
+  writeFileSync(portFile, '12345\n');
+  const originalFetch = globalThis.fetch;
+  const target = {
+    id: 'win-239', type: 'page', title: 'Antigravity',
+    url: 'https://127.0.0.1:5000/c/a', webSocketDebuggerUrl: 'ws://127.0.0.1:12345/devtools/page/win-239'
+  };
+  globalThis.fetch = async () => ({ json: async () => [target] });
+  let reloads = [], unwrapped = false, compatErr = 'Antigravity compatibility: HC (missing); IC (missing)', bootPending = false;
+  let stop;
+  try {
+    stop = startNativeIntegration({
+      portFile, dataDir: join(dir, 'data'), onStatus() {}, discover: async () => ['kS'], wsl: false,
+      connect: async () => ({
+        onEvent() {},
+        socket: { addEventListener() {}, close() {} },
+        async send(method, params) {
+          if (method === 'Fetch.enable') return {};
+          if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'frame' } } };
+          if (method === 'Page.addScriptToEvaluateOnNewDocument') return { identifier: 'new-doc' };
+          if (method === 'Page.reload') {
+            reloads.push(params);
+            // Simulate unwrapped reload still missing a hypothetical future symbol so we verify no infinite reload loop
+            unwrapped = true;
+            bootPending = false;
+            compatErr = 'Antigravity compatibility: FutureWidget (missing)';
+            return {};
+          }
+          if (method === 'Runtime.evaluate') {
+            const expr = String(params?.expression || '');
+            if (expr.includes('clientVersion:navigator.userAgent')) {
+              return { result: { value: { version: '1.4.7', healthy: false, mounted: 0, compatibilityError: compatErr, bootPending, clientVersion: '2.39.0' } } };
+            }
+            if (expr.includes('navigator.userAgent')) {
+              return { result: { value: { ua: 'Mozilla/5.0 Antigravity/2.39.0', isHub: true, sshKind: '', sshHost: '', title: 'Antigravity' } } };
+            }
+            if (expr.includes("'unwrap-reload'")) {
+              if (compatErr.startsWith('Antigravity compatibility:') && !unwrapped) {
+                compatErr = '';
+                bootPending = true;
+                return { result: { value: 'unwrap-reload' } };
+              }
+              return { result: { value: '' } };
+            }
+            return { result: { value: true } };
+          }
+          return {};
+        }
+      })
+    });
+    await stop.ready;
+    assert.deepEqual(reloads, [{ ignoreCache: true }], 'should trigger one cache-bypassing reload when /main.js ran wrapped before Fetch attached');
+    await stop.check();
+    assert.equal(reloads.length, 1, 'must never reload a second time for the same window and origin');
+    const health = await stop.health();
+    assert.equal(health.compatibilityError, 'Antigravity compatibility: FutureWidget (missing)');
+  } finally {
+    await stop?.();
+    globalThis.fetch = originalFetch;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

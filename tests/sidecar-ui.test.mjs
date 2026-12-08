@@ -426,3 +426,70 @@ test('Sidecar Aux Pane inline script unlocks update controls on idle status and 
   assert.equal(elements.get('install-update-btn').disabled, false);
   assert.equal([...activeIntervals.values()].filter(v => v.ms === 900).length, 0, 'terminal install response must not start poll timer');
 });
+
+test('Sidecar compatibility fallback preserves update-check result instead of overwriting it every 3s with stale failed update status', async () => {
+  const html = renderAuxPaneHtml({ version: '1.4.7', language: 'zh-CN' });
+  const inlineScript = html.match(/<script>\s*([\s\S]*?)<\/script>/)?.[1];
+  assert.ok(inlineScript);
+
+  const elements = new Map();
+  for (const id of [
+    'dot', 'title', 'desc', 'mac-dock-hint', 'compat-box', 'primary-actions',
+    'relaunch-btn', 'copy-cmd-btn', 'copy-diag-btn', 'cmd-box', 'feedback',
+    'update-box', 'check-update-btn', 'install-update-btn', 'download-link',
+    'update-feedback', 'update-notes', 'copy-upgrade-btn', 'upgrade-prompt', 'copy-fallback', 'copy-feedback'
+  ]) {
+    const listeners = {};
+    elements.set(id, {
+      id, hidden: true, disabled: false, textContent: '', href: '', dataset: {},
+      addEventListener(type, fn) { listeners[type] = fn; },
+      click() { return listeners.click?.(); }
+    });
+  }
+
+  const timeouts = [];
+  let statusUpdateField = { status: 'failed', version: '1.4.6' };
+  vm.runInNewContext(inlineScript, {
+    location: { search: '?token=t1' },
+    URLSearchParams,
+    document: { documentElement: { lang: 'zh-CN' }, getElementById: id => elements.get(id) },
+    navigator: { clipboard: { writeText: async () => {} } },
+    setInterval() { return 1; },
+    clearInterval() {},
+    setTimeout(fn, ms) { timeouts.push({ fn, ms }); return timeouts.length; },
+    clearTimeout() {},
+    fetch: async url => {
+      if (url.startsWith('/api/status')) {
+        return {
+          ok: true,
+          json: async () => ({
+            healthy: false, enabled: true, language: 'zh-CN', connected: true, portReachable: true,
+            clientVersion: '2.39.0', compatibilityError: 'Antigravity compatibility: HC (missing)',
+            update: statusUpdateField
+          })
+        };
+      }
+      if (url.startsWith('/api/update/check')) {
+        return { ok: true, json: async () => ({ status: 'current', version: '1.4.7' }) };
+      }
+      return { ok: false, json: async () => ({}) };
+    }
+  });
+  const flush = () => new Promise(r => setImmediate(r));
+  await flush();
+  await flush();
+
+  assert.match(elements.get('update-feedback').textContent, /已是当前最新版本/, 'auto check on compat screen should show upToDateCompat');
+  // Simulate next 3-second /api/status poll carrying stale { status: 'failed' }
+  const pollTimer = timeouts.find(t => t.ms === 3000);
+  assert.ok(pollTimer);
+  await pollTimer.fn();
+  await flush();
+  assert.match(elements.get('update-feedback').textContent, /已是当前最新版本/, 'stale failed update status must not overwrite check result');
+
+  // Active background download still surfaces progress
+  statusUpdateField = { status: 'downloading', version: '1.4.8' };
+  await timeouts.at(-1).fn();
+  await flush();
+  assert.match(elements.get('update-feedback').textContent, /正在下载安装包/);
+});
