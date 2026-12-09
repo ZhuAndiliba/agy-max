@@ -18,6 +18,11 @@ test('shortSubagentModel, summarizeSubagentSession, and aggregateSubagentTotals 
   assert.equal(shortSubagentModel('Gemini 3.1 Pro (Medium)'), '3.1 Pro');
   assert.equal(shortSubagentModel('Claude Sonnet 4.5 (Thinking)'), 'Sonnet 4.5');
   assert.equal(shortSubagentModel('Orchestrator (Argon)'), 'Orchestrator');
+  assert.equal(shortSubagentModel('gemini-nano-banana-3'), 'Nano Banana 3');
+  assert.equal(shortSubagentModel('Gemini Nano Banana 3 (High)'), 'Nano Banana 3');
+  assert.equal(shortSubagentModel('nano-banana-3'), 'Nano Banana 3');
+  assert.equal(shortSubagentModel('Gemini Nano Banana 2.1'), 'Nano Banana 2.1');
+  assert.equal(shortSubagentModel('Nano Banana Pro'), 'Nano Banana Pro');
   assert.equal(shortSubagentModel('DeepSeek R2 (High)'), 'DeepSeek R2');
   assert.equal(shortSubagentModel('未知模型'), '');
 

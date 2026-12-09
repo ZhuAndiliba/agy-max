@@ -1162,8 +1162,9 @@
           // Recessed glass code blocks and harmonized text selection.
           + `${on} :is([data-testid="agent-response"],[data-markdown-root]) pre{background:color-mix(in srgb,var(--sidebar) 70%,var(--card))!important;border:1px solid color-mix(in srgb,var(--primary) 16%,var(--border))!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.06)}`
           + `${on} ::selection{background:${mix('var(--primary)', 28)};color:var(--foreground)}`
-          // Frosted menus and companion drawer.
+          // Frosted menus and companion drawer (prevent nested menu double-borders inside bordered popups in light themes).
           + `${on} [role="menu"]{background:${mix('var(--popover)', 88)}!important;backdrop-filter:blur(18px) saturate(1.3)}`
+          + `${on}:not(.dark) :is([data-testid="model-selector-panel"],[data-testid="context-menu-popup"],[data-testid="context-menu-submenu-popup"])>[role="menu"]{border:0!important;box-shadow:none!important}`
           + `${on} .pt-companion-drawer{background:${mix('var(--card)', 86)}!important;backdrop-filter:blur(20px) saturate(1.25)}`
         );
         if (hasWp) {
@@ -2114,14 +2115,17 @@
       }
     };
 
-    // 8. Prism Rim Highlight (pointer-proximity on .surface-composer-card)
+    // 8. Prism Rim Highlight (pointer-proximity on .surface-composer-card) & Composer Y-shift cache sync
     let activeRimCard = null;
+    let activeRimRect = null;
+    let lastComposerTop = null;
     let rimPending = false;
     let lastRimEvent = null;
 
     const clearPrismRim = () => {
       rimPending = false;
       lastRimEvent = null;
+      activeRimRect = null;
       if (activeRimCard) {
         activeRimCard.removeAttribute?.('data-agy-rim-active');
         activeRimCard.style?.removeProperty?.('--agy-rim-x');
@@ -2142,17 +2146,46 @@
         clearPrismRim();
         return;
       }
-      if (activeRimCard && activeRimCard !== card) {
-        activeRimCard.removeAttribute?.('data-agy-rim-active');
+      if (activeRimCard !== card) {
+        if (activeRimCard) activeRimCard.removeAttribute?.('data-agy-rim-active');
+        activeRimCard = card;
+        activeRimRect = null;
       }
-      activeRimCard = card;
-      const rect = card.getBoundingClientRect?.();
+      const rect = activeRimRect || card.getBoundingClientRect?.();
       if (!rect) return;
+      activeRimRect = rect;
+      lastComposerTop = rect.top;
       const x = Math.round((ev.clientX ?? 0) - rect.left);
       const y = Math.round((ev.clientY ?? 0) - rect.top);
       card.setAttribute?.('data-agy-rim-active', '1');
       card.style?.setProperty?.('--agy-rim-x', `${x}px`);
       card.style?.setProperty?.('--agy-rim-y', `${y}px`);
+    };
+
+    const invalidateComposerVerticalGeometry = () => {
+      activeRimRect = null;
+      const card = activeRimCard?.isConnected ? activeRimCard : doc?.querySelector?.('.surface-composer-card');
+      if (!card) {
+        lastComposerTop = null;
+        return;
+      }
+      const nextRect = card.getBoundingClientRect?.();
+      if (!nextRect) return;
+      const dy = lastComposerTop == null ? 0 : nextRect.top - lastComposerTop;
+      lastComposerTop = nextRect.top;
+      if (Math.abs(dy) >= 0.5) {
+        if (caretEl && caretState.visible) {
+          caretState.y += dy;
+          caretState.ty += dy;
+          if (caretEl.style) {
+            caretEl.style.transform = `translate3d(${caretState.x.toFixed(1)}px, ${caretState.y.toFixed(1)}px, 0)`;
+          }
+        }
+        if (activeRimCard === card && lastRimEvent) {
+          activeRimRect = nextRect;
+          applyPrismRimPoint();
+        }
+      }
     };
 
     if (doc) {
@@ -2744,6 +2777,7 @@
           collectLatestStreamChunks();
         }
         if (conflictOrLayoutChanged) {
+          invalidateComposerVerticalGeometry();
           if (mascotStage) {
             mascotState.peek = checkPeekConflict();
             applyMascotDomState();
@@ -2790,6 +2824,8 @@
     win?.addEventListener?.('blur', () => { winBlurred = true; handleVisibility(); }, listenerOpts);
     win?.addEventListener?.('focus', () => { winBlurred = false; handleVisibility(); }, listenerOpts);
     win?.addEventListener?.('popstate', () => syncHomeRipple(), listenerOpts);
+    win?.addEventListener?.('resize', invalidateComposerVerticalGeometry, listenerOpts);
+    doc?.addEventListener?.('scroll', invalidateComposerVerticalGeometry, listenerCaptureOpts);
 
     // Core public sync & dispose
     function sync(nextOptions, execSignal) {

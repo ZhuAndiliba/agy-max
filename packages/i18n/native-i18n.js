@@ -448,8 +448,22 @@
   function localizer(){
     const MP_STORAGE_KEY='agy-marketplace-i18n-v2',MP_CACHE_CAP=2500,MP_BATCH_MAX=24,MP_COOLDOWN_MS=45000;
     const TITLE_CONNECTORS=new Set(['and','or','of','for','in','on','to','with','by','the','&','-','/']);
-    const originals=new Map(),attrs=new Map(),dynCache=new Map(),pendingNodes=new Map(),inFlightTexts=new Set(),failedTexts=new Map();
-    let language=globalThis.__agyInitialSettings?.language||'zh-CN',marketplaceEnabled=globalThis.__agyInitialSettings?.marketplaceTranslate!==false,translateBatch=null,disposed=false,flushTimer=null,persistTimer=null;
+    const originals=new Map(),attrs=new Map(),describedPickerEls=new Set(),dynCache=new Map(),pendingNodes=new Map(),inFlightTexts=new Set(),failedTexts=new Map();
+    let translatedSubtrees=new WeakSet();
+    let language=globalThis.__agyInitialSettings?.language||'zh-CN',marketplaceEnabled=globalThis.__agyInitialSettings?.marketplaceTranslate!==false,translateBatch=null,disposed=false,observing=false,lastPruneAt=0,flushTimer=null,persistTimer=null;
+    function markTranslated(el){
+      for(let cur=el;cur&&typeof cur==='object'&&!translatedSubtrees.has(cur);cur=cur.parentElement){
+        translatedSubtrees.add(cur);
+      }
+    }
+    function pruneDisconnected(force=false){
+      const now=Date.now();
+      if(!force&&now-lastPruneAt<3000)return;
+      lastPruneAt=now;
+      for(const [node]of originals)if(node.isConnected===false)originals.delete(node);
+      for(const [el]of attrs)if(el.isConnected===false)attrs.delete(el);
+      for(const el of describedPickerEls)if(el.isConnected===false)describedPickerEls.delete(el);
+    }
     try{const saved=localStorage.getItem('agy-powertools-language');if(['zh-CN','zh-TW','yue','en','ja','ko'].includes(saved))language=saved;}catch{}
     try{
       localStorage.removeItem?.('agy-marketplace-i18n-v1');
@@ -603,7 +617,7 @@
     }
     function localizePickerDescription(el){
       if(!el?.setAttribute)return;
-      if(isPassThrough(language)){el.removeAttribute?.('data-agy-command-description');return;}
+      if(isPassThrough(language)){el.removeAttribute?.('data-agy-command-description');describedPickerEls.delete(el);return;}
       const option=pickerOptionFromEl(el);
       const scope=option?.item?.scopeItem;
       const info=scope?.value?.info;
@@ -622,8 +636,8 @@
         else if(language==='ja')desc=jaTranslation(source,false);
         else{const base=SYS_CMD_ZH[name]||nativeTranslation(source);desc=base?(isTraditional(language)?tw(base):base):null;}
       }
-      if(desc)el.setAttribute('data-agy-command-description',desc);
-      else el.removeAttribute?.('data-agy-command-description');
+      if(desc){el.setAttribute('data-agy-command-description',desc);describedPickerEls.add(el);}
+      else{el.removeAttribute?.('data-agy-command-description');describedPickerEls.delete(el);}
     }
     function menuLabel(id,label){
       if(disposed||isPassThrough(language)||typeof label!=='string'||!label.trim())return label;
@@ -654,7 +668,8 @@
         clearMpTitle(el);
         const translated=isPassThrough(language)?original:original.replace(trimmed,()=>staticHit);
         if(current!==translated)node.nodeValue=translated;
-        originals.set(node,{original,last:translated});
+        if(translated===original)originals.delete(node);
+        else{originals.set(node,{original,last:translated});markTranslated(el);}
         return;
       }
       if(entry&&!entry.dynamic&&current===entry.last&&current!==original){
@@ -679,6 +694,7 @@
           if(el.getAttribute?.('data-agy-mp-title')!=='1')el.setAttribute?.('data-agy-mp-title','1');
         }
         originals.set(node,{original,last:translated,dynamic:true});
+        markTranslated(el);
         return;
       }
       if(entry?.dynamic&&current!==original){
@@ -691,6 +707,13 @@
     function attributes(el){
       if(el.closest?.('[data-agy-powertools-root],[data-agy-management-page],[data-testid="planner-response-text"],[data-testid="user-input-step"],pre,code,script,style,[data-markdown-root],.post-body,.post-md,#ov-frame,.raw,.raw-pre,.swarm-title,'+userTitles+','+codeSurfaces))return;
       let rec=attrs.get(el);
+      if(!rec){
+        let hasAny=false;
+        for(const name of LOCALIZED_ATTRS){
+          if(el.getAttribute?.(name)!=null||el.hasAttribute?.('data-agy-original-'+name)){hasAny=true;break;}
+        }
+        if(!hasAny)return;
+      }
       for(const name of LOCALIZED_ATTRS){
         if(name==='title'&&el.getAttribute?.('data-agy-mp-title')==='1')continue;
         const key='data-agy-original-'+name;
@@ -712,53 +735,129 @@
         if(current!==translated)el.setAttribute(name,translated);
         if(!rec){rec={};attrs.set(el,rec);}
         rec[name]={original,last:translated};
+        markTranslated(el);
       }
       if(rec&&!Object.keys(rec).length)attrs.delete(el);
     }
+    const POPUP_MENU_SEL='[role="menu"],[role="listbox"],[role="dialog"],[data-mention-menu],[data-testid="context-menu-popup"],[data-testid="context-menu-submenu-popup"]';
+    const PROSE_LEAF_TAGS=new Set(['P','H1','H2','H3','H4','H5','H6','UL','OL','LI','TABLE','THEAD','TBODY','TFOOT','TR','TD','TH','BLOCKQUOTE','SPAN','A','STRONG','EM','B','I','DEL','S','HR','BR','IMG','SVG','PATH']);
+    function restoreExcludedTree(root){
+      if(!root)return;
+      if(root.nodeType===3){if(originals.has(root))textNode(root);return;}
+      if(root.nodeType===1&&!translatedSubtrees.has(root))return;
+      const stack=[root];
+      while(stack.length){
+        const cur=stack.pop();
+        if(!cur)continue;
+        if(cur.nodeType===3){if(originals.has(cur))textNode(cur);continue;}
+        if(cur.nodeType===1){
+          if(!translatedSubtrees.has(cur))continue;
+          if(attrs.has(cur))attributes(cur);
+        }
+        const children=cur.childNodes;
+        if(children&&typeof children.length==='number'){
+          for(let i=children.length-1;i>=0;i--)stack.push(children[i]);
+        }
+      }
+    }
+    function restoreAllTracked(){
+      for(const el of describedPickerEls)el.removeAttribute?.('data-agy-command-description');
+      describedPickerEls.clear();
+      for(const el of document.querySelectorAll?.('[data-agy-command-description]')||[])el.removeAttribute?.('data-agy-command-description');
+      for(const [node,v]of originals){
+        if(node.isConnected!==false&&node.nodeValue===v.last)node.nodeValue=v.original;
+        if(v.dynamic)clearMpTitle(node.parentElement);
+      }
+      for(const [el,rec]of attrs)for(const name of LOCALIZED_ATTRS){
+        const entry=rec?.[name];
+        const attr='data-agy-original-'+name;
+        if(entry&&el.isConnected!==false&&el.getAttribute(name)===entry.last)el.setAttribute(name,entry.original);
+        if(el.hasAttribute?.(attr))el.removeAttribute(attr);
+      }
+      originals.clear();
+      attrs.clear();
+      translatedSubtrees=new WeakSet();
+    }
     function scan(root){
-      if(disposed||!root)return;
+      if(disposed||!root||isPassThrough(language))return;
       if(root.nodeType===3){textNode(root);return;}
       if(root.nodeType!==1&&root.nodeType!==9)return;
       if(root.nodeType===1)attributes(root);
-      // The native picker also mounts inside conversation-view, whose message body stays verbatim.
+      // The native picker and context menus also mount inside conversation-view, whose message body stays verbatim.
       if(root.matches?.(PICKER_DESC_SEL))localizePickerDescription(root);
-      for(const el of root.querySelectorAll?.(PICKER_DESC_SEL)||[])localizePickerDescription(el);
       const skipSel=onMarketplaceRoute()?baseExcluded:excluded;
-      if(root.nodeType===1&&root.closest?.(skipSel))return;
+      if(root.nodeType===1&&root.closest?.(skipSel)){
+        restoreExcludedTree(root);
+        if(root.closest?.(POPUP_MENU_SEL)){
+          const menuWalker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);let mn;
+          while((mn=menuWalker.nextNode()))textNode(mn);
+          for(const el of root.querySelectorAll?.('[placeholder],[title],[aria-label]')||[])attributes(el);
+        }else if(!((typeof root.childElementCount==='number'&&root.childElementCount===0)||PROSE_LEAF_TAGS.has(String(root.tagName||'').toUpperCase()))){
+          for(const el of root.querySelectorAll?.(PICKER_DESC_SEL)||[])localizePickerDescription(el);
+          for(const pop of root.querySelectorAll?.(POPUP_MENU_SEL)||[])scan(pop);
+        }
+        return;
+      }
+      for(const el of root.querySelectorAll?.(PICKER_DESC_SEL)||[])localizePickerDescription(el);
       const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);let node;
       while((node=walker.nextNode()))textNode(node);
       for(const el of root.querySelectorAll?.('[placeholder],[title],[aria-label]')||[])attributes(el);
     }
+    const observerOpts={childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:LOCALIZED_ATTRS};
     const observer=new MutationObserver(records=>{
+      if(disposed||isPassThrough(language))return;
+      let removedAny=false;
+      const skipSel=onMarketplaceRoute()?baseExcluded:excluded;
       for(const record of records){
         if(record.type==='characterData'){
-          const descEl=record.target?.parentElement?.closest?.(PICKER_DESC_SEL);
+          const parent=record.target?.parentElement;
+          const descEl=parent?.closest?.(PICKER_DESC_SEL);
           if(descEl)localizePickerDescription(descEl);
+          if(parent?.closest?.(skipSel)&&!parent?.closest?.(POPUP_MENU_SEL)){
+            if(originals.has(record.target))textNode(record.target);
+            continue;
+          }
           textNode(record.target);
         }
         else if(record.type==='attributes')attributes(record.target);
         else{
+          if(record.removedNodes?.length)removedAny=true;
           const descEl=record.target?.closest?.(PICKER_DESC_SEL);
           if(descEl)localizePickerDescription(descEl);
           for(const node of record.addedNodes)scan(node);
         }
       }
-      for(const [node]of originals)if(node.isConnected===false)originals.delete(node);
-      for(const [el]of attrs)if(el.isConnected===false)attrs.delete(el);
+      if(removedAny)pruneDisconnected(false);
     });
-    observer.observe(document,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:LOCALIZED_ATTRS});
+    function ensureObserving(want){
+      if(want&&!disposed&&!observing){observer.observe(document,observerOpts);observing=true;}
+      else if(!want&&observing){observer.disconnect();observing=false;}
+    }
     function configureMarketplace(cfg={}){
       const prevEnabled=marketplaceEnabled,hadFn=Boolean(translateBatch);
       if(typeof cfg.enabled==='boolean')marketplaceEnabled=cfg.enabled;
       if(typeof cfg.translateBatch==='function')translateBatch=cfg.translateBatch;
       const nowRoute=onMarketplaceRoute(),routeChanged=lastMpRoute!==nowRoute;
       lastMpRoute=nowRoute;
+      if(isPassThrough(language))return;
       if(prevEnabled!==marketplaceEnabled||routeChanged)scan(document.body||document);
       else if(!hadFn&&translateBatch&&pendingNodes.size)scheduleFlush();
     }
-    function apply(next,persist=true){const changed=language!==next;language=next;if(changed&&persist){try{localStorage.setItem('agy-powertools-language',language);}catch{}}if(changed||(!originals.size&&!attrs.size))scan(document.body||document);}
-    function dispose(){disposed=true;if(flushTimer){clearTimeout(flushTimer);flushTimer=null;}if(persistTimer){clearTimeout(persistTimer);persistTimer=null;}pendingNodes.clear();inFlightTexts.clear();observer.disconnect();cmdStyleEl?.remove?.();for(const el of document.querySelectorAll?.('[data-agy-command-description]')||[])el.removeAttribute?.('data-agy-command-description');for(const [node,v]of originals){if(node.isConnected!==false&&node.nodeValue===v.last)node.nodeValue=v.original;if(v.dynamic)clearMpTitle(node.parentElement);}for(const [el,rec]of attrs)for(const name of LOCALIZED_ATTRS){const entry=rec?.[name];const attr='data-agy-original-'+name;if(entry&&el.isConnected!==false&&el.getAttribute(name)===entry.last)el.setAttribute(name,entry.original);if(el.hasAttribute(attr))el.removeAttribute(attr);}originals.clear();attrs.clear();}
-    scan(document.body||document);return{apply,configureMarketplace,menuLabel,dispose,get language(){return language;}};
+    function apply(next,persist=true){
+      const changed=language!==next;
+      language=next;
+      if(changed&&persist){try{localStorage.setItem('agy-powertools-language',language);}catch{}}
+      if(isPassThrough(language)){
+        ensureObserving(false);
+        if(originals.size||attrs.size||describedPickerEls.size)restoreAllTracked();
+        return;
+      }
+      if(changed||(!originals.size&&!attrs.size&&!describedPickerEls.size))scan(document.body||document);
+      ensureObserving(true);
+    }
+    function dispose(){disposed=true;if(flushTimer){clearTimeout(flushTimer);flushTimer=null;}if(persistTimer){clearTimeout(persistTimer);persistTimer=null;}pendingNodes.clear();inFlightTexts.clear();ensureObserving(false);cmdStyleEl?.remove?.();restoreAllTracked();}
+    if(!isPassThrough(language)){scan(document.body||document);ensureObserving(true);}
+    return{apply,configureMarketplace,menuLabel,dispose,get language(){return language;}};
   }
   globalThis.__agyLocalization?.dispose();
   globalThis.__agyI18n={t,uiText,localizer};

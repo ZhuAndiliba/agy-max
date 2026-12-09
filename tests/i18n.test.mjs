@@ -630,3 +630,54 @@ test('plugin detail translates suggested prompt buttons, skill row descriptions,
   assert.equal(actionBtn.nodeValue, 'Sign in to Canva account');
   loc.dispose();
 });
+
+test('English pass-through disconnects MutationObserver and restores tracked translations without scanning streaming prose', () => {
+  let observeCalls = 0, disconnectCalls = 0, lastCb = null;
+  const labelNode = { nodeType: 3, nodeValue: 'Settings', isConnected: true, parentElement: { closest: () => null } };
+  const proseNode = { nodeType: 3, nodeValue: 'Settings', isConnected: true, parentElement: { closest: sel => sel.includes('conversation-view') ? {} : null } };
+  const body = {
+    nodeType: 1,
+    getAttribute: () => null,
+    hasAttribute: () => false,
+    matches: () => false,
+    closest: () => null,
+    querySelectorAll: () => []
+  };
+  let nodes = [labelNode, proseNode];
+  const document = {
+    nodeType: 9,
+    body,
+    createTreeWalker: () => {
+      let idx = 0;
+      return { nextNode: () => nodes[idx++] || null };
+    },
+    querySelectorAll: () => []
+  };
+  const context = vm.createContext({
+    document,
+    NodeFilter: { SHOW_TEXT: 4 },
+    MutationObserver: class {
+      constructor(cb) { lastCb = cb; }
+      observe() { observeCalls++; }
+      disconnect() { disconnectCalls++; }
+    }
+  });
+  vm.runInContext(readFileSync('packages/i18n/native-i18n.js', 'utf8'), context);
+  const loc = context.__agyLocalization;
+  assert.equal(observeCalls, 1);
+  assert.equal(labelNode.nodeValue, '设置');
+  assert.equal(proseNode.nodeValue, 'Settings');
+
+  // Switch to English: disconnects observer and restores tracked nodes
+  loc.apply('en', false);
+  assert.equal(disconnectCalls, 1);
+  assert.equal(labelNode.nodeValue, 'Settings');
+
+  // Switch back to zh-CN: reconnects observer, and streaming characterData inside conversation-view is skipped
+  loc.apply('zh-CN', false);
+  assert.equal(observeCalls, 2);
+  assert.equal(labelNode.nodeValue, '设置');
+  lastCb([{ type: 'characterData', target: proseNode }]);
+  assert.equal(proseNode.nodeValue, 'Settings');
+  loc.dispose();
+});

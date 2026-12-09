@@ -39,6 +39,8 @@ test('installPlugin deploys bundled agy-fast by default, toggle disables/restore
     assert.equal(existsSync(join(fastDir, 'plugin.json')), true);
     assert.equal(existsSync(join(fastDir, 'dist', 'mcp-server.mjs')), true);
     assert.equal(existsSync(join(fastDir, MANAGED_MARKER)), true);
+    assert.equal(JSON.parse(readFileSync(join(fastDir, 'plugin.json'), 'utf8')).version, '0.3.5');
+    assert.equal(JSON.parse(readFileSync(join(fastDir, MANAGED_MARKER), 'utf8')).version, '0.3.5');
     assert.equal(JSON.parse(readFileSync(s.paths.config, 'utf8')).plugins['agy-fast'].enabled, true);
 
     // User adds a personal rules/AGENTS.local.md and then turns agyFast OFF

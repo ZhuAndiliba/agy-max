@@ -152,7 +152,7 @@ test('macOS launcher waits for a quitting Antigravity to exit before opening, bu
     for (const [lastLine, expected] of [['Shutting down language server…', 'gone'], ['Starting app (v2) with dynamic port…', 'alive']]) {
       writeFileSync(mainLog, `[t] [info]  Starting app (v1) with dynamic port…\n[t] [info]  ${lastLine}\n`);
       const fake = spawn(fakeMain, ['30'], { stdio: 'ignore' });
-      const killer = setTimeout(() => fake.kill(), 600);
+      const killer = setTimeout(() => fake.kill(), expected === 'gone' ? 600 : 10000);
       await runLauncher(launcher, { ...process.env, HOME: home, PATH: `${stubDir}:${process.env.PATH}`, FAKE_PID: String(fake.pid), OPEN_LOG: openLog });
       clearTimeout(killer);
       fake.kill();
@@ -437,7 +437,8 @@ test('macOS relaunch script waits for ancestor Antigravity process without pgrep
 
     const script = spawned[0].args[1];
     assert.ok(script.includes("trap '' HUP TERM"));
-    assert.ok(script.includes('/bin/ps -axo args='));
+    assert.ok(script.includes('/bin/ps -axww -o args='));
+    assert.ok(script.includes(') </dev/null >/dev/null 2>&1 &'));
     assert.ok(!script.includes('pgrep -f'));
     assert.ok(script.includes('/usr/bin/open -n -a "$target" --args --remote-debugging-port=0 >/dev/null 2>&1'));
     assert.ok(!script.includes('--remote-debugging-port=0 >/dev/null 2>&1 &'));
@@ -469,6 +470,7 @@ test('Linux relaunch script protects against HUP/TERM and matches executable via
     const script = spawned[0].args[1];
     assert.ok(script.includes("trap '' HUP TERM"));
     assert.ok(script.includes('ps -eo args='));
+    assert.ok(script.includes(') </dev/null >/dev/null 2>&1 &'));
     assert.ok(!script.includes('pgrep -f'));
     assert.ok(script.includes('--remote-debugging-port=0'));
     if (process.platform !== 'win32') {

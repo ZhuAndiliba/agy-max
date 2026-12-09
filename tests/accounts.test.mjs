@@ -1437,6 +1437,22 @@ test('quota tracker heals SSH 60s ping-pong timeline bursts, preserves clean seg
       { planKey: 'g1-ultra-lite-tier' }
     ).estimates[0];
     assert.equal(changedPlanReset.priorEstimateUsd, null);
+
+    // Tier clues (g1-ultra-lite-tier / upgradeSubscriptionUri) persist through createAccountsStore
+    const tierDir = mkdtempSync(join(tmpdir(), 'agy-tier-lite-'));
+    try {
+      const store = createAccountsStore(tierDir, { vault: createFakeVault({ 'gemini:antigravity': 'tok-lite' }), appStoragePath: join(tierDir, 'missing.json') });
+      store.syncActive({
+        email: 'lite@example.com',
+        name: 'Lite User',
+        tier: { id: 'g1-ultra-lite-tier', name: 'Google AI Ultra', upgradeSubscriptionUri: 'https://one.google.com/upgrade', upgradeSubscriptionText: 'Upgrade to a higher Google AI Ultra plan' }
+      });
+      const reloaded = createAccountsStore(tierDir, { vault: createFakeVault({ 'gemini:antigravity': 'tok-lite' }), appStoragePath: join(tierDir, 'missing.json') }).list();
+      assert.equal(reloaded.accounts[0].tier.id, 'g1-ultra-lite-tier');
+      assert.equal(reloaded.accounts[0].tier.upgradeSubscriptionUri, 'https://one.google.com/upgrade');
+    } finally {
+      rmSync(tierDir, { recursive: true, force: true });
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

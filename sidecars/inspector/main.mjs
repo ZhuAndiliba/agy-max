@@ -43,6 +43,7 @@ if (isMain()) {
   };
   const stop = startNativeIntegration({
     parseSessionData,
+    onStatus: message => console.log(`[${new Date().toISOString()}] ${message}`),
     onDebugPortReady() {
       everConnectedDebugPort = true;
       missingPortPolls = 0;
@@ -52,6 +53,8 @@ if (isMain()) {
     },
     onMissingDebugPort() {
       if (shuttingDown || remoteSsh || everConnectedDebugPort) return;
+      const current = settings.get();
+      if (current.enabled === false) return;
       missingPortPolls++;
       if (!shortcutsHealed) {
         shortcutsHealed = true;
@@ -60,11 +63,10 @@ if (isMain()) {
         }
       }
       if (missingPortPolls === 1 && !coldStartHandled) {
-        const current = settings.get();
         const coldRes = maybeReopenColdStart({
           dataDir: paths.data,
           installDir: paths.installed,
-          enabled: current.enabled !== false,
+          enabled: true,
           coldStartReopen: current.coldStartReopen !== false,
           home: paths.home
         });
@@ -75,18 +77,15 @@ if (isMain()) {
       }
       if (coldStartHandled) return;
       if (missingPortPolls >= 3) {
-        const current = settings.get();
-        if (current.enabled !== false) {
-          const promptRes = maybePromptPostUpdateRelaunch({
-            dataDir: paths.data,
-            installDir: paths.installed,
-            language: current.language || 'zh-CN',
-            home: paths.home
-          });
-          if (typeof promptRes?.cancel === 'function') {
-            dismissPostUpdatePrompt();
-            cancelPostUpdatePrompt = promptRes.cancel;
-          }
+        const promptRes = maybePromptPostUpdateRelaunch({
+          dataDir: paths.data,
+          installDir: paths.installed,
+          language: current.language || 'zh-CN',
+          home: paths.home
+        });
+        if (typeof promptRes?.cancel === 'function') {
+          dismissPostUpdatePrompt();
+          cancelPostUpdatePrompt = promptRes.cancel;
         }
       }
     }

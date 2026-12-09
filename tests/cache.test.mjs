@@ -10,15 +10,18 @@ import {
   annotateCacheDrops,
   normalizeCacheModelKey,
   evaluateCacheKeepAliveState,
+  evaluateTurnAlignedCompaction,
   selectActiveCacheSessionPools,
   verifyKeepAlivePingResult,
   KEEPALIVE_INTERVAL_MS,
   KEEPALIVE_DEADLINE_MS,
   KEEPALIVE_MAX_SESSIONS,
   HOT_COMPACT_MAX_SESSIONS,
-  HOT_COMPACT_TOTAL_MS
+  HOT_COMPACT_TOTAL_MS,
+  LARGE_INLINE_LOG_TOKENS
 } from '../lib/cache.mjs';
-import { evaluateCacheKeepAliveHook, readTranscriptLatestTokens } from '../lib/cache-keepalive-hook.mjs';
+import { evaluateCacheKeepAliveHook, inspectTranscriptTurnBoundary, readTranscriptLatestTokens } from '../lib/cache-keepalive-hook.mjs';
+import { buildLargeLogReferenceHint } from '../packages/chat-flow/doc-compactor.mjs';
 import { runKeepAliveHook } from '../scripts/cache-keepalive-hook.mjs';
 import { normalizeSettings } from '../lib/settings.mjs';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -800,4 +803,60 @@ test('selectActiveCacheSessionPools prioritizes foreground + LRU warm chats and 
     inKeepAlivePool: false, inCompactPool: false, isIdle: true, keepAliveEnabled: true, now
   });
   assert.equal(outOfPoolState.action, 'none');
+});
+
+test('turn-aligned compaction blocks mid-turn or queued-steer compaction, flags >8000-token inline logs, and preserves static prefixes', () => {
+  assert.equal(LARGE_INLINE_LOG_TOKENS, 8_000);
+  const midTurn = evaluateTurnAlignedCompaction({ turnSettled: false, contextTokens: 320_000 });
+  assert.equal(midTurn.turnAligned, false);
+  assert.equal(midTurn.canCompactAtTurnBoundary, false);
+  assert.equal(midTurn.preserveStaticPrefix, true);
+
+  const withQueuedSteer = evaluateTurnAlignedCompaction({ turnSettled: true, hasPendingUserSteer: true, contextTokens: 320_000 });
+  assert.equal(withQueuedSteer.turnAligned, false);
+  assert.equal(withQueuedSteer.canCompactAtTurnBoundary, false);
+
+  const oversizedLog = evaluateTurnAlignedCompaction({ turnSettled: true, contextTokens: 90_000, largestUserMessageTokens: 12_500 });
+  assert.equal(oversizedLog.oversizedUserLog, true);
+  assert.equal(oversizedLog.recommendFileReference, true);
+  assert.equal(oversizedLog.canCompactAtTurnBoundary, true);
+
+  const now = 1_000_000;
+  const obs = { lastRequestAtMs: now - 260_000, assumedWindowMs: 300_000, remainingMs: 40_000 };
+  const blockedCompact = evaluateCacheKeepAliveState({
+    observation: obs, contextTokens: 310_000, isForeground: true, inKeepAlivePool: true, inCompactPool: true,
+    isIdle: true, turnAligned: false, keepAliveEnabled: true, sessionState: { pingCount: 3 }, now
+  });
+  assert.equal(blockedCompact.action, 'none');
+
+  const dir = mkdtempSync(join(tmpdir(), 'agy-turn-boundary-'));
+  try {
+    const txPath = join(dir, 'transcript.jsonl');
+    const bigLog = 'E'.repeat(40_000); // ~10,000 tokens > 8,000 threshold
+    writeFileSync(txPath, [
+      JSON.stringify({ step_index: 1, type: 'USER_INPUT', content: `Please diagnose:\n${bigLog}` }),
+      JSON.stringify({ step_index: 2, type: 'PLANNER_RESPONSE', input_tokens: 12000, tool_calls: [{ name: 'run_command' }] })
+    ].join('\n') + '\n');
+    const mid = inspectTranscriptTurnBoundary(txPath);
+    assert.equal(mid.turnAligned, false);
+    assert.equal(mid.anchorStepIndex, 1);
+    assert.equal(mid.oversizedUserLog, true);
+
+    writeFileSync(txPath, [
+      JSON.stringify({ step_index: 1, type: 'USER_INPUT', content: `Please diagnose:\n${bigLog}` }),
+      JSON.stringify({ step_index: 3, type: 'PLANNER_RESPONSE', input_tokens: 12500, tool_calls: [] })
+    ].join('\n') + '\n');
+    const settled = inspectTranscriptTurnBoundary(txPath);
+    assert.equal(settled.turnAligned, true);
+    assert.equal(settled.anchorStepIndex, 1);
+    assert.equal(settled.oversizedUserLog, true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+
+  assert.equal(buildLargeLogReferenceHint({ estimatedTokens: 4_000 }), null);
+  const hint = buildLargeLogReferenceHint({ estimatedTokens: 12_000, filePath: 'logs/build.log' });
+  assert.equal(hint?.oversized, true);
+  assert.equal(hint?.preserveStaticPrefix, true);
+  assert.match(hint?.message || '', /@logs\/build\.log/);
 });

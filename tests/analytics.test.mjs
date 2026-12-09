@@ -711,6 +711,14 @@ test('expanded pricing catalog, dedicated Carbon/3P pool isolation, lease refund
       uReqs2, rates, decTs + 60_000, 'u@example.com'
     ).estimates[0];
     assert.ok(Math.abs(seg2.estimateUsd - 400) < 1e-6, `Expected clean $400 after unpriced segment quarantined, got ${seg2.estimateUsd}`);
+
+    // 4) Official Nano Banana 3 pricing (token-based + 8K/4K resolution & imageOutputTokens)
+    const priceStore = createPricingStore(join(dir, 'nb3-price'));
+    const nbRates = priceStore.get().rates;
+    assert.ok(Math.abs(estimateCost({ model: 'gemini-nano-banana-3', inputTokens: 1_000_000, cacheReadTokens: 1_000_000, outputTokens: 1_000_000 }, nbRates) - 9.15) < 1e-9);
+    assert.ok(Math.abs(estimateCost({ model: 'nano-banana-3', resolution: '8K' }, nbRates) - 0.3402) < 1e-9);
+    assert.ok(Math.abs(estimateCost({ model: 'Gemini Nano Banana 3', imageResolution: '4K', imageCount: 2 }, nbRates) - 0.226) < 1e-9);
+    assert.ok(Math.abs(estimateCost({ model: 'nano-banana-3', imageOutputTokens: 11_340 }, nbRates) - 0.3402) < 1e-9);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

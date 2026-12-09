@@ -23,6 +23,28 @@ export const INLINE_SPREADSHEET_MAX_ROWS = 150;
 export const NATIVE_PDF_FALLBACK_MAX_BYTES = 4 * 1024 * 1024;
 export const PDF_MIN_COMPACT_BYTES = 512 * 1024;
 export const CSV_MIN_COMPACT_BYTES = 128 * 1024;
+export const LARGE_INLINE_LOG_TOKENS = 8_000;
+
+export function buildLargeLogReferenceHint({
+  charCount = 0,
+  estimatedTokens = Math.ceil(Math.max(0, Number(charCount) || 0) / 4),
+  filePath = '',
+  language = 'zh-CN'
+} = {}) {
+  const tokens = Math.max(0, Math.round(Number(estimatedTokens) || 0));
+  if (tokens <= LARGE_INLINE_LOG_TOKENS) return null;
+  const en = language === 'en';
+  const refTarget = typeof filePath === 'string' && filePath.trim() ? `@${filePath.trim()}` : (en ? '@file' : '@文件');
+  return {
+    oversized: true,
+    estimatedTokens: tokens,
+    thresholdTokens: LARGE_INLINE_LOG_TOKENS,
+    preserveStaticPrefix: true,
+    message: en
+      ? `Inline log (~${tokens.toLocaleString('en-US')} tokens) exceeds ${LARGE_INLINE_LOG_TOKENS.toLocaleString('en-US')} tokens; attach ${refTarget} so turn-aligned compaction keeps your verbatim prompt lean.`
+      : `单条内联日志（约 ${tokens.toLocaleString('en-US')} tokens）超过 ${LARGE_INLINE_LOG_TOKENS.toLocaleString('en-US')} tokens，建议改用 ${refTarget} 文件引用以保护用户原话锚点与前缀缓存。`
+  };
+}
 
 const UUID_RE = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 const UPLOAD_ID_RE = /^[a-z0-9-]{8,64}$/i;

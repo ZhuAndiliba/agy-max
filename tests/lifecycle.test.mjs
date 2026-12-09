@@ -7,7 +7,7 @@ import {tmpdir} from 'node:os';
 import {spawn,spawnSync} from 'node:child_process';
 import {pathToFileURL} from 'node:url';
 import {collectPackage,writePackage,encodePackage,decodePackage,validatePackage,sha256,releaseName,MAX_UPDATE_BYTES} from '../lib/package.mjs';
-import {installationPaths,installPlugin,uninstallPlugin,atomicJson,assertOwnedPath,acquireLockFile,releaseLockFile,removePathSafe,parseLifecycleArgs,planLifecycle} from '../lib/lifecycle.mjs';
+import {installationPaths,installPlugin,uninstallPlugin,atomicJson,assertOwnedPath,acquireLockFile,releaseLockFile,removePathSafe,copyTreeSafe,parseLifecycleArgs,planLifecycle} from '../lib/lifecycle.mjs';
 import {createSettingsStore} from '../lib/settings.mjs';
 import {runUpdateJob,updateStatus,startUpdate,mergeLoopbackNoProxy,fetchVerifiedUpdatePackage} from '../lib/update-manager.mjs';
 import {serveRuntime,stopRuntimes,waitForRuntime,runtimeRecords} from '../lib/runtime-control.mjs';
@@ -454,4 +454,37 @@ test('stale terminal update-state expires to idle and manual source installs cle
     assert.equal(existsSync(statePath), false);
     assert.equal(updateStatus(s.home).status, 'idle');
   } finally { s.clean(); }
+});
+
+test('non-ASCII Chinese home directory completes install, update handoff, copyTreeSafe, and uninstall cleanly', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'agy-zh-'));
+  const home = join(root, '中文用户_测试');
+  const paths = installationPaths(home);
+  try {
+    mkdirSync(join(paths.root, 'config'), { recursive: true });
+    atomicJson(paths.config, { plugins: { other: { enabled: true } } });
+    await installPlugin({ bundle: older, home, stop });
+    assert.equal(JSON.parse(readFileSync(join(paths.installed, 'plugin.json'), 'utf8')).version, older.version);
+    assert.equal(existsSync(join(paths.root, 'config', 'plugins', 'agy-fast', 'plugin.json')), true);
+
+    const bytes = encodePackage(newer), name = releaseName(newer.version);
+    let captured;
+    const fetcher = async () => new Response(JSON.stringify({ tag_name: 'v' + newer.version, assets: [{ name, state: 'uploaded', digest: 'sha256:' + sha256(bytes) }] }));
+    await startUpdate({ home, currentVersion: older.version, expectedVersion: newer.version, project: { githubUrl: 'https://github.com/test/project' }, fetcher, launch: async (script, planPath) => { captured = { script, planPath }; return process.pid; } });
+    const plan = JSON.parse(readFileSync(captured.planPath, 'utf8'));
+    await runUpdateJob(plan, { fetcher: async () => new Response(bytes), verify: async () => {} });
+    assert.equal(JSON.parse(readFileSync(join(paths.installed, 'plugin.json'), 'utf8')).version, newer.version);
+
+    const extraSrc = join(root, '源目录_测试'), extraDst = join(root, '目标目录_测试');
+    mkdirSync(join(extraSrc, '子目录'), { recursive: true });
+    writeFileSync(join(extraSrc, '子目录', '说明.txt'), 'ok');
+    copyTreeSafe(extraSrc, extraDst);
+    assert.equal(readFileSync(join(extraDst, '子目录', '说明.txt'), 'utf8'), 'ok');
+    assert.throws(() => copyTreeSafe(extraSrc, extraDst, { errorOnExist: true }), { code: 'EEXIST' });
+
+    await uninstallPlugin({ home, stop });
+    assert.equal(existsSync(paths.installed), false);
+  } finally {
+    removePathSafe(root);
+  }
 });

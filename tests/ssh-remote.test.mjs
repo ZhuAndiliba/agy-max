@@ -270,14 +270,38 @@ test('createRemoteTelemetryBridge runs in-memory worker over child stdio, tolera
     }
   });
   try {
-    await assert.rejects(() => failingBridge.state('homelab', { conversationId: 'conv-main' }), /Permission denied|exit 255/);
+    await assert.rejects(() => failingBridge.state('homelab', { conversationId: 'conv-main' }), /ssh-agent.*ssh-add.*IdentityFile/);
     assert.equal(failSpawns, 1);
-    await assert.rejects(() => failingBridge.state('homelab', { conversationId: 'conv-main' }), /Permission denied|exit 255/);
+    await assert.rejects(() => failingBridge.state('homelab', { conversationId: 'conv-main' }), /Permission denied/);
     assert.equal(failSpawns, 1, 'non-forced call within backoff must not spawn another ssh');
-    await assert.rejects(() => failingBridge.dashboard('homelab', { force: true }), /Permission denied|exit 255/);
+    await assert.rejects(() => failingBridge.dashboard('homelab', { force: true }), /Permission denied/);
     assert.equal(failSpawns, 2, 'forced call should bypass backoff');
   } finally {
     await failingBridge.close();
+  }
+
+  for (const authErrLine of ['Received disconnect: Too many authentication failures', 'No more authentication methods to try.']) {
+    let authSpawns = 0;
+    const authBridge = createRemoteTelemetryBridge({
+      userDataDir,
+      backoffMs: 20,
+      authBackoffMs: 60000,
+      execFileProcess: noConfigProbe,
+      spawnProcess: () => {
+        authSpawns++;
+        return spawn(process.execPath, ['-e', `process.stderr.write(${JSON.stringify(authErrLine + '\\n')}); process.exit(255);`], {
+          stdio: ['pipe', 'pipe', 'pipe']
+        });
+      }
+    });
+    try {
+      await assert.rejects(() => authBridge.state('homelab', { conversationId: 'conv-main' }), /SSH 远端免密认证失败.*ssh-add/);
+      await new Promise(resolve => setTimeout(resolve, 40));
+      await assert.rejects(() => authBridge.state('homelab', { conversationId: 'conv-main' }), /SSH 远端免密认证失败/);
+      assert.equal(authSpawns, 1, `extended authBackoffMs must hold past regular backoffMs for: ${authErrLine}`);
+    } finally {
+      await authBridge.close();
+    }
   }
 
   const changedKeyBridge = createRemoteTelemetryBridge({
