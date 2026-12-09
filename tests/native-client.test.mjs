@@ -1725,3 +1725,90 @@ test('attachConversationToComposer resolves commonSchemas and preserves existing
   assert.equal(children[0].data.uri, 'file:///workspace/README.md');
   fallbackEnv.adapter.dispose();
 });
+
+test('retrieveUserQuotaSummary keeps legacy service signature and falls back to core.cloudCodeService in Antigravity 2.39+', async () => {
+  const sampleReply = {
+    response: {
+      groups: [{
+        displayName: 'Gemini Models',
+        buckets: [{ bucketId: 'gemini-5h', window: '5h', remaining: { case: 'remainingFraction', value: 0.85 }, resetTime: null }]
+      }]
+    }
+  };
+  const makeAdapter = providersList => {
+    const chain = providersList.reduceRight(
+      (parent, value) => ({ tag: 10, type: {}, memoizedProps: { value }, return: parent }),
+      null
+    );
+    const root = { '__reactFiber$x': chain };
+    const context = vm.createContext({
+      document: { querySelector: sel => sel === '#root' ? { firstElementChild: root } : null },
+      I: { CascadeConfigSchema: {} },
+      tc: (_, v) => v,
+      Wb: (_, v) => v
+    });
+    vm.runInContext(readFileSync(new URL('../lib/native-client.js', import.meta.url), 'utf8'), context);
+    return context.__agyNativeAdapter;
+  };
+
+  // Legacy Antigravity (2.35-2.38): conversation service owns retrieveUserQuotaSummary({ forceRefresh })
+  const legacyCalls = [];
+  const legacyCloudCalls = [];
+  const legacyService = {
+    forkConversation() {},
+    async retrieveUserQuotaSummary(req) {
+      assert.equal(this, legacyService);
+      legacyCalls.push(req);
+      return sampleReply;
+    }
+  };
+  const legacyCloud = {
+    async retrieveUserQuotaSummary(forceRefresh) {
+      legacyCloudCalls.push(forceRefresh);
+      return sampleReply;
+    }
+  };
+  const legacyAdapter = makeAdapter([legacyService, { core: { cloudCodeService: legacyCloud } }]);
+  assert.equal(legacyAdapter.cloudCodeService(), legacyCloud);
+  assert.equal(await legacyAdapter.retrieveUserQuotaSummary(), sampleReply);
+  assert.equal(await legacyAdapter.retrieveUserQuotaSummary(true), sampleReply);
+  assert.deepEqual(JSON.parse(JSON.stringify(legacyCalls)), [{}, { forceRefresh: true }]);
+  assert.equal(legacyCloudCalls.length, 0);
+  legacyAdapter.dispose();
+
+  // Antigravity 2.39.0+: service() lacks retrieveUserQuotaSummary -> fallback to core.cloudCodeService(boolean)
+  const modernCloudCalls = [];
+  const modernCloud = {
+    async retrieveUserQuotaSummary(forceRefresh) {
+      assert.equal(this, modernCloud);
+      modernCloudCalls.push(forceRefresh);
+      return sampleReply;
+    }
+  };
+  const modernAdapter = makeAdapter([{ forkConversation() {} }, { core: { cloudCodeService: modernCloud } }]);
+  assert.equal(modernAdapter.cloudCodeService(), modernCloud);
+  assert.equal(await modernAdapter.retrieveUserQuotaSummary(), sampleReply);
+  assert.equal(await modernAdapter.retrieveUserQuotaSummary(false), sampleReply);
+  assert.equal(await modernAdapter.retrieveUserQuotaSummary(true), sampleReply);
+  assert.deepEqual(modernCloudCalls, [false, false, true]);
+  modernAdapter.dispose();
+
+  // Conversation service missing/unmounted: still falls back cleanly to core.cloudCodeService
+  const cloudOnlyCalls = [];
+  const cloudOnly = {
+    async retrieveUserQuotaSummary(forceRefresh) {
+      cloudOnlyCalls.push(forceRefresh);
+      return sampleReply;
+    }
+  };
+  const cloudOnlyAdapter = makeAdapter([{ core: { cloudCodeService: cloudOnly } }]);
+  assert.equal(await cloudOnlyAdapter.retrieveUserQuotaSummary(true), sampleReply);
+  assert.deepEqual(cloudOnlyCalls, [true]);
+  cloudOnlyAdapter.dispose();
+
+  // Neither service provides retrieveUserQuotaSummary
+  const emptyAdapter = makeAdapter([{ forkConversation() {} }]);
+  assert.equal(emptyAdapter.cloudCodeService(), null);
+  assert.throws(() => emptyAdapter.retrieveUserQuotaSummary(false), /quota service is unavailable/i);
+  emptyAdapter.dispose();
+});

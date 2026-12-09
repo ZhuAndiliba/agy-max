@@ -596,6 +596,89 @@ test('refreshAccount sends quota.observe for the active logged-in account withou
   p.context.__agyPowertools.dispose();
 });
 
+test('refreshAccount and loadDashboard fall back to cloudCodeService(boolean) when service() lacks retrieveUserQuotaSummary', async () => {
+  const p = page(true);
+  let capturedEnv = null;
+  const hostCalls = [];
+  const cloudArgs = [];
+  let nextReply = {
+    response: {
+      groups: [{
+        displayName: 'Gemini Models',
+        buckets: [{ bucketId: 'gemini-5h', window: '5h', remaining: { case: 'remainingFraction', value: 0.65 }, resetTime: null }]
+      }]
+    }
+  };
+  p.context.ReactDOM = { createRoot() { return { render() {}, unmount() {} }; } };
+  p.context.__agyNativeAdapter.installPage = () => true;
+  p.context.__agyNativeAdapter.capabilities = () => ({
+    email: 'v239@example.com',
+    name: 'v239',
+    plan: 'Google AI Pro',
+    planId: 'g1-pro-tier'
+  });
+  p.context.__agyNativeAdapter.service = () => ({ forkConversation() {} });
+  p.context.__agyNativeAdapter.cloudCodeService = () => ({
+    retrieveUserQuotaSummary: async forceRefresh => {
+      cloudArgs.push(forceRefresh);
+      return nextReply;
+    }
+  });
+  p.context.__agyPanels = env => {
+    capturedEnv = env;
+    return { Page: () => null, Sidebar: () => null, AccountSwitcher: () => null, dispose() {} };
+  };
+  p.context.__agyPowertoolsHost = raw => {
+    const req = JSON.parse(raw);
+    hostCalls.push(req);
+    queueMicrotask(() => p.context.__agyPowertoolsReceive(req.id, { ok: true, estimates: [] }));
+  };
+  p.context.__agyInstalledModules = ['telemetry', 'chat-flow', 'workspace-nav', 'i18n'];
+  p.context.__agyInitialSettings = { enabled: true, language: 'zh-CN' };
+  vm.runInContext(source, p.context);
+  await new Promise(r => setTimeout(r, 20));
+  assert.ok(capturedEnv);
+
+  // Initial poll or non-forced loadDashboard triggers boolean false on cloudCodeService
+  await capturedEnv.loadDashboard(false);
+  assert.deepEqual(cloudArgs, [false]);
+  assert.equal(capturedEnv.account()?.groups?.[0]?.buckets?.[0]?.remaining?.value, 0.65);
+
+  // Forced refreshAccountQuotas triggers boolean true and sends quota.observe
+  await capturedEnv.refreshAccountQuotas('');
+  assert.deepEqual(cloudArgs, [false, true]);
+  const obsCalls = hostCalls.filter(c => c.method === 'quota.observe');
+  assert.ok(obsCalls.length >= 1);
+  assert.equal(obsCalls.at(-1).payload.accountKey, 'v239@example.com');
+  assert.equal(obsCalls.at(-1).payload.groups[0].buckets[0].remainingFraction, 0.65);
+
+  // Empty/undefined response (e.g. disconnected internal client in 2.39.0) rejects and preserves cached account
+  nextReply = undefined;
+  await assert.rejects(() => capturedEnv.refreshAccountQuotas(''), /quota response is unavailable/i);
+  assert.equal(capturedEnv.account()?.groups?.[0]?.buckets?.[0]?.remaining?.value, 0.65);
+
+  // Also works when adapter exposes retrieveUserQuotaSummary directly without adapter.service
+  const directArgs = [];
+  delete p.context.__agyNativeAdapter.service;
+  delete p.context.__agyNativeAdapter.cloudCodeService;
+  p.context.__agyNativeAdapter.retrieveUserQuotaSummary = async force => {
+    directArgs.push(force);
+    return {
+      response: {
+        groups: [{
+          displayName: 'Gemini Models',
+          buckets: [{ bucketId: 'gemini-5h', window: '5h', remaining: { case: 'remainingFraction', value: 0.42 }, resetTime: null }]
+        }]
+      }
+    };
+  };
+  await capturedEnv.loadDashboard(true);
+  assert.deepEqual(directArgs, [true]);
+  assert.equal(capturedEnv.account()?.groups?.[0]?.buckets?.[0]?.remaining?.value, 0.42);
+
+  p.context.__agyPowertools.dispose();
+});
+
 test('sidebar bell switches to most recent running session, toggles Priority view, and search shortcut ignores terminal focus', async () => {
   const p = page(true);
   p.context.location.pathname = '/c/idle-conv';
