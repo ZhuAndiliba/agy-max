@@ -1492,6 +1492,27 @@ test('side-chat merge injects controls in Side Question pane (even with btwSubtr
   assert.equal(menu.some(x => x.id === 'agy-btw-merge-parent'), true);
   assert.ok(convView.querySelector('[data-agy-sq-merge-btn="1"]'), 'Floating merge button injected in full-screen /btw view');
 
+  // Antigravity 2.39 sidePanelV2.conversationPanes (without viewsByTreeKey) mounts merge button and dispatches pruneTabs + setSidePanelOpen
+  curId = 'main-1';
+  dispatched.length = 0;
+  sentMessages.length = 0;
+  reduxState.sidePanelV2 = {
+    conversationPanes: {
+      'main-1': {
+        activeTabId: 'side_question__sq-1',
+        tabs: [{ id: 'side_question__sq-1', content: { type: 'sideQuestionView', sideQuestionView: { cascadeId: 'sq-1', parentCascadeId: 'main-1' } } }]
+      }
+    }
+  };
+  ctrl.sync({ enabled: true, moveEnabled: true, btwEnabled: true });
+  const btn239 = sqPanel.querySelector('[data-agy-sq-merge-btn="1"]');
+  assert.ok(btn239, 'Merge button injected when sidePanelV2 uses 2.39 conversationPanes');
+  btn239._handlers.click({ preventDefault() {}, stopPropagation() {} });
+  await new Promise(r => setImmediate(r));
+  assert.equal(sentMessages.length, 1);
+  assert.ok(dispatched.some(a => a.type === 'sidePanelV2/pruneTabs' && a.payload.tabIds.includes('side_question__sq-1')));
+  assert.ok(dispatched.some(a => a.type === 'sidePanel/setSidePanelOpen' && a.payload.isOpen === false));
+
   ctrl.dispose();
   assert.equal(fakeDoc.querySelectorAll('[data-agy-sq-merge-btn="1"]').length, 0, 'dispose removes all injected merge buttons');
 });

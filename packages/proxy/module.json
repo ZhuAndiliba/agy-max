@@ -1,6 +1,6 @@
 {
   "id": "proxy",
-  "version": "1.4.8",
+  "version": "1.4.9",
   "coreRange": ">=1.4.0",
   "defaultInstalled": false,
   "displayName": {

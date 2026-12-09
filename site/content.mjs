@@ -277,19 +277,30 @@ export const SITE_CONTENT = {
       copyCmdLabel: '复制命令',
       links: [
         { label: '前往 GitHub Releases 下载 ZIP', href: RELEASES_URL },
-        { label: 'v1.4.8 完整发布说明', href: `${REPO_URL}/blob/main/docs/releases/v1.4.8.md` },
+        { label: 'v1.4.9 完整发布说明', href: `${REPO_URL}/blob/main/docs/releases/v1.4.9.md` },
         { label: '阅读 Agent 安装规范', href: INSTALL_GUIDE_URL },
         { label: '查看 Prism 兼容说明', href: PRISM_DOC_URL }
       ]
     },
     changelog: {
       heading: '更新日志',
-      subheading: '保持与 Antigravity 最新版本同步演进，每次发布均附带 SHA-256 校验与单元测试。',
+      subheading: '坚定紧跟官方每一次发版第一时间同步适配，每次发布均附带 SHA-256 校验与全量单元测试。',
       allReleasesLabel: '在 GitHub 查看全部版本',
       entries: [
         {
-          version: 'v1.4.8',
+          version: 'v1.4.9',
           tag: '最新',
+          title: 'Antigravity 2.39.0 额度与面板深度兼容、校准加固及持续同步承诺',
+          highlights: [
+            '找回 Antigravity 2.39.0 消失的实时额度：完整对接迁移至 core.cloudCodeService 的布尔签名额度接口，概览顶部额度条、输入框额度环、Studio 额度页与周限额美金推算全部恢复实时同步，并向下兼容 2.35.1 至 2.38.0。',
+            '同步适配 2.39.0 右侧栏 sidePanelV2.conversationPanes 状态树、pruneTabs 关标签动作与 /compact 斜杠命令数组返回格式；补齐 native-client 构建哈希热替换，覆盖升级无需重启客户端即可原地生效。',
+            '额度环精准匹配所属模型池并消除重复刷新估算漂移，Orchestrator 执行步归入 Hydrogen 池，独立列出 Flash Low 单价；修复新建会话附加 PPT 丢失图片与本地路径（#116）及 Windows / Linux 主题窗口标题栏按钮着色（#119），精简下线意图预测与自定义 AI 服务商并全面加固 SSH / Colab 安全。',
+            '坚定持续跟进官方更新：只要 Antigravity 官方发版调整内部服务或打包结构，我们都会第一时间拆包核验并同步推出适配更新，保障你的日常开发工作流始终稳定在线。'
+          ]
+        },
+        {
+          version: 'v1.4.8',
+          tag: '',
           title: 'Antigravity 2.39 兼容、Colab 云端工作区与 Carbon 额度校准',
           highlights: [
             '兼容 Antigravity 2.39.0 外层 IIFE 闭包打包：在内存中无损解封 /main.js 并同步适配附件粘贴与深浅色主题联动，窗口先于调试端口打开时自动执行单次无缓存重载挂载。',
@@ -701,19 +712,30 @@ export const SITE_CONTENT = {
       copyCmdLabel: 'Copy command',
       links: [
         { label: 'Download ZIP on GitHub Releases', href: RELEASES_URL },
-        { label: 'Full v1.4.8 release notes', href: `${REPO_URL}/blob/main/docs/releases/v1.4.8.md#english` },
+        { label: 'Full v1.4.9 release notes', href: `${REPO_URL}/blob/main/docs/releases/v1.4.9.md#english` },
         { label: 'Read Agent installation guide', href: INSTALL_GUIDE_URL },
         { label: 'View Prism compatibility notes', href: PRISM_DOC_URL }
       ]
     },
     changelog: {
       heading: 'Changelog',
-      subheading: 'Continuously aligned with the latest Antigravity releases, shipped with SHA-256 bundles and unit tests.',
+      subheading: 'Firmly committed to tracking every official Antigravity release right away, shipped with SHA-256 bundles and full unit tests.',
       allReleasesLabel: 'View all releases on GitHub',
       entries: [
         {
-          version: 'v1.4.8',
+          version: 'v1.4.9',
           tag: 'Latest',
+          title: 'Deep Antigravity 2.39.0 quota & panel compatibility, calibration hardening, and upstream sync commitment',
+          highlights: [
+            'Restored live quota on Antigravity 2.39.0 by wiring core.cloudCodeService.retrieveUserQuotaSummary with its boolean signature while preserving 2.35.1 – 2.38.0 fallbacks, bringing back Overview quota bars, composer rings, Home Studio quota, and weekly USD estimates.',
+            'Adapted side-question (/btw) pane detection and tab closing to 2.39.0 sidePanelV2.conversationPanes and pruneTabs, handled unwrapped getSlashCommands arrays for background /compact, and enabled in-place buildHash hot-swapping for native-client.js.',
+            'Matched composer quota rings to exact model pools, prevented cap drift across refreshes, pooled Orchestrator execution steps under Hydrogen, added Flash Low pricing, fixed PPT image extraction and local paths on blank chats (#116), tinted Windows/Linux themed caption buttons (#119), retired composer prediction and custom AI providers, and hardened SSH/Colab safety.',
+            'Steadfast upstream commitment: whenever Antigravity ships a new client build or internal refactor, we inspect and ship matching compatibility updates right away so your workflow never misses a beat.'
+          ]
+        },
+        {
+          version: 'v1.4.8',
+          tag: '',
           title: 'Antigravity 2.39 compatibility, Colab Drive workspaces, and Carbon quota calibration',
           highlights: [
             'Compatible with Antigravity 2.39.0 IIFE bundle isolation: unwraps /main.js in memory, updates media-paste and theme-seed hooks, and reloads once without cache when a window opened before CDP attached.',

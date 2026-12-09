@@ -1,6 +1,6 @@
 {
   "id": "chat-flow",
-  "version": "1.4.8",
+  "version": "1.4.9",
   "coreRange": ">=1.4.7",
   "defaultInstalled": true,
   "displayName": {

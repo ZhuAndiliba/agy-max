@@ -1812,3 +1812,100 @@ test('retrieveUserQuotaSummary keeps legacy service signature and falls back to 
   assert.throws(() => emptyAdapter.retrieveUserQuotaSummary(false), /quota service is unavailable/i);
   emptyAdapter.dispose();
 });
+
+test('Antigravity 2.39 compatibility: cloudCodeService quota boolean signature, buildHash hot-swap, array getSlashCommands, and sidePanelV2.conversationPanes', async () => {
+  const cloudCalls = [];
+  const sentMessages = [];
+  const reduxState = {
+    trajectorySummaries: {
+      summaries: {
+        'main-1': { lastModifiedTime: { seconds: 10 }, annotations: { lastUserViewTime: { seconds: 10 } } },
+        'sq-open': { trajectoryType: 22, lastModifiedTime: { seconds: 20 }, annotations: { lastUserViewTime: { seconds: 5 } } }
+      }
+    },
+    sidePanel: {
+      conversationPanes: { 'main-1': { isPaneOpen: true } }
+    },
+    sidePanelV2: {
+      conversationPanes: {
+        'main-1': {
+          activeTabId: 'side_question__sq-open',
+          tabs: [{
+            id: 'side_question__sq-open',
+            content: { type: 'sideQuestionView', sideQuestionView: { cascadeId: 'sq-open', parentCascadeId: 'main-1' } }
+          }]
+        }
+      }
+    }
+  };
+  const convService = {
+    forkConversation: async () => ({ newCascadeId: 'fork-1' }),
+    getCascadeTrajectory: async () => ({
+      trajectory: {
+        steps: [
+          { step: { case: 'userInput', value: {} } },
+          { step: { case: 'plannerResponse', value: {} } }
+        ]
+      }
+    }),
+    getSlashCommands: async () => [{ info: { name: 'compact', type: 1, icon: 'collapse_all' } }],
+    sendUserCascadeMessage: async req => { sentMessages.push(req); }
+  };
+  const cloudCodeService = {
+    retrieveUserQuotaSummary: async force => {
+      cloudCalls.push(force);
+      return { response: { groups: [{ displayName: 'Gemini Models', buckets: [{ bucketId: 'gemini-weekly', window: 'weekly', remaining: { case: 'remainingFraction', value: 0.75 } }] }] } };
+    }
+  };
+  const storeObj = { getState: () => reduxState, dispatch() {}, subscribe: () => () => {} };
+  const root = {
+    '__reactFiber$x': {
+      tag: 10,
+      type: {},
+      memoizedProps: { value: { store: storeObj, core: { cloudCodeService } } },
+      return: { tag: 10, type: {}, memoizedProps: { value: convService }, return: null }
+    }
+  };
+  const clientSrc = readFileSync(new URL('../lib/native-client.js', import.meta.url), 'utf8');
+  const itemSchema = { fields: [] };
+  const csiSchema = { fields: [{ name: 'scopeItem', oneof: 'scope_item' }, { name: 'slashCommand', message: { fields: [{ name: 'info', message: { fields: [] } }] } }] };
+  const context = vm.createContext({
+    __agyNativeBuildHash: 'hash-old',
+    document: { querySelector: sel => sel === '#root' ? { firstElementChild: root } : null, querySelectorAll: () => [] },
+    I: { CascadeConfigSchema: {}, TextOrScopeItemSchema: {}, ContextScopeItemSchema: {}, SlashCommandScopeItemSchema: {}, SlashCommandInfoSchema: {} },
+    tc: (_, v) => v,
+    Wb: (_, v) => v
+  });
+  vm.runInContext(clientSrc, context);
+  const firstAdapter = context.__agyNativeAdapter;
+  assert.equal(firstAdapter.buildHash, 'hash-old');
+
+  // Changing __agyNativeBuildHash hot-swaps native-client in place even when version is identical
+  context.__agyNativeBuildHash = 'hash-new';
+  vm.runInContext(clientSrc, context);
+  const adapter = context.__agyNativeAdapter;
+  assert.notEqual(adapter, firstAdapter);
+  assert.equal(firstAdapter.active, false);
+  assert.equal(adapter.buildHash, 'hash-new');
+
+  // 1. Quota uses core.cloudCodeService with strict boolean arguments
+  const q1 = await adapter.retrieveUserQuotaSummary();
+  const q2 = await adapter.retrieveUserQuotaSummary({ forceRefresh: true });
+  assert.deepEqual(cloudCalls, [false, true]);
+  assert.equal(q1.response.groups[0].displayName, 'Gemini Models');
+  assert.equal(q2.response.groups[0].buckets[0].remaining.value, 0.75);
+
+  // 2. sidePanelV2.conversationPanes discovers /btw subtree and suppresses unread count while open
+  const snap = adapter.btwTreeSnapshot();
+  assert.equal(snap.parentByChild['sq-open'], 'main-1');
+  assert.equal(adapter.unreadCount('main-1', true), 0);
+  reduxState.sidePanel.conversationPanes['main-1'].isPaneOpen = false;
+  assert.equal(adapter.unreadCount('main-1', true), 1);
+
+  // 3. Array return from 2.39 SDb.getSlashCommands resolves /compact info cleanly
+  const compactRes = await adapter.sendBackgroundCompact('main-1');
+  assert.equal(compactRes.ok, true);
+  assert.equal(sentMessages.length, 1);
+  assert.equal(sentMessages[0].items[0].chunk.value.scopeItem.value.info.name, 'compact');
+  adapter.dispose();
+});

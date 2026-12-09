@@ -28,7 +28,7 @@
   </p>
 </div>
 
-v1.4.8 已适配 Antigravity 2.39.0，修复在线更新代理与旧状态提示，并支持由 Google Drive 持久化的 Colab 云端 GPU 主机与 Carbon 额度池校准。[完整 v1.4.8 发布说明](docs/releases/v1.4.8.md#中文)
+v1.4.9 深度修复了 Antigravity 2.39.0 升级后实时额度条消失、右侧追问面板状态变更与后台压缩菜单兼容问题，并完成额度校准与安全审计加固；官方每次更新我们都会第一时间拆包核验、同步跟进适配。[完整 v1.4.9 发布说明](docs/releases/v1.4.9.md#中文)
 
 Colab SSH 主机：把 Colab 当作临时 GPU 主机，使用 Google Drive 保存工作目录、检查点与结果，默认手动关机。[使用说明与换机恢复](docs/colab-workspace.md)。
 
@@ -186,6 +186,15 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
 ---
 
 ## 更新日志
+
+### v1.4.9
+
+- **Antigravity 2.39.0 深度兼容与持续同步承诺** 完整对接 2.39.0 迁移至 `core.cloudCodeService` 的布尔签名额度接口（#118），全面找回概览顶部额度条、输入框额度环、Studio 额度页与周限额美金推算；同步适配 `sidePanelV2.conversationPanes` / `pruneTabs` 右侧栏状态重构与 `/compact` 命令数组返回格式，支持前端适配器按 `buildHash` 免重启热替换。**官方只要发版，我们就会第一时间跟进适配，持续保障升级无忧。**
+- **PPT 附件图片全量提取与主题细节修复** 修复新建空白会话附加 PPT 退化为无路径纯文本的问题，补齐 `ppt/media/*` 背景、母版与图表图片全量落盘索引（#116）；修复 Windows / Linux 主题窗口右上角标题栏按钮未随主题上色的问题（#119）。
+- **额度池精准匹配与校准加固** 输入框额度环精准匹配对应模型池，消除同周期重复刷新的满额估算漂移；Orchestrator 执行步按实际计费归入 `Hydrogen` 池，安全审查严格按当前登录账号记账，单价表独立列出 `Flash Low` 并保留历史调价分界。
+- **功能精简与 SSH / Colab 安全加固** 下线输入框意图预测与自定义 AI 服务商（启动时自动清理钥匙串旧密钥）；加固账号切换身份核验、Colab 停机前 Drive 刷盘保护、本机专属 `~/.ssh/config` 写入、新主机指纹确认与 `known_hosts` 无竞态读取。
+
+[完整 v1.4.9 发布说明](docs/releases/v1.4.9.md#中文)
 
 ### v1.4.8
 

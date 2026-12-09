@@ -563,3 +563,66 @@ test('delimited attachments preserve long cells, ragged rows and final fields th
     }
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
+
+test('Issue #116: PPTX attached on a blank new chat (no conversationId) spills original + all ppt/media images (including backgrounds/layouts) with local paths', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'agy-doc-ppt116-'));
+  try {
+    const home = join(root, 'home');
+    const dataDir = join(root, 'data');
+    mkdirSync(home, { recursive: true });
+    mkdirSync(dataDir, { recursive: true });
+
+    const png1x1 = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
+    const pptx = buildZip([
+      ['[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/><Override PartName="/ppt/slides/slide1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/></Types>'],
+      ['_rels/.rels', '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="ppt/presentation.xml"/></Relationships>'],
+      ['ppt/presentation.xml', '<?xml version="1.0" encoding="UTF-8"?><p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst></p:presentation>'],
+      ['ppt/_rels/presentation.xml.rels', '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide1.xml"/></Relationships>'],
+      ['ppt/slides/slide1.xml', '<?xml version="1.0" encoding="UTF-8"?><p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:cSld><p:bg><p:bgPr><a:blipFill><a:blip r:embed="rIdBg"/></a:blipFill></p:bgPr></p:bg><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>季度架构汇报</a:t></a:r></a:p></p:txBody></p:sp><p:pic><p:blipFill><a:blip r:embed="rIdPic"/></p:blipFill></p:pic></p:spTree></p:cSld></p:sld>'],
+      ['ppt/slides/_rels/slide1.xml.rels', '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdBg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/slide_bg.png"/><Relationship Id="rIdPic" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/chart1.png"/></Relationships>'],
+      ['ppt/media/slide_bg.png', png1x1],
+      ['ppt/media/chart1.png', png1x1],
+      ['ppt/media/diagram_smartart.png', png1x1]
+    ]);
+
+    // 1. Blank new conversation (conversationId === '') with dataDir spills intact instead of turning into pathless text
+    const res = await compactDocumentBytes({
+      bytes: pptx,
+      fileName: '季度汇报.pptx',
+      conversationId: '',
+      home,
+      dataDir
+    });
+    assert.equal(res.delivery, 'index_card');
+    assert.equal(res.assetCount, 3, 'Extracts direct pic + slide background + SmartArt/layout ppt/media images without duplicates');
+    assert.equal(existsSync(res.originalPath), true);
+    assert.equal(existsSync(res.markdownPath), true);
+    for (const asset of res.assets) {
+      assert.equal(existsSync(asset.path), true);
+      assert.ok(res.text.includes(asset.path), `Index card lists local image path ${asset.path}`);
+    }
+    assert.ok(res.text.includes(res.originalPath), 'Index card lists untouched original PPTX path');
+    assert.ok(res.text.includes('季度架构汇报'), 'Index card includes slide text preview');
+
+    // 2. Even a text-only PPTX (0 raster assets, short text) spills originalPath locally so visual/slide tools can read it
+    const textOnlyPptx = buildZip([
+      ['[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/><Override PartName="/ppt/slides/slide1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/></Types>'],
+      ['_rels/.rels', '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="ppt/presentation.xml"/></Relationships>'],
+      ['ppt/presentation.xml', '<?xml version="1.0" encoding="UTF-8"?><p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst></p:presentation>'],
+      ['ppt/_rels/presentation.xml.rels', '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide1.xml"/></Relationships>'],
+      ['ppt/slides/slide1.xml', '<?xml version="1.0" encoding="UTF-8"?><p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>矢量流程图页</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>']
+    ]);
+    const textRes = await compactDocumentBytes({
+      bytes: textOnlyPptx,
+      fileName: '流程图.pptx',
+      conversationId: '',
+      home,
+      dataDir
+    });
+    assert.equal(textRes.delivery, 'index_card');
+    assert.equal(existsSync(textRes.originalPath), true);
+    assert.ok(textRes.text.includes(textRes.originalPath));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

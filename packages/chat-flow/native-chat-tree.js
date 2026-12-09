@@ -362,21 +362,26 @@
       if (!st?.dispatch || !sqId) return;
       const state = st.getState?.() || {};
       const parents = new Set([parentId, env.currentId?.()].filter(Boolean));
+      for (const pid of Object.keys(state.sidePanelV2?.conversationPanes || {})) {
+        if (pid) parents.add(pid);
+      }
       for (const key of Object.keys(state.sidePanelV2?.viewsByTreeKey || {})) {
         if (key.startsWith('cascadeId:')) parents.add(key.slice(10));
       }
       const tabId = `side_question__${sqId}`;
       for (const pid of parents) {
         const panelScope = { kind: 'cascadeId', cascadeId: pid };
-        const view = state.sidePanelV2?.viewsByTreeKey?.[`cascadeId:${pid}`];
+        const view = state.sidePanelV2?.conversationPanes?.[pid] || state.sidePanelV2?.viewsByTreeKey?.[`cascadeId:${pid}`];
         const tabs = Array.isArray(view?.tabs) ? view.tabs : [];
         const hasSqTab = tabs.some(t => t?.id === tabId || t?.content?.sideQuestionView?.cascadeId === sqId);
         if (!hasSqTab) continue;
         const onlyTab = tabs.filter(t => t?.id !== tabId && t?.id !== 'side_question__draft').length === 0;
+        try { st.dispatch({ type: 'sidePanelV2/pruneTabs', payload: { panelScope, tabIds: [tabId] } }); } catch {}
         try { st.dispatch({ type: 'sidePanelV2/closeTabs', payload: { panelScope, tabIds: [tabId] } }); } catch {}
         try { st.dispatch({ type: 'sidePanel/closeTabs', payload: { panelScope, tabIds: [tabId] } }); } catch {}
         if (onlyTab) {
           try { st.dispatch({ type: 'auxPane/setOpen', payload: { panelScope, isOpen: false } }); } catch {}
+          try { st.dispatch({ type: 'sidePanel/setSidePanelOpen', payload: { panelScope, isOpen: false } }); } catch {}
           try { st.dispatch({ type: 'sidePanel/setOpen', payload: { panelScope, isOpen: false } }); } catch {}
         }
       }
@@ -542,8 +547,11 @@
       if (snap.parentByChild?.[sqId]) return snap.parentByChild[sqId];
       if (btwMetaMap[sqId]?.parentId) return btwMetaMap[sqId].parentId;
       const state = env.adapter?.store?.()?.getState?.() || {};
-      const views = state.sidePanelV2?.viewsByTreeKey || {};
-      for (const view of Object.values(views)) {
+      const views = [
+        ...Object.values(state.sidePanelV2?.conversationPanes || {}),
+        ...Object.values(state.sidePanelV2?.viewsByTreeKey || {})
+      ];
+      for (const view of views) {
         const tabs = [...(view?.tabs || []), ...((view?.closedTabs || []).map(t => t?.tab))];
         for (const tab of tabs) {
           if (tab?.content?.type === 'sideQuestionView' && tab.content.sideQuestionView?.cascadeId === sqId) {
@@ -556,11 +564,10 @@
 
     function findActiveSideQuestionInAuxPane() {
       const state = env.adapter?.store?.()?.getState?.() || {};
-      const views = state.sidePanelV2?.viewsByTreeKey || {};
       const curId = env.currentId?.() || '';
       const scope = 'cascadeId:' + curId;
-      const view = views[scope];
-      if (!curId || !view || state.auxPane?.openByScope?.[scope] === false) return null;
+      const view = state.sidePanelV2?.conversationPanes?.[curId] || state.sidePanelV2?.viewsByTreeKey?.[scope];
+      if (!curId || !view || state.auxPane?.openByScope?.[scope] === false || state.sidePanel?.conversationPanes?.[curId]?.isPaneOpen === false) return null;
       const tabs = Array.isArray(view.tabs) ? view.tabs : [];
       const tab = view.activeTabId ? tabs.find(t => t.id === view.activeTabId) : (tabs.length === 1 ? tabs[0] : null);
       const sq = tab?.content?.type === 'sideQuestionView' && tab.content.sideQuestionView;

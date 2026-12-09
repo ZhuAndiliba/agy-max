@@ -14,6 +14,7 @@ import {
 import { homedir } from 'node:os';
 import { basename, extname, isAbsolute, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { inflateRawSync } from 'node:zlib';
 
 export const MAX_DOC_BYTES = 128 * 1024 * 1024;
 export const MAX_UPLOAD_CHUNK_BYTES = 1_200_000;
@@ -36,6 +37,25 @@ export const OFFICE_EXTENSIONS = new Set([
 export const TABULAR_EXTENSIONS = new Set(['.csv', '.tsv']);
 export const ALL_DOC_EXTENSIONS = new Set([...OFFICE_EXTENSIONS, ...TABULAR_EXTENSIONS, '.pdf']);
 const SPREADSHEET_FORMATS = new Set(['xlsx', 'ods', 'csv', 'tsv']);
+const PRESENTATION_FORMATS = new Set(['pptx', 'ppt', 'odp']);
+const OOXML_MEDIA_FORMATS = new Set(['pptx', 'docx', 'xlsx']);
+const UNSCOPED_RETENTION_MS = 14 * 24 * 60 * 60 * 1000;
+const MAX_OOXML_ASSET_BYTES = 32 * 1024 * 1024;
+const MAX_OOXML_TOTAL_BYTES = 128 * 1024 * 1024;
+
+const EXT_TO_IMAGE_MIME = Object.freeze({
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+  '.svg': 'image/svg+xml',
+  '.bmp': 'image/bmp',
+  '.tif': 'image/tiff',
+  '.tiff': 'image/tiff',
+  '.emf': 'image/x-emf',
+  '.wmf': 'image/x-wmf'
+});
 
 const MIME_TO_EXT = Object.freeze({
   'image/png': '.png',
@@ -350,22 +370,126 @@ function extractMarkdownOutline(markdown, maxEntries = 40) {
   return { totalLines: lines.length, totalHeadings: headings.length, headings: headings.slice(0, maxEntries) };
 }
 
-function ensureSafeSpillRoot(home, conversationId) {
-  if (!UUID_RE.test(String(conversationId || ''))) return null;
-  const realHome = realpathSync(home);
-  const brain = join(realHome, '.gemini', 'antigravity', 'brain', conversationId);
-  const scratch = join(brain, 'scratch');
-  const root = join(scratch, '.agy-doc-compact');
-  for (const dir of [brain, scratch, root]) {
-    try { mkdirSync(dir, { recursive: false, mode: 0o700 }); } catch (error) {
+function normalizeOoxmlPart(part = '') {
+  return String(part || '').replaceAll('\\', '/').replace(/^(?:\.\.\/|\.\/|\/)+/, '').toLowerCase();
+}
+
+function extractUnlistedOoxmlMedia(buf, existingAssets = []) {
+  if (!(buf instanceof Uint8Array) || buf.length < 22) return [];
+  const view = Buffer.isBuffer(buf) ? buf : Buffer.from(buf.buffer, buf.byteOffset, buf.byteLength);
+  if (view.readUInt32LE(0) !== 0x04034b50) return [];
+  const minEocd = Math.max(0, view.length - 65557);
+  let eocd = -1;
+  for (let i = view.length - 22; i >= minEocd; i--) {
+    if (view.readUInt32LE(i) === 0x06054b50) { eocd = i; break; }
+  }
+  if (eocd < 0) return [];
+  const totalEntries = view.readUInt16LE(eocd + 10);
+  const cdSize = view.readUInt32LE(eocd + 12);
+  const cdOffset = view.readUInt32LE(eocd + 16);
+  if (totalEntries <= 0 || totalEntries > 4096 || cdOffset + cdSize > eocd) return [];
+
+  const seenParts = new Set();
+  for (const a of existingAssets) {
+    const norm = normalizeOoxmlPart(a?.originPart);
+    if (norm) seenParts.add(norm);
+    const base = basename(norm);
+    if (base) seenParts.add(base);
+  }
+
+  const extra = [];
+  let totalBytes = 0;
+  let ptr = cdOffset;
+  for (let idx = 0; idx < totalEntries && ptr + 46 <= cdOffset + cdSize; idx++) {
+    if (view.readUInt32LE(ptr) !== 0x02014b50) break;
+    const method = view.readUInt16LE(ptr + 10);
+    const compSize = view.readUInt32LE(ptr + 20);
+    const uncompSize = view.readUInt32LE(ptr + 24);
+    const fnLen = view.readUInt16LE(ptr + 28);
+    const exLen = view.readUInt16LE(ptr + 30);
+    const cmLen = view.readUInt16LE(ptr + 32);
+    const localOffset = view.readUInt32LE(ptr + 42);
+    const rawName = ptr + 46 + fnLen <= view.length ? view.subarray(ptr + 46, ptr + 46 + fnLen).toString('utf8') : '';
+    ptr += 46 + fnLen + exLen + cmLen;
+
+    const cleanName = rawName.replaceAll('\\', '/').replace(/^\/+/, '');
+    if (!/^(?:ppt|word|xl)\/media\/[^/]+$/i.test(cleanName)) continue;
+    const ext = extname(cleanName).toLowerCase();
+    const mediaType = EXT_TO_IMAGE_MIME[ext];
+    if (!mediaType) continue;
+    const norm = cleanName.toLowerCase();
+    if (seenParts.has(norm) || seenParts.has(basename(norm))) continue;
+    if (uncompSize <= 0 || uncompSize > MAX_OOXML_ASSET_BYTES || compSize === 0xffffffff || uncompSize === 0xffffffff) continue;
+    if (totalBytes + uncompSize > MAX_OOXML_TOTAL_BYTES) break;
+    if (localOffset + 30 > view.length || view.readUInt32LE(localOffset) !== 0x04034b50) continue;
+    const lFnLen = view.readUInt16LE(localOffset + 26);
+    const lExLen = view.readUInt16LE(localOffset + 28);
+    const dataStart = localOffset + 30 + lFnLen + lExLen;
+    if (dataStart + compSize > view.length) continue;
+    const slice = view.subarray(dataStart, dataStart + compSize);
+    let data = null;
+    try {
+      if (method === 0) data = Buffer.from(slice);
+      else if (method === 8) data = inflateRawSync(slice, { maxOutputLength: MAX_OOXML_ASSET_BYTES });
+    } catch { data = null; }
+    if (!data || !data.length) continue;
+    seenParts.add(norm);
+    totalBytes += data.length;
+    extra.push({ id: `ooxml-${idx}`, originPart: cleanName, mediaType, data });
+  }
+  return extra;
+}
+
+function pruneUnscopedSpills(root) {
+  try {
+    const cutoff = Date.now() - UNSCOPED_RETENTION_MS;
+    for (const name of readdirSync(root)) {
+      if (!/^[\da-f]{12}$/i.test(name)) continue;
+      const target = join(root, name);
+      const st = lstatSync(target, { throwIfNoEntry: false });
+      if (st?.isDirectory() && !st.isSymbolicLink() && st.mtimeMs < cutoff) {
+        rmSync(target, { recursive: true, force: true });
+      }
+    }
+  } catch {}
+}
+
+function ensureSafeSpillRoot(home, conversationId, dataDir = '') {
+  if (UUID_RE.test(String(conversationId || ''))) {
+    const realHome = realpathSync(home);
+    const brain = join(realHome, '.gemini', 'antigravity', 'brain', conversationId);
+    const scratch = join(brain, 'scratch');
+    const root = join(scratch, '.agy-doc-compact');
+    for (const dir of [brain, scratch, root]) {
+      try { mkdirSync(dir, { recursive: false, mode: 0o700 }); } catch (error) {
+        if (error.code !== 'EEXIST') throw error;
+      }
+      const stat = lstatSync(dir);
+      if (!stat.isDirectory() || stat.isSymbolicLink() || realpathSync(dir) !== dir) {
+        throw new Error('Invalid document compact directory');
+      }
+    }
+    return root;
+  }
+  if (typeof dataDir === 'string' && dataDir.trim()) {
+    mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+    const dataStat = lstatSync(dataDir);
+    if (!dataStat.isDirectory() || dataStat.isSymbolicLink()) {
+      throw new Error('Invalid document compact data directory');
+    }
+    const realData = realpathSync(dataDir);
+    const root = join(realData, 'doc-compact');
+    try { mkdirSync(root, { recursive: false, mode: 0o700 }); } catch (error) {
       if (error.code !== 'EEXIST') throw error;
     }
-    const stat = lstatSync(dir);
-    if (!stat.isDirectory() || stat.isSymbolicLink() || realpathSync(dir) !== dir) {
+    const stat = lstatSync(root);
+    if (!stat.isDirectory() || stat.isSymbolicLink() || realpathSync(root) !== root) {
       throw new Error('Invalid document compact directory');
     }
+    pruneUnscopedSpills(root);
+    return root;
   }
-  return root;
+  return null;
 }
 
 function writePrivateFile(filePath, content) {
@@ -499,6 +623,7 @@ export async function compactDocumentBytes({
   mimeType = '',
   conversationId = '',
   home = homedir(),
+  dataDir = '',
   inlineCharLimit = DEFAULT_INLINE_CHAR_LIMIT,
   isRemoteSsh = false,
   anydocOverride = null
@@ -525,7 +650,8 @@ export async function compactDocumentBytes({
   const normalizedLimit = Number.isInteger(inlineCharLimit) && inlineCharLimit >= 2000 && inlineCharLimit <= 120_000
     ? inlineCharLimit
     : DEFAULT_INLINE_CHAR_LIMIT;
-  const canSpill = !isRemoteSsh && UUID_RE.test(String(conversationId || ''));
+  const hasDataDir = typeof dataDir === 'string' && Boolean(dataDir.trim());
+  const canSpill = !isRemoteSsh && (UUID_RE.test(String(conversationId || '')) || hasDataDir);
   const sha256 = createHash('sha256').update(buf).digest('hex');
   const hash12 = sha256.slice(0, 12);
 
@@ -558,7 +684,7 @@ export async function compactDocumentBytes({
         if (buf.length <= NATIVE_PDF_FALLBACK_MAX_BYTES || !canSpill) {
           return { ok: true, delivery: 'fallback_native', reason: 'needs_ocr', format: 'pdf', pages, pageCount };
         }
-        const root = ensureSafeSpillRoot(home, conversationId);
+        const root = ensureSafeSpillRoot(home, conversationId, dataDir);
         const docDir = join(root, hash12);
         mkdirSync(docDir, { recursive: true, mode: 0o700 });
         const originalPath = join(docDir, 'original', safeFileName);
@@ -617,15 +743,19 @@ export async function compactDocumentBytes({
     }
   }
 
-  const assets = Array.isArray(docModel?.assets) ? docModel.assets : [];
+  const baseAssets = Array.isArray(docModel?.assets) ? docModel.assets : [];
+  const extraOoxmlAssets = OOXML_MEDIA_FORMATS.has(detected) ? extractUnlistedOoxmlMedia(buf, baseAssets) : [];
+  const assets = extraOoxmlAssets.length ? [...baseAssets, ...extraOoxmlAssets] : baseAssets;
   const totalSheetRows = sheetsRaw.reduce((sum, s) => sum + s.rows.length, 0);
   const sparseVisualPdf = detected === 'pdf' && notes.length > 0;
+  const isPresentation = PRESENTATION_FORMATS.has(detected);
 
   const mustSpill = Boolean(
     markdown.length > normalizedLimit
     || assets.length > 0
     || totalSheetRows > INLINE_SPREADSHEET_MAX_ROWS
     || sparseVisualPdf
+    || (canSpill && isPresentation)
   );
 
   // If remote SSH or no valid conversation UUID, we cannot safely expose a local scratch path to the agent.
@@ -670,7 +800,7 @@ export async function compactDocumentBytes({
   }
 
   // Lossless local spill: save untouched original + full Markdown + per-sheet full CSVs + embedded assets
-  const root = ensureSafeSpillRoot(home, conversationId);
+  const root = ensureSafeSpillRoot(home, conversationId, dataDir);
   const docDir = join(root, hash12);
   mkdirSync(docDir, { recursive: true, mode: 0o700 });
 
@@ -730,7 +860,8 @@ export async function compactDocumentBytes({
   writePrivateFile(markdownPath, fullMarkdown);
 
   const outline = extractMarkdownOutline(fullMarkdown);
-  const previewText = fullMarkdown.slice(0, 1200).trim();
+  const previewCap = isPresentation ? Math.min(normalizedLimit, 6000) : 1200;
+  const previewText = markdown.slice(0, previewCap).trim();
   const indexCard = buildIndexCard({
     fileName: safeFileName,
     format: detected,

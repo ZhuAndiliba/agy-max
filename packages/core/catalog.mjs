@@ -47,7 +47,7 @@ export const MODULE_CATALOG = Object.freeze([
     clientHelpers: Object.freeze([]),
     clientScripts: Object.freeze(['native-inline-images.js', 'prism-workbench.js', 'native-chat-tree.js', 'native-long-paste.js', 'native-hd-image-paste.js', 'native-queue-reorder.js', 'native-reply-chips.js']),
     // Include the retired translation cache when users explicitly purge data from older installs.
-    dataFiles: Object.freeze(['chat-flow-tree.json', 'goals.json', 'ai-providers.json', 'thinking-translate-cache.json', 'hd-paste'])
+    dataFiles: Object.freeze(['chat-flow-tree.json', 'goals.json', 'ai-providers.json', 'thinking-translate-cache.json', 'hd-paste', 'doc-compact'])
   }),
   Object.freeze({
     id: 'workspace-nav',

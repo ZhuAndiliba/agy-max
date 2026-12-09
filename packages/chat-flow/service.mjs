@@ -232,6 +232,7 @@ export async function registerModule(bus, ctx) {
         mimeType,
         conversationId: typeof request.conversationId === 'string' ? request.conversationId : '',
         home: ctx.home,
+        dataDir: ctx.dataDir,
         inlineCharLimit: cur.docCompactInlineChars,
         isRemoteSsh
       });

@@ -28,7 +28,7 @@
   </p>
 </div>
 
-v1.4.8 adds Antigravity 2.39.0 compatibility, proxy-aware in-app updates, Google Drive-backed Colab SSH GPU hosts, and Carbon quota pool calibration. [Full v1.4.8 release notes](docs/releases/v1.4.8.md#english)
+v1.4.9 restores live quota telemetry, right-pane side-question tracking, and background `/compact` compatibility on Antigravity 2.39.0, alongside quota calibration and security hardening—backed by our ongoing commitment to track every official Antigravity update right away. [Full v1.4.9 release notes](docs/releases/v1.4.9.md#english)
 
 Colab SSH hosts: use Colab as a temporary SSH GPU host with its workspace, checkpoints and results persisted on Google Drive. Shutdown is manual by default. [Setup and runtime recovery guide (Chinese)](docs/colab-workspace.md).
 
@@ -186,6 +186,15 @@ Every setting applies live in **Antigravity Max -> Settings** and saves automati
 ---
 
 ## Changelog
+
+### v1.4.9
+
+- **Deep Antigravity 2.39.0 compatibility & upstream commitment** Restores live quota bars, composer quota rings, Home Studio quota, and weekly USD estimates after 2.39.0 moved `retrieveUserQuotaSummary` to `core.cloudCodeService` with a boolean signature (#118); adapts `/btw` side-question tracking and tab closing to `sidePanelV2.conversationPanes` and `pruneTabs`, handles unwrapped `getSlashCommands` arrays for `/compact`, and hot-swaps `native-client.js` by `buildHash` without restarting. **We remain committed to inspecting every official Antigravity build and shipping matching updates right away.**
+- **PPT image compaction (#116) & themed caption buttons (#119)** Spills PPT/PPTX attachments intact on blank new chats and extracts all `ppt/media/*` slide background, layout, and SmartArt images with local paths (#116); tints native Windows/Linux caption buttons to match the active theme (#119).
+- **Exact quota pool matching & pricing accuracy** Composer quota rings pick the exact pool, per-model cap calibration no longer drifts across repeated refreshes, Orchestrator execution steps pool under `Hydrogen`, safety scans attribute strictly to the active signed-in account, and `Flash Low` gets a dedicated pricing row.
+- **Streamlining & SSH / Colab hardening** Removed retired composer intent prediction and custom AI providers (with one-time keychain cleanup); hardened account-switch identity checks, Colab Drive flushes before shutdown, local-only `~/.ssh/config` writes, SSH host fingerprint confirmation, and race-free `known_hosts` reads.
+
+[Full v1.4.9 release notes](docs/releases/v1.4.9.md#english)
 
 ### v1.4.8
 
