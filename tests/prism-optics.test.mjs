@@ -762,6 +762,29 @@ test('leaving a custom palette hands the native inline theme colors back instead
   assert.equal(style.getPropertyValue('--popover-foreground'), '#1F2937');
 });
 
+test('native Windows caption buttons follow the theme top edge and get Antigravity colors back when it goes off', () => {
+  const m = createMockEnv({ dark: false });
+  m.document.body.classList.add('light');
+  const calls = [];
+  m.context.electronNative = { setTitleBarOverlay: o => { calls.push({ ...o }); } };
+  const computed = { 'var(--shell)': 'color(srgb 0.980784 0.980784 0.980941)', 'var(--secondary-foreground)': 'rgb(56, 58, 66)' };
+  m.window.getComputedStyle = el => ({ color: computed[el.style.color] || '', getPropertyValue: n => (computed[`var(${n})`] ? 'set' : '') });
+
+  const optics = m.context.__agyCreateOptics({ options: () => ({ enabled: true, themePalette: 'kanagawa' }) });
+  assert.deepEqual(calls.at(-1), { color: '#EAE3D2', symbolColor: '#393E46' }, 'no strip: buttons sit on the --sidebar frame');
+
+  m.document.documentElement.setAttribute('data-agy-ssh-strip', '');
+  assert.deepEqual(calls.at(-1), { color: '#E4DCC8', symbolColor: '#393E46' }, 'SSH strip shown: buttons sit on --secondary');
+  optics.sync({ enabled: true, themePalette: 'kanagawa' });
+  assert.equal(calls.length, 2, 'unchanged colors are not re-sent');
+
+  optics.sync({ enabled: true, themePalette: 'native' });
+  assert.deepEqual(calls.at(-1), { color: '#fafafa', symbolColor: '#383a42' });
+  optics.sync({ enabled: true, themePalette: 'native' });
+  optics.dispose();
+  assert.equal(calls.length, 3, 'without a theme the native colors are left alone');
+});
+
 test('sidebarNavFold folds automations/customizations while keeping /powertools visible, plus studio placeholder & logoInk', () => {
   const m = createMockEnv({ dark: true });
   const nav = m.document.createElement('div');
