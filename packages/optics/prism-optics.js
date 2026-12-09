@@ -1446,6 +1446,42 @@
     };
     wallpaperListeners.add(onLiveWallpaperChanged);
 
+    // Windows/Linux SSH windows draw native caption buttons in Antigravity's own colors (it reads --shell, which the
+    // theme leaves alone), so repaint them to match the theme's top edge and hand Antigravity's colors back once it goes off.
+    let captionColors = '';
+    const cssVarHex = name => {
+      if (!doc?.body || typeof win?.getComputedStyle !== 'function') return '';
+      // An unset var would resolve to the inherited text color.
+      if (!String(win.getComputedStyle(doc.documentElement).getPropertyValue(name) || '').trim()) return '';
+      const probe = doc.createElement('div');
+      probe.style.color = `var(${name})`;
+      doc.body.appendChild(probe);
+      const c = String(win.getComputedStyle(probe).color || '');
+      probe.remove();
+      const [r, g, b, a = 1] = c.match(/[\d.]+/g)?.map(Number) || [];
+      if (b === undefined || a < 1) return '';
+      const k = c.startsWith('color(') ? 255 : 1; // a computed color-mix() comes back as color(srgb 0..1 ...)
+      return '#' + [r, g, b].map(v => Math.max(0, Math.min(255, Math.round(v * k))).toString(16).padStart(2, '0')).join('');
+    };
+    const syncCaptionColors = (vars = computeThemeVars(currentOpts, lastIsDark)) => {
+      const native = globalThis.electronNative;
+      if (typeof native?.setTitleBarOverlay !== 'function' || native.customWindowControls === true) return;
+      // The SSH tab strip sits under the buttons when shown; otherwise the frame, which the theme paints with --sidebar.
+      const strip = Boolean(doc?.documentElement?.hasAttribute?.('data-agy-ssh-strip'));
+      const next = vars['--secondary-foreground']
+        ? { color: vars[strip ? '--secondary' : '--sidebar'], symbolColor: vars['--secondary-foreground'] }
+        : null;
+      const key = next ? `${next.color}|${next.symbolColor}` : '';
+      if (key === captionColors) return; // unchanged, or the theme was never on: leave Antigravity's colors alone
+      captionColors = key;
+      const colors = next || {
+        // Same picks and fallbacks as Antigravity's own overlay sync.
+        color: cssVarHex('--shell') || cssVarHex('--sidebar') || (lastIsDark ? '#131313' : '#FFFFFF'),
+        symbolColor: cssVarHex('--secondary-foreground') || (lastIsDark ? '#FAFAFA' : '#000000')
+      };
+      try { void Promise.resolve(native.setTitleBarOverlay(colors)).catch(() => {}); } catch {}
+    };
+
     const syncStylesAndTokens = () => {
       if (!doc) return;
       if (currentOpts.enabled !== false) ensureWallpaperHydrated();
@@ -1522,6 +1558,7 @@
           lastCssText = cssText;
         }
       }
+      syncCaptionColors(themeVars);
     };
 
     // 2. Sidebar Nav Fold (never hides New Conversation or /powertools)
@@ -2719,17 +2756,20 @@
       attrObserver = new MutationObserver(records => {
         if (disposed) return;
         let themeClassChanged = false;
+        let stripChanged = false;
 
         for (const rec of records) {
           if (rec.type !== 'attributes') continue;
           if (rec.target !== doc.body && rec.target !== doc.documentElement) continue;
           if (rec.attributeName === 'class') themeClassChanged = true;
+          if (rec.attributeName === 'data-agy-ssh-strip') stripChanged = true;
         }
         if (themeClassChanged) syncStylesAndTokens();
+        else if (stripChanged) syncCaptionColors();
       });
       attrObserver.observe(doc.body, { attributes: true, subtree: false, attributeFilter: ['class'] });
       if (doc.documentElement && doc.documentElement !== doc.body) {
-        attrObserver.observe(doc.documentElement, { attributes: true, subtree: false, attributeFilter: ['class'] });
+        attrObserver.observe(doc.documentElement, { attributes: true, subtree: false, attributeFilter: ['class', 'data-agy-ssh-strip'] });
       }
     }
 
@@ -2828,6 +2868,7 @@
         }
         appliedRootAttrs.clear();
         for (const v of [...appliedRootVars]) setRootVar(v, null);
+        syncCaptionColors({});
       }
       if (styleEl) {
         styleEl.remove?.();
