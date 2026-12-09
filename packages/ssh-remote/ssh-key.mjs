@@ -60,7 +60,8 @@ function rememberHostKey(home, file) {
   if (!lines) return;
   const path = join(home, '.ssh', 'known_hosts');
   mkdirSync(join(home, '.ssh'), { recursive: true, mode: 0o700 });
-  const prev = existsSync(path) ? readFileSync(path, 'utf8') : '';
+  let prev = '';
+  try { prev = readFileSync(path, 'utf8'); } catch { /* No known_hosts yet. */ }
   appendFileSync(path, `${prev && !prev.endsWith('\n') ? '\n' : ''}${lines}\n`, { mode: 0o600 });
 }
 
