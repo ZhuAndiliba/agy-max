@@ -841,9 +841,16 @@ test('native-panels decouples Accounts & Quota tab and gitStatusPill from teleme
     useSyncExternalStore: (_sub, get) => get()
   };
 
+  const headStyles = [];
   const ctx = vm.createContext({
     React,
-    document: { head: { append() {}, appendChild() {} }, createElement: () => ({ dataset: {}, textContent: '', remove() {} }) },
+    document: {
+      head: {
+        append(...nodes) { headStyles.push(...nodes); },
+        appendChild(node) { headStyles.push(node); }
+      },
+      createElement: () => ({ dataset: {}, textContent: '', remove() {} })
+    },
     location: { pathname: '/powertools' },
     localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
     Intl,
@@ -928,6 +935,20 @@ test('native-panels decouples Accounts & Quota tab and gitStatusPill from teleme
   const pageTree = expand(h(panels.Page));
   for (const eff of effects) eff();
   assert.equal(loadAccountsCalls, 0);
+  assert.equal(pageTree.props?.className, 'pt-page');
+  const scrollWrap = pageTree.children?.[0];
+  assert.equal(scrollWrap?.props?.className, 'pt-page-scroll', 'Page must isolate scrolling inside .pt-page-scroll so narrow overlays anchor to .pt-page');
+  const panelCss = headStyles.find(el => el?.dataset && 'agyPanelStyle' in el.dataset)?.textContent || '';
+  assert.match(panelCss, /\.pt-page\{position:relative;[^}]*overflow:hidden/, '.pt-page must be a non-scrolling positioning containing block');
+  assert.match(panelCss, /\.pt-page-scroll\{[^}]*overflow:auto/, '.pt-page-scroll must handle vertical scrolling');
+  const mediaRule = panelCss.match(/@media\(max-width:820px\)\{[\s\S]*?\}\}/)?.[0] || '';
+  const containerRule = panelCss.match(/@container pt-page \(max-width:800px\)\{[\s\S]*?\}\}/)?.[0] || '';
+  assert.ok(mediaRule && containerRule, 'narrow companion drawer rules must exist');
+  for (const rule of [mediaRule, containerRule]) {
+    assert.match(rule, /\.pt-companion-drawer\{position:absolute;top:0;right:0;bottom:0;width:min\(460px,94%\)/, 'narrow companion drawer must stay bounded to .pt-page instead of fixed to the window viewport');
+    assert.doesNotMatch(rule, /position:fixed|94vw/, 'narrow companion drawer must not escape to viewport top:0 or viewport width');
+  }
+  assert.match(panelCss, /\.pt-page \.pt-acct-modal-backdrop\{position:absolute\}/, 'fallback modal backdrop inside .pt-page must also stay bounded to .pt-page');
   const tabsNode = findNodes(pageTree, n => n.props?.['data-testid'] === 'agy-page-tabs')[0];
   assert.ok(tabsNode, 'Page should render tab bar');
   assert.equal(findNodes(pageTree, n => n.props?.['data-testid'] === 'agy-tab-quota').length, 0);
