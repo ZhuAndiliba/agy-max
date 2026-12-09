@@ -24,7 +24,10 @@ export const TELEMETRY_DEFAULTS = Object.freeze({
   overviewQuota: false,
   subagentTelemetry: true,
   timing: true,
-  toolDetails: true
+  toolDetails: true,
+  stallHintMinutes: 5,
+  lowQuotaAlertPercent: 20,
+  errorExplain: true
 });
 
 export const TELEMETRY_KEYS = Object.freeze(Object.keys(TELEMETRY_DEFAULTS));

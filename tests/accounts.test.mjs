@@ -12,7 +12,8 @@ import {
   formatRelativeTime,
   formatResetCountdown,
   formatCompactCountdown,
-  accountInitials
+  accountInitials,
+  lowQuotaAlerts
 } from '../lib/account-helpers.mjs';
 import { createAccountsStore } from '../lib/accounts.mjs';
 import { createQuotaTracker } from '../lib/quota.mjs';
@@ -1456,4 +1457,22 @@ test('quota tracker heals SSH 60s ping-pong timeline bursts, preserves clean seg
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('low quota alerts fire once per window and reset cycle, skipping disabled buckets', () => {
+  const now = Date.UTC(2026, 11, 9, 8);
+  const groups = [
+    { displayName: 'Gemini 4 Carbon', buckets: [{ bucketId: 'carbon-5h', window: '5h', remainingFraction: 0.05, resetTimeMs: now + 3600e3 }] },
+    { displayName: 'Gemini Models', buckets: [
+      { bucketId: 'gemini-5h', window: '5h', remainingFraction: 0.8, resetTimeMs: now + 3600e3 },
+      { bucketId: 'gemini-weekly', window: 'weekly', remainingFraction: 0.15, resetTimeMs: now + 86400e3 },
+      { bucketId: 'gemini-off', window: '5h', remainingFraction: 0, resetTimeMs: now + 3600e3, disabled: true }
+    ] }
+  ];
+  const seen = new Set();
+  assert.deepEqual(lowQuotaAlerts(groups, 20, seen, now).map(a => [a.name, a.window, a.percent]), [['Carbon', '5h', 5], ['Gemini', 'weekly', 15]]);
+  assert.deepEqual(lowQuotaAlerts(groups, 20, seen, now), [], 'same cycle stays quiet');
+  groups[0].buckets[0].resetTimeMs = now + 5 * 3600e3;
+  assert.equal(lowQuotaAlerts(groups, 20, seen, now).length, 1, 'a new reset cycle alerts again');
+  assert.deepEqual(lowQuotaAlerts(groups, 0, new Set(), now), [], '0 turns alerts off');
 });

@@ -1,4 +1,4 @@
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 export async function registerModule(bus, ctx) {
@@ -10,7 +10,9 @@ export async function registerModule(bus, ctx) {
     { createWorkspaceExplorer },
     { readDatabase },
     { copyLocalFile, openInExternalEditor, openLocalFile, readLocalFileForAttach, resolveVerifiedLocalFilePath },
-    { resolveRemotePosixPath }
+    { resolveRemotePosixPath },
+    { checkClientVersion, inspectMcp, listHiddenConversations },
+    { listSystemProcesses }
   ] = await Promise.all([
     importCoreLib('priority.mjs'),
     importCoreLib('transcript-search.mjs'),
@@ -18,7 +20,9 @@ export async function registerModule(bus, ctx) {
     importCoreLib('workspace-explorer.mjs'),
     importCoreLib('database.mjs'),
     importCoreLib('launcher.mjs'),
-    importCoreLib('ssh-remote.mjs')
+    importCoreLib('ssh-remote.mjs'),
+    importCoreLib('diagnostics.mjs'),
+    importCoreLib('memory-booster.mjs')
   ]);
 
   const priorityScopeFor = sshHost => sshHost ? `ssh:${sshHost}` : 'local';
@@ -196,6 +200,28 @@ export async function registerModule(bus, ctx) {
     const edit = { content: request.content, expectedMtimeMs: request.expectedMtimeMs, overwrite: request.overwrite === true };
     if (sshHost) return remoteWorkspace(sshHost, 'writeFile', { rootUri: remoteUri(request.rootUri), fileUri: remoteUri(request.fileUri), ...edit });
     return explorer.writeTextFile({ rootUri: request.rootUri, fileUri: request.fileUri, ...edit });
+  });
+
+  // Diagnostics read this computer's Antigravity data, so an SSH window gets an explicit "remote" answer.
+  const localOnly = async rpcCtx => !(await rpcCtx.resolveHost()) && rpcCtx.sshKind !== 'ssh';
+
+  bus.registerRpc('workspace-nav', 'diagnostics.hiddenSessions', async (request, rpcCtx) => {
+    if (!await localOnly(rpcCtx)) return { remote: true, sessions: [] };
+    const knownIds = Array.isArray(request.knownIds) ? request.knownIds.slice(0, 20000) : [];
+    return { sessions: listHiddenConversations(ctx.appDir, knownIds) };
+  });
+
+  bus.registerRpc('workspace-nav', 'diagnostics.mcp', async (_request, rpcCtx) => {
+    if (!await localOnly(rpcCtx)) return { remote: true, configs: [], servers: [] };
+    const processes = await listSystemProcesses().catch(() => []);
+    return inspectMcp({ configDir: join(dirname(ctx.appDir), 'config'), appDir: ctx.appDir, processes });
+  });
+
+  bus.registerRpc('workspace-nav', 'diagnostics.clientVersion', async (request, rpcCtx) => {
+    if (!await localOnly(rpcCtx)) return { remote: true };
+    if (request.auto && !ctx.settings.get().upgradeGuard) return { disabled: true };
+    const version = typeof request.version === 'string' && /^\d+(\.\d+){1,3}$/.test(request.version) ? request.version : '';
+    return checkClientVersion({ appDir: ctx.appDir, dataDir: ctx.dataDir, version });
   });
 
   bus.registerRpc('workspace-nav', 'workspace.pickFolder', async (_request, rpcCtx) => {
