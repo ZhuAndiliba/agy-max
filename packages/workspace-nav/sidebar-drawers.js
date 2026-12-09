@@ -102,29 +102,29 @@
 
   const STYLE_CSS = `
     html[${ROOT_ATTR}="1"] {
-      --agy-sb-canvas: #eef1f6;
-      --agy-drawer-bg: #ffffff;
-      --agy-drawer-hdr-bg: #fafbfd;
-      --agy-drawer-border: #dce2ec;
-      --agy-drawer-div: #edf1f7;
-      --agy-drawer-active-bg: #eff6ff;
-      --agy-drawer-active-border: #93c5fd;
-      --agy-pocket-bg: #f6f9fc;
-      --agy-pocket-border: #e6ecf5;
-      --agy-seg-track: #dfe4ec;
-      --agy-seg-thumb: #ffffff;
-      --agy-seg-text: #475569;
-      --agy-seg-active-text: #0f172a;
-      --agy-sec-fg: #64748b;
-      --agy-proj-fg: #0f172a;
-      --agy-folder-open: #2563eb;
-      --agy-folder-closed: #475569;
-      --agy-row-fg: #334155;
-      --agy-row-meta: #94a3b8;
-      --agy-row-hover: #f3f6fb;
-      --agy-proj-btn-hover: rgba(15, 23, 42, 0.065);
-      --agy-row-sel-bg: #eff6ff;
-      --agy-row-sel-fg: #1d4ed8;
+      --agy-sb-canvas: var(--sidebar, var(--shell-canvas, #eef1f6));
+      --agy-drawer-bg: color-mix(in srgb, var(--card, #ffffff) 84%, #ffffff 16%);
+      --agy-drawer-hdr-bg: color-mix(in srgb, var(--agy-drawer-bg) 88%, var(--sidebar, #fafbfd) 12%);
+      --agy-drawer-border: var(--border, #dce2ec);
+      --agy-drawer-div: color-mix(in srgb, var(--border, #edf1f7) 65%, transparent);
+      --agy-drawer-active-bg: color-mix(in srgb, var(--primary, #2563eb) 11%, var(--agy-drawer-bg));
+      --agy-drawer-active-border: color-mix(in srgb, var(--primary, #93c5fd) 42%, var(--border, #dce2ec));
+      --agy-pocket-bg: color-mix(in srgb, var(--foreground, #0f172a) 3.5%, var(--agy-drawer-bg));
+      --agy-pocket-border: color-mix(in srgb, var(--border, #e6ecf5) 75%, transparent);
+      --agy-seg-track: var(--sidebar-muted, var(--secondary, #dfe4ec));
+      --agy-seg-thumb: var(--agy-drawer-bg);
+      --agy-seg-text: var(--muted-foreground, #475569);
+      --agy-seg-active-text: var(--foreground, #0f172a);
+      --agy-sec-fg: var(--muted-foreground, #64748b);
+      --agy-proj-fg: var(--foreground, #0f172a);
+      --agy-folder-open: var(--primary, #2563eb);
+      --agy-folder-closed: var(--muted-foreground, #475569);
+      --agy-row-fg: var(--secondary-foreground, #334155);
+      --agy-row-meta: var(--muted-foreground, #94a3b8);
+      --agy-row-hover: color-mix(in srgb, var(--foreground, #0f172a) 5%, transparent);
+      --agy-proj-btn-hover: color-mix(in srgb, var(--foreground, #0f172a) 6.5%, transparent);
+      --agy-row-sel-bg: color-mix(in srgb, var(--primary, #1d4ed8) 12%, transparent);
+      --agy-row-sel-fg: var(--primary, #1d4ed8);
     }
     /* Dark mode: Antigravity may mark dark on <html> or on an ancestor (Windows 2.37 puts it below <html>), issue #72 */
     html:is(.dark,.theme-dark,[data-theme="dark"],[data-agy-optics-mode="dark"])[${ROOT_ATTR}="1"],

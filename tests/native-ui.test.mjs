@@ -684,6 +684,28 @@ test('refreshAccount and loadDashboard fall back to cloudCodeService(boolean) wh
   assert.deepEqual(directArgs, [true]);
   assert.equal(capturedEnv.account()?.groups?.[0]?.buckets?.[0]?.remaining?.value, 0.42);
 
+  // Slow cloud quota fetch must not block dashboard data commit and subscriber notification (#124)
+  let releaseQuota = null;
+  p.context.__agyNativeAdapter.retrieveUserQuotaSummary = () => new Promise(resolve => { releaseQuota = resolve; });
+  p.context.__agyPowertoolsHost = raw => {
+    const req = JSON.parse(raw);
+    hostCalls.push(req);
+    if (req.method === 'dashboard') {
+      queueMicrotask(() => p.context.__agyPowertoolsReceive(req.id, { requests: [{ id: 'fast-1' }], totalRequests: 1, errors: [] }));
+    } else {
+      queueMicrotask(() => p.context.__agyPowertoolsReceive(req.id, { ok: true, estimates: [] }));
+    }
+  };
+  let notifyCount = 0;
+  const unsub = capturedEnv.subscribe(() => { notifyCount++; });
+  const pendingLoad = capturedEnv.loadDashboard(true);
+  await new Promise(r => setTimeout(r, 15));
+  assert.equal(capturedEnv.dashboard()?.totalRequests, 1, 'dashboard must commit immediately before slow quota finishes');
+  assert.ok(notifyCount >= 1, 'subscribers must be notified as soon as dashboard RPC resolves');
+  releaseQuota({ response: { groups: [] } });
+  await pendingLoad;
+  unsub();
+
   p.context.__agyPowertools.dispose();
 });
 
