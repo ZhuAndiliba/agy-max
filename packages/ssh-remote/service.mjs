@@ -6,6 +6,7 @@ import { createSkillSync } from './skills.mjs';
 import { createEgressTunnels, startEgressProxy } from './remote-egress.mjs';
 import { installSshKey, probeHostKey } from './ssh-key.mjs';
 import { createColab } from './colab.mjs';
+import { createWslHosts } from './wsl-hosts.mjs';
 
 export async function registerModule(bus, ctx) {
   const importCoreLib = name => import(pathToFileURL(join(ctx.pluginRoot, 'lib', name)).href);
@@ -38,10 +39,15 @@ export async function registerModule(bus, ctx) {
     return Object.fromEntries(remoteSettingKeys.filter(key => Object.hasOwn(current, key)).map(key => [key, current[key]]));
   };
 
-  const userDataDir = antigravityUserDataDir();
+  const userDataDir = ctx.userDataDir || antigravityUserDataDir();
   const colab = createColab({ home: ctx.home, dataDir: ctx.dataDir, vault: createCredentialVault({ home: ctx.home }) });
-  // Colab hosts live in their own ssh config, which Antigravity only records once a window has used it.
-  const configOf = host => (colab.configFor(host) ? { configFile: colab.configFor(host) } : resolveSshWindowConfig(host, { userDataDir }));
+  const wslHosts = ctx.wslHosts || createWslHosts({ home: ctx.home, dataDir: ctx.dataDir, platform: ctx.platform ?? process.platform });
+  const isUserConfigHost = host => listLocalSshConfigHosts({ home: ctx.home }).some(c => c.alias === host);
+  // Colab and discovered Windows WSL hosts live in their own ssh configs, which Antigravity only records once a window has used them.
+  const configOf = host => {
+    const customConfig = colab.configFor(host) || (!isUserConfigHost(host) ? wslHosts.configFor(host) : '');
+    return customConfig ? { configFile: customConfig } : resolveSshWindowConfig(host, { userDataDir });
+  };
   let installedBundle;
   const installRemoteMax = createRemoteMaxInstaller({
     targetOf: parseSshTarget,
@@ -116,6 +122,7 @@ export async function registerModule(bus, ctx) {
     prepareRemote,
     restartStaleServer: host => installRemoteMax.prepare(host, 'restart'),
     colab,
+    wslHosts,
     onProgress: reportProgress
   });
 
@@ -217,6 +224,19 @@ export async function registerModule(bus, ctx) {
     if (request.method === 'sshTabs.ignoreAccount') {
       return relay.ignoreAccount(request.host || '', request.ignore !== false);
     }
+    if (request.method === 'sshTabs.installWslSshd') {
+      if (rpcCtx.sshKind === 'ssh') throw Error('请在本机窗口为 WSL 安装 openssh-server');
+      const host = validateSshDestination(request.host || '');
+      if (isUserConfigHost(host) || !wslHosts.isHost(host)) throw Error('该主机不是可自动配置的本地 WSL 发行版');
+      reportProgress(host, 'wslInstall');
+      try {
+        const result = await wslHosts.installSshd(host);
+        relay.broadcastRefresh();
+        return result;
+      } finally {
+        reportProgress(host, 'done');
+      }
+    }
     throw new Error('不支持的顶栏服务器标签操作');
   });
 
@@ -262,8 +282,8 @@ export async function registerModule(bus, ctx) {
     throw new Error('不支持的 Colab 操作');
   });
 
-  // Every server this desktop knows: ~/.ssh/config plus Antigravity's recent connections.
-  const listServers = () => {
+  // Every server this desktop knows: ~/.ssh/config, Antigravity's recent connections, plus local WSL distros on Windows.
+  const listServers = ({ refreshWsl = false } = {}) => {
     const { hidden, notes, checks } = servers.get();
     const open = new Set((ctx.hubWindows?.list() || []).map(win => win.sshHost).filter(Boolean));
     const rows = new Map(listLocalSshConfigHosts({ home: ctx.home }).map(c => [c.alias, {
@@ -278,6 +298,16 @@ export async function registerModule(bus, ctx) {
     }]));
     for (const recent of readRecentAppSshHosts(userDataDir)) {
       if (!rows.has(recent.host)) rows.set(recent.host, { host: recent.host, detail: '', inConfig: false, manualOnly: Boolean(recent.configFile) });
+    }
+    for (const item of wslHosts.describe({ force: refreshWsl })) {
+      if (rows.get(item.alias)?.inConfig) continue;
+      rows.set(item.alias, {
+        host: item.alias,
+        detail: `WSL ${item.version} (${item.distro})`,
+        inConfig: false,
+        manualOnly: true,
+        wsl: { distro: item.distro, version: item.version, running: item.running, isDefault: item.isDefault, prepared: item.prepared }
+      });
     }
     return [...rows.values()].map(row => ({
       ...row, hidden: hidden.includes(row.host), note: notes[row.host] || '', open: open.has(row.host), check: checks[row.host] || null
@@ -327,9 +357,23 @@ export async function registerModule(bus, ctx) {
 
   bus.registerRpc('ssh-remote', 'sshServers.', async (request, rpcCtx) => {
     if (rpcCtx.sshKind === 'ssh') throw Error('请在本机窗口管理服务器');
-    if (request.method === 'sshServers.list') return { ok: true, servers: listServers() };
+    if (request.method === 'sshServers.list') return { ok: true, servers: listServers({ refreshWsl: true }) };
     if (request.method === 'sshServers.check') {
       const host = knownServer(request.host);
+      if (!isUserConfigHost(host) && wslHosts.isHost(host)) {
+        const prepared = await wslHosts.prepareHost(host, { allowMissingSshd: true });
+        if (prepared?.needsSshdInstall) {
+          return {
+            ok: true,
+            check: {
+              status: 'error',
+              message: `WSL 发行版 ${prepared.needsSshdInstall.distro} 未安装 openssh-server`,
+              wslSshdMissing: prepared.needsSshdInstall,
+              at: Date.now()
+            }
+          };
+        }
+      }
       const result = await installRemoteMax.probe(host).then(parseServerProbe, probeFailure);
       const check = { ...result, at: Date.now() };
       servers.saveCheck(host, check);

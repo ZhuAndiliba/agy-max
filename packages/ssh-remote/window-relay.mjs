@@ -233,6 +233,8 @@ export function createWindowRelay({
   restartStaleServer,
   // Google Colab runtimes (colab.mjs): started and mounted before anything connects to them.
   colab = null,
+  // Local Windows WSL distributions (wsl-hosts.mjs): discovered on Windows only.
+  wslHosts = null,
   // (host, stage): 'colab' | 'prepare' | 'connect' | 'window' | 'sync' | 'restart' | 'done', shown as the strip's progress bar.
   onProgress = () => {},
   hiddenHosts = () => [], // servers the user hid in the server manager; left out of the + SSH list
@@ -354,7 +356,10 @@ export function createWindowRelay({
     }
 
     const saved = tabsStore.list();
+    const configHosts = listLocalSshConfigHosts({ home });
+    const configAliases = new Set(configHosts.map(c => c.alias));
     const colabHosts = new Map((colab?.describe() || []).map(item => [item.alias, item]));
+    const wslHostMap = new Map((wslHosts?.describe() || []).filter(item => !configAliases.has(item.alias)).map(item => [item.alias, item]));
     const runningHosts = [...colabHosts.values()].filter(host => host.running).map(host => host.alias);
     // A running Colab host needs a shutdown button even after its window closes.
     const visibleSaved = saved.filter(t => t.pinned || openHosts.has(t.host) || connectingHosts.has(t.host) || colabHosts.get(t.host)?.running);
@@ -369,6 +374,7 @@ export function createWindowRelay({
     const tabs = visibleSaved.map(t => {
       const win = findHostWindow(t.host, windows);
       const runtime = colabHosts.get(t.host);
+      const wslInfo = wslHostMap.get(t.host);
       return {
         host: t.host,
         configFile: t.configFile || '',
@@ -379,12 +385,12 @@ export function createWindowRelay({
         email: (win && emails.get(win.targetId)) || '',
         serverVersion: serverVersions.get(t.host) || '',
         maxVersion: maxVersions.get(t.host) || '',
+        ...(wslInfo ? { wsl: { distro: wslInfo.distro, version: wslInfo.version, running: wslInfo.running, isDefault: wslInfo.isDefault, prepared: wslInfo.prepared } } : {}),
         ...(runtime ? { colab: { gpu: runtime.gpu, ...(runtime.activeGpu ? { activeGpu: runtime.activeGpu } : {}), running: runtime.running, mounting: runtime.mounting, autoStop: runtime.autoStop === true, driveFolder: runtime.driveFolder, startedAt: runtime.startedAt, ...(runtime.rcloneRemote ? { rcloneRemote: runtime.rcloneRemote } : {}), ...(runtime.keepSignIn ? { keepSignIn: true } : {}), ...(runtime.installRequirements ? { installRequirements: true } : {}) } } : {})
       };
     });
 
     const hidden = new Set(hiddenHosts());
-    const configHosts = listLocalSshConfigHosts({ home });
     const recentHosts = readRecentAppSshHosts(userDataDir);
     const candidateMap = new Map();
     for (const r of recentHosts) {
@@ -405,6 +411,17 @@ export function createWindowRelay({
         configFile: existing?.configFile || '',
         source: existing ? 'recent' : 'config',
         open: openHosts.has(c.alias)
+      });
+    }
+    for (const item of wslHostMap.values()) {
+      const existing = candidateMap.get(item.alias);
+      candidateMap.set(item.alias, {
+        host: item.alias,
+        detail: `WSL ${item.version} (${item.distro})`,
+        configFile: wslHosts.configFor(item.alias) || existing?.configFile || '',
+        source: 'wsl',
+        wsl: { distro: item.distro, version: item.version, running: item.running, isDefault: item.isDefault, prepared: item.prepared },
+        open: openHosts.has(item.alias)
       });
     }
     for (const runtime of colabHosts.values()) {
@@ -484,8 +501,9 @@ export function createWindowRelay({
     if (colab?.isHost(destHost) && connectingHosts.has(destHost)) throw Error('这台 Colab 主机正在连接，请稍等。');
     closedUnpinnedHosts.delete(destHost);
     const savedEntry = tabsStore.list().find(t => t.host === destHost);
+    const isUserConfigHost = listLocalSshConfigHosts({ home }).some(c => c.alias === destHost);
     // The config file is looked up here, never taken from the caller: ssh -F runs whatever that file says.
-    const resolvedConfigFile = colab?.configFor(destHost) || savedEntry?.configFile
+    let resolvedConfigFile = colab?.configFor(destHost) || (!isUserConfigHost ? wslHosts?.configFor(destHost) : '') || savedEntry?.configFile
       || readRecentAppSshHosts(userDataDir).find(entry => entry.host === destHost)?.configFile || '';
     tabsStore.upsert(destHost, { configFile: resolvedConfigFile });
 
@@ -524,6 +542,18 @@ export function createWindowRelay({
         if (mount.needsConsent) return { ok: true, host: destHost, needsDriveConsent: mount.needsConsent };
         if (!mount.mounted) throw Error(mount.failed || 'Google Drive 尚未挂载');
         await colab.prepareHost(destHost);
+      }
+
+      if (!isUserConfigHost && wslHosts?.isHost(destHost)) {
+        onProgress(destHost, 'prepare');
+        const prepared = await wslHosts.prepareHost(destHost, { allowMissingSshd: true });
+        if (prepared?.needsSshdInstall) {
+          if (callerHost) throw Error('请切回本机窗口安装 WSL 的 openssh-server');
+          if (!savedEntry?.pinned && !findHostWindow(destHost)) tabsStore.remove(destHost, { forceUnpin: false });
+          return { ok: true, host: destHost, needsWslSshd: prepared.needsSshdInstall };
+        }
+        resolvedConfigFile = prepared?.configFile || wslHosts.configFor(destHost) || resolvedConfigFile;
+        if (resolvedConfigFile) tabsStore.upsert(destHost, { configFile: resolvedConfigFile });
       }
 
       // Network setup first, so the server starts with the proxy when the host cannot reach Google itself.
@@ -654,7 +684,9 @@ export function createWindowRelay({
       await restartStaleServer(host);
       const local = findLocalWindow();
       if (local) {
-        await hubWindows.evalIn(local.targetId, `globalThis.sshRemote?.connect?.(${JSON.stringify(host)})`, { timeout: 40000 }).catch(() => {});
+        const restartConfigFile = colab?.configFor(host) || (!listLocalSshConfigHosts({ home }).some(c => c.alias === host) ? wslHosts?.configFor(host) : '') || tabsStore.list().find(tab => tab.host === host)?.configFile
+          || readRecentAppSshHosts(userDataDir).find(entry => entry.host === host)?.configFile || '';
+        await hubWindows.evalIn(local.targetId, `globalThis.sshRemote?.connect?.(${JSON.stringify(host)},${JSON.stringify(restartConfigFile ? { configFile: restartConfigFile } : {})})`, { timeout: 40000 }).catch(() => {});
         const reopened = await waitForHostWindow(host, 20000, targetId);
         if (reopened) await hubWindows.cdpSend(reopened.targetId, 'Page.bringToFront').catch(() => {});
       }
@@ -700,7 +732,7 @@ export function createWindowRelay({
       // The bar in the strip, not a modal card: syncing takes minutes and the windows stay usable meanwhile.
       onProgress(targetHost, 'sync');
       const { version } = await syncRemote(targetHost, { upgrade: true });
-      const configFile = tabsStore.list().find(tab => tab.host === targetHost)?.configFile
+      const configFile = colab?.configFor(targetHost) || (!listLocalSshConfigHosts({ home }).some(c => c.alias === targetHost) ? wslHosts?.configFor(targetHost) : '') || tabsStore.list().find(tab => tab.host === targetHost)?.configFile
         || readRecentAppSshHosts(userDataDir).find(entry => entry.host === targetHost)?.configFile || '';
       // stopServer asks with a native sheet on the server window. CDP bringToFront does not raise that window from the
       // local one, so the sheet stayed hidden until the 90 s timeout; switchTo raises it through the native connect.
