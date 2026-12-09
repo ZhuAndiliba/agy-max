@@ -17,7 +17,8 @@ export const MODULE_CATALOG = Object.freeze([
       'composerIndicatorTone', 'composerIndicatorCompact', 'composerQuota', 'composerQuotaWindow',
       'composerCachePill', 'cacheKeepAlive', 'cacheKeepAliveMinQuotaPercent', 'cacheKeepAliveMinTokens', 'cacheKeepAliveMaxPings', 'cacheKeepAliveMaxSessions', 'cacheHotCompactMinTokens', 'cacheHotCompactMaxSessions',
       'imageCompact', 'imageCompactMaxEdge', 'imageCompactDedupRead', 'payloadWarnMb',
-      'progress', 'overviewQuota', 'subagentTelemetry', 'timing', 'toolDetails'
+      'progress', 'overviewQuota', 'subagentTelemetry', 'timing', 'toolDetails',
+      'stallHintMinutes', 'lowQuotaAlertPercent', 'errorExplain'
     ]),
     clientHelpers: Object.freeze(['dashboard.mjs', 'cache.mjs', 'account-helpers.mjs']),
     clientScripts: Object.freeze(['calendar-vendor.js']),
@@ -64,7 +65,7 @@ export const MODULE_CATALOG = Object.freeze([
       'auxFileTree', 'gitStatusPill', 'fileContextMenu', 'externalEditor',
       'sessionSearch', 'sessionSearchShortcut', 'sidebarProjectPin', 'sidebarDrawerCards',
       'sidebarProjectLimit', 'sidebarFocusBell', 'priorityWindow',
-      'priorityMaxItems', 'priorityVisibleRows', 'taskbarBadge', 'agyFast'
+      'priorityMaxItems', 'priorityVisibleRows', 'taskbarBadge', 'agyFast', 'upgradeGuard'
     ]),
     clientHelpers: Object.freeze([]),
     clientScripts: Object.freeze(['aux-file-tree.js', 'sidebar-drawers.js']),

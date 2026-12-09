@@ -436,7 +436,7 @@ test('cold-start proxy prompt banner appears on mismatch, handles unreachable po
 
 test('native-bindings resolves 2.34.0 notification hook without type:"add" and stays optional when absent', () => {
   const bindingsSource = readFileSync(new URL('../lib/native-bindings.js', import.meta.url), 'utf8');
-  const makeEnv = (toastHook, jcImpl = null) => {
+  const makeEnv = (toastHook, jcImpl = null, extra = {}) => {
     const Sy = () => null; Sy.displayName = 'CompactTooltipBaseUi';
     const ctx = vm.createContext({
       React: {},
@@ -467,7 +467,8 @@ test('native-bindings resolves 2.34.0 notification hook without type:"add" and s
       Wb: x => { const o = Object.create(null); o.$typeName=x.members+'oneof'; return o; },
       IJ: s => { const x = {}; x._dirtyElements=1; x._dirtyLeaves=1; x._parsed=!0; return JSON.parse(s); },
       LN: s => JSON.stringify({ version:1, singleParagraph: s, type:"root" }),
-      ...(toastHook ? { kn: toastHook } : {})
+      ...(toastHook ? { kn: toastHook } : {}),
+      ...extra
     });
     // Ensure resolveFn contains exact matcher literal checkpointConfig=void 0
     vm.runInContext(`resolveFn = function(checkpointConfig=void 0){ const x=Kc(Proto.CascadeConfigSchema, checkpointConfig); return { lookupCustomModelInfo: x, customModelInfoOverride: 1 }; };`, ctx);
@@ -480,6 +481,13 @@ test('native-bindings resolves 2.34.0 notification hook without type:"add" and s
   const resolved234 = makeEnv(toast234);
   assert.equal(resolved234.names.um, 'kn');
   assert.equal(resolved234.bindings.um, toast234);
+
+  // 2.39 style: the hook takes the dispatch and returns undefined without it, so the no-argument wrapper wins
+  const toast239 = function kn(a) { return a != null ? ({ autoDismissMs: m, plainTextFallback: p, primaryActionLabel: l }) => b.showNotification({ primaryActionLabel: l, autoDismissMs: m, plainTextFallback: p }) : void 0; };
+  const wrapper239 = () => { var a = km(); return kn(a); };
+  const resolved239 = makeEnv(toast239, null, { km: () => () => {}, Kp: wrapper239 });
+  assert.equal(resolved239.names.um, 'Kp');
+  assert.equal(resolved239.bindings.um, wrapper239);
 
   // Absent toast hook degrades gracefully without throwing
   const resolvedNoToast = makeEnv(null);

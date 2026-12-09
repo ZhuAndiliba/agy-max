@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { annotateCacheAnomalies, dateRange, modelIdentity, resolveWeeklyQuotaWindow, summarizeRequests, subscriptionIdentity, distributionModels, timestampToMs } from '../lib/dashboard.mjs';
+import { annotateCacheAnomalies, dateRange, modelIdentity, resolveWeeklyQuotaWindow, summarizeRequests, subscriptionIdentity, distributionModels, timestampToMs, trackStall, classifyRetryReason, newErrorSince } from '../lib/dashboard.mjs';
 test('calendar ranges use local midnight and a Monday week boundary',()=>{
  const now=+new Date(2026,10,13,12,30),midnight=+new Date(2026,10,13);
  assert.deepEqual(dateRange('today',now),{start:midnight,end:now});
@@ -265,4 +265,42 @@ test('weeklyQuota resolves exact native reset windows, per-pool cycle boundaries
   ], { start: 0, end: 5000 });
   assert.equal(ttftSummary.models.find(m => m.id === 'gemini-4-neon').avgTtftMs, 1400);
   assert.equal(ttftSummary.models.find(m => m.id === 'claude-opus-5-5').avgTtftMs, 2400);
+});
+
+test('stall tracking counts quiet minutes only while a turn runs on its own', () => {
+  const t0 = 1_000_000;
+  const ex = (step, extra = {}) => ({ lastStepIndex: step, live: { progressSig: `${step}:2:0:10:0` }, ...extra });
+  let r = trackStall(null, ex(4), true, t0);
+  assert.equal(r.next.minutes, 0);
+  r = trackStall(r.next, ex(4), true, t0 + 6 * 60e3);
+  assert.deepEqual([r.next.minutes, r.changed], [6, true]);
+  assert.equal(trackStall(r.next, ex(4), true, t0 + 6.5 * 60e3).changed, false, 'same minute does not re-render');
+  const moved = trackStall(r.next, ex(5), true, t0 + 7 * 60e3);
+  assert.deepEqual([moved.next.minutes, moved.next.sinceMs, moved.changed], [0, t0 + 7 * 60e3, true]);
+  assert.deepEqual(trackStall(r.next, ex(4, { live: { waiting: true } }), true, t0 + 8 * 60e3), { next: null, changed: true }, 'waiting on the user is not stuck');
+  assert.equal(trackStall(r.next, ex(4, { hasRunningSubagents: true }), true, t0).next, null);
+  assert.deepEqual(trackStall(null, ex(4), false, t0), { next: null, changed: false });
+});
+
+test('error classes carry plain advice', () => {
+  const quota = classifyRetryReason('RESOURCE_EXHAUSTED: You have exhausted your capacity on this model.');
+  assert.equal(quota.code, 'rate-limit');
+  assert.match(quota.tipZh, /额度/);
+  assert.equal(classifyRetryReason('401 UNAUTHENTICATED: token has expired').code, 'auth');
+  assert.equal(classifyRetryReason('User location is not supported for the API use.').code, 'region');
+  assert.equal(classifyRetryReason('something odd').code, 'other');
+  assert.equal(classifyRetryReason(''), null);
+});
+
+test('a conversation\'s first error is announced, but not one already there when we first looked', () => {
+  const seen = new Map();
+  const err = (step, text) => ({ lastStepIndex: step, live: { lastCase: 'errorMessage', errorText: text } });
+  assert.equal(newErrorSince(seen, 'a', { lastStepIndex: 3, live: { lastCase: 'plannerResponse' } }), '', 'first look, no error');
+  assert.equal(newErrorSince(seen, 'a', err(4, '503 UNAVAILABLE')), '503 UNAVAILABLE', 'first error after we looked');
+  assert.equal(newErrorSince(seen, 'a', err(4, '503 UNAVAILABLE')), '', 'same error stays quiet');
+  assert.equal(newErrorSince(seen, 'a', err(7, '429 RESOURCE_EXHAUSTED')), '429 RESOURCE_EXHAUSTED');
+  assert.equal(newErrorSince(seen, 'b', err(9, 'old error')), '', 'error already on screen when the chat was opened');
+  assert.equal(newErrorSince(seen, 'b', null), '');
+  assert.equal(newErrorSince(seen, 'b', err(9, 'old error')), '', 'a blip without state does not re-announce the same error');
+  assert.equal(newErrorSince(seen, 'b', err(12, 'new error')), 'new error');
 });

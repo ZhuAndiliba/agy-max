@@ -13,7 +13,8 @@ export const WORKSPACE_NAV_DEFAULTS = Object.freeze({
   priorityMaxItems: 5,
   priorityVisibleRows: 5,
   taskbarBadge: true,
-  agyFast: true
+  agyFast: true,
+  upgradeGuard: true
 });
 
 export const WORKSPACE_NAV_KEYS = Object.freeze(Object.keys(WORKSPACE_NAV_DEFAULTS));
