@@ -584,6 +584,7 @@
     const PROGRESS_STAGES = {
       colab: [1, 4, '开一台 Colab 机器并挂载 Google Drive', 'Starting a Colab runtime and mounting Google Drive'],
       mount: [1, 12, '等待你在浏览器里允许 Drive 访问', 'Waiting for you to allow Drive access in the browser'],
+      wslInstall: [1, 18, '在 WSL 内安装 openssh-server', 'Installing openssh-server inside WSL'],
       prepare: [1, 12, '检查服务器网络和环境', 'Checking the server network and environment'],
       connect: [2, 45, '连接服务器并启动远端服务', 'Connecting and starting the remote service'],
       window: [3, 75, '打开远端窗口', 'Opening the remote window'],
@@ -648,6 +649,19 @@
           await refreshData();
           return;
         }
+        if (res?.needsWslSshd) {
+          card = {
+            host: normTarget,
+            kind: 'wslSshd',
+            configFile,
+            distro: res.needsWslSshd.distro,
+            packageManager: res.needsWslSshd.packageManager,
+            installCommand: res.needsWslSshd.installCommand,
+            rect: doc?.querySelector?.('[data-testid="agy-ssh-tab-add"]')?.getBoundingClientRect?.()
+          };
+          await refreshData();
+          return;
+        }
         await refreshData();
       } catch (err) {
         // A card, not a toast: it stays until read, says why, and offers a retry.
@@ -689,6 +703,46 @@
         card = { host, kind: 'error', message: err?.message || String(err), rect: doc?.querySelector?.('[data-testid="agy-ssh-tab-add"]')?.getBoundingClientRect?.() };
         emit();
       }
+    }
+
+    async function installWslSshd(info) {
+      const host = String(info?.host || '').trim();
+      if (!host || switchingHost !== null) return;
+      switchingHost = host;
+      if (failedHost === host) failedHost = '';
+      card = null;
+      setProgress(host, 'wslInstall');
+      emit();
+      let installed = false;
+      try {
+        await env.request('sshTabs.installWslSshd', { host }, 320000);
+        installed = true;
+      } catch (err) {
+        failedHost = host;
+        const anchor = doc?.querySelector?.('[data-testid="agy-ssh-tab-add"]');
+        card = {
+          host,
+          kind: 'error',
+          configFile: info.configFile || '',
+          title: env.uiText(`无法为 ${info.distro || host} 安装 openssh-server`, `Couldn't install openssh-server in ${info.distro || host}`),
+          message: err?.message || String(err),
+          onRetry: () => installWslSshd(info),
+          rect: anchor?.getBoundingClientRect?.()
+        };
+        void refreshData();
+      } finally {
+        switchingHost = null;
+        if (!installed && progress?.host === host) progress = null;
+        emit();
+      }
+      if (!installed) return;
+      if (typeof info?.onInstalled === 'function') {
+        progress = null;
+        emit();
+        await info.onInstalled();
+        return;
+      }
+      await handleSwitch(host, info.configFile || '');
     }
 
     async function handleCloseTab(host, mode = 'window', keepPinnedTab = false) {
@@ -868,7 +922,8 @@
               h('span', { className: 'agy-ssh-chip', 'data-open': item.open ? '' : undefined },
                 item.open ? uiText('已打开', 'Open')
                   : item.colab ? (item.colab.running ? uiText('运行中', 'Running') : uiText('未开机', 'Stopped'))
-                    : (item.source === 'recent' ? uiText('最近', 'Recent') : uiText('配置文件', 'Config'))
+                    : item.wsl ? (item.wsl.running ? uiText('WSL 运行中', 'WSL Running') : 'WSL')
+                      : (item.source === 'recent' ? uiText('最近', 'Recent') : uiText('配置文件', 'Config'))
               )
             ))
           ),
@@ -1597,7 +1652,6 @@
             menu: contextMenu,
             onClose: () => { contextMenu = null; emit(); }
           }),
-          card && h(HostCard, { key: `${card.kind}:${card.host}`, info: card }),
           managerRect && h(R.Fragment, null,
             h('div', { className: 'agy-ssh-popover-mask', onClick: () => { managerRect = null; emit(); } }),
             h('div', {
@@ -1612,6 +1666,7 @@
                 h('strong', null, uiText('服务器管理', 'Servers')),
                 h('button', { type: 'button', className: 'agy-ssh-link-btn', 'aria-label': uiText('关闭', 'Close'), style: { color: 'var(--muted-foreground)', fontSize: 16, lineHeight: 1 }, onClick: () => { managerRect = null; emit(); } }, '×')),
               h(ServerManager))),
+          card && h(HostCard, { key: `${card.kind}:${card.host}`, info: card }),
           skillDialogHost && h(SkillSyncDialog, { key: skillDialogHost, host: skillDialogHost, onClose: () => { skillDialogHost = null; emit(); } }),
           skillPrompt && h(SkillPromptCard, { info: skillPrompt, onClose: () => { skillPrompt = null; emit(); } })
         ), doc.body)
@@ -1649,9 +1704,9 @@
       }
       if (info.kind === 'error') {
         const [summary, ...detail] = String(info.message || '').split('\n');
-        const title = info.host
+        const title = info.title || (info.host
           ? uiText(`连不上 ${info.host}`, `Couldn't connect to ${info.host}`)
-          : uiText('没能切换到本机窗口', 'Couldn\'t switch to the local window');
+          : uiText('没能切换到本机窗口', 'Couldn\'t switch to the local window'));
         const top = (info.rect?.bottom || STRIP_H) + 8;
         const left = Math.min(Math.max(12, (info.rect?.left || 12) - 8), Math.max(12, (win?.innerWidth || 1280) - 356));
         return h(R.Fragment, null,
@@ -1669,7 +1724,16 @@
             detail.length > 0 && h('pre', { className: 'agy-ssh-card-detail' }, detail.join('\n')),
             h('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: 6 } },
               h('button', { type: 'button', className: 'agy-ssh-btn-ghost', onClick: close }, uiText('知道了', 'Dismiss')),
-              h('button', { type: 'button', className: 'agy-ssh-pop-btn', autoFocus: true, onClick: () => { close(); void handleSwitch(info.host, info.configFile || '', info.gpu); } }, uiText('重试', 'Retry'))
+              h('button', {
+                type: 'button',
+                className: 'agy-ssh-pop-btn',
+                autoFocus: true,
+                onClick: () => {
+                  close();
+                  if (typeof info.onRetry === 'function') void info.onRetry();
+                  else void handleSwitch(info.host, info.configFile || '', info.gpu);
+                }
+              }, uiText('重试', 'Retry'))
             )
           )
         );
@@ -1698,6 +1762,42 @@
               // Dismissing authorization does not stop the paid runtime.
               h('button', { type: 'button', className: 'agy-ssh-tab', onClick: () => { if (progress?.host === info.host && progress.stage === 'mount') progress = null; close(); } }, uiText('稍后', 'Later')),
               h('button', { type: 'button', className: 'agy-ssh-pop-btn', autoFocus: true, onClick: () => void continueDriveMount(info.host) }, uiText('已允许，继续', 'Allowed, continue'))
+            )
+          )
+        );
+      }
+      if (info.kind === 'wslSshd') {
+        const distro = info.distro || info.host;
+        const title = uiText(`为 ${distro} 安装 openssh-server`, `Install openssh-server in ${distro}`);
+        const maxTop = Math.max(STRIP_H + 8, (win?.innerHeight || 720) - 260);
+        const top = Math.min(Math.max(STRIP_H + 8, (info.rect?.bottom || STRIP_H) + 8), maxTop);
+        const left = Math.min(Math.max(12, (info.rect?.left || 12) - 8), Math.max(12, (win?.innerWidth || 1280) - 380));
+        return h(R.Fragment, null,
+          h('div', { className: 'agy-ssh-popover-mask', onClick: close }),
+          h('div', {
+            className: 'agy-ssh-popover',
+            role: 'dialog',
+            'aria-modal': true,
+            'aria-label': title,
+            'data-testid': 'agy-wsl-sshd-card',
+            style: { top: `${top}px`, left: `${left}px`, maxHeight: 'calc(100vh - 24px)', overflowY: 'auto' },
+            onKeyDown: event => { if (event.key === 'Escape') { event.stopPropagation(); close(); } }
+          },
+            h('strong', { style: { fontSize: 13 } }, title),
+            h('div', { className: 'agy-ssh-card-note' }, uiText(
+              `Antigravity 通过 SSH 通道连接本机 WSL（按需拉起 sshd，不常驻后台、不开放端口）。确认后将以 root 在 ${distro} 内自动安装并继续：`,
+              `Antigravity connects to local WSL over SSH (on-demand sshd over stdio; no background daemon or open port). Confirm to install as root inside ${distro} and continue:`
+            )),
+            info.installCommand && h('pre', { className: 'agy-ssh-card-detail' }, info.installCommand),
+            h('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: 6 } },
+              h('button', { type: 'button', className: 'agy-ssh-btn-ghost', onClick: close }, uiText('取消', 'Cancel')),
+              h('button', {
+                type: 'button',
+                className: 'agy-ssh-pop-btn',
+                autoFocus: true,
+                disabled: switchingHost !== null,
+                onClick: () => void installWslSshd(info)
+              }, info.after === 'check' ? uiText('一键安装并检测', 'Install & check') : uiText('一键安装并连接', 'Install & connect'))
             )
           )
         );
@@ -2073,7 +2173,11 @@
         const busy = checking.has(row.host);
         const age = check ? ago((Date.now() - check.at) / 1000) : '';
         const statusText = !check
-          ? (row.manualOnly ? uiText('未检测（经 ProxyCommand 连接，可能开机计费，只在你点「检测」时才连）', 'Not checked (uses a ProxyCommand that may start a paid machine; checked only on request)') : uiText('未检测', 'Not checked'))
+          ? (row.wsl
+            ? uiText('未检测（本机 WSL，点「检测」或「连接」时自动配置 SSH 通道）', 'Not checked (local WSL; SSH bridge is set up on Check or Connect)')
+            : row.manualOnly
+              ? uiText('未检测（经 ProxyCommand 连接，可能开机计费，只在你点「检测」时才连）', 'Not checked (uses a ProxyCommand that may start a paid machine; checked only on request)')
+              : uiText('未检测', 'Not checked'))
           : uiText(`${zh}，${age}检测`, `${en}, checked ${age}`);
         const running = check?.convs?.filter(conv => conv.state === 'running').length || 0;
         const isEditing = editing?.host === row.host;
@@ -2085,9 +2189,30 @@
           h('div', { className: 'agy-srv-head' },
             busy ? h('span', { className: 'agy-ssh-tab-spinner' }) : h('span', { className: 'agy-ssh-tab-dot', 'data-state': dot }),
             h('span', { className: 'agy-srv-name', title: row.host }, row.host),
+            row.wsl && h('span', { className: 'agy-ssh-chip' }, row.wsl.running ? uiText('WSL 运行中', 'WSL Running') : 'WSL'),
             row.note && h('span', { className: 'agy-ssh-chip', title: row.note }, row.note),
             row.open && h('span', { className: 'agy-ssh-chip', 'data-open': '' }, uiText('窗口已开', 'Window open')),
             h('span', { className: 'agy-srv-actions' },
+              !row.hidden && check?.wslSshdMissing?.canAutoInstall && h('button', {
+                type: 'button',
+                className: 'agy-ssh-link-btn',
+                'data-testid': 'agy-srv-wsl-install',
+                disabled: switchingHost !== null,
+                onClick: ev => {
+                  const info = check.wslSshdMissing;
+                  card = {
+                    host: row.host,
+                    kind: 'wslSshd',
+                    distro: info.distro,
+                    packageManager: info.packageManager,
+                    installCommand: info.installCommand,
+                    after: 'check',
+                    onInstalled: () => (live.current.mounted ? checkOne(row.host) : undefined),
+                    rect: ev.currentTarget.getBoundingClientRect?.()
+                  };
+                  emit();
+                }
+              }, uiText('一键安装 openssh-server', 'Install openssh-server')),
               !row.hidden && h('button', { type: 'button', className: 'agy-ssh-link-btn', onClick: () => void handleSwitch(row.host) }, row.open ? uiText('切换', 'Switch') : uiText('连接', 'Connect')),
               !row.hidden && h('button', { type: 'button', className: 'agy-ssh-link-btn', disabled: busy, onClick: () => void checkOne(row.host) }, busy ? uiText('检测中…', 'Checking…') : uiText('检测', 'Check')),
               !row.hidden && check?.status === 'online' && h('button', { type: 'button', className: 'agy-ssh-link-btn', 'data-testid': 'agy-srv-skills', onClick: () => openSkillSync(row.host) }, 'Skill'),
