@@ -458,7 +458,7 @@ test('prism-panels.js renders CategoryFilter, ScenePresetBar, Optics, and Workbe
     onChange: next => { pickedCategory = next; }
   });
   assert.equal(h.findByTestId(catTree, 'agy-settings-cat-all'), null);
-  for (const cat of ['optics', 'sidebar', 'workbench', 'context', 'thought', 'telemetry', 'accounts', 'beta']) {
+  for (const cat of ['optics', 'sidebar', 'workbench', 'context', 'telemetry', 'accounts', 'beta']) {
     const btn = h.findByTestId(catTree, `agy-settings-cat-${cat}`);
     assert.ok(btn, `Missing category button ${cat}`);
   }
@@ -468,8 +468,9 @@ test('prism-panels.js renders CategoryFilter, ScenePresetBar, Optics, and Workbe
   assert.equal(h.collectText(h.findByTestId(catTree, 'agy-settings-cat-context')), '上下文与瘦身');
   assert.equal(h.collectText(h.findByTestId(catTree, 'agy-settings-cat-beta')), '备份与关于');
   assert.ok(h.findByTestId(catTree, 'agy-settings-aside-version'));
-  h.findByTestId(catTree, 'agy-settings-cat-thought').props.onClick();
-  assert.equal(pickedCategory, 'thought');
+  assert.equal(h.findByTestId(catTree, 'agy-settings-cat-thought'), null);
+  h.findByTestId(catTree, 'agy-settings-cat-telemetry').props.onClick();
+  assert.equal(pickedCategory, 'telemetry');
   h.findByTestId(catTree, 'agy-settings-aside-version').props.onClick();
   assert.equal(pickedCategory, 'beta');
 
@@ -501,44 +502,44 @@ test('prism-panels.js renders CategoryFilter, ScenePresetBar, Optics, and Workbe
   assert.equal(pickedCategory, 'sidebar');
   assert.deepEqual(focusCalls, [1]);
 
-  // Keyboard navigation with hiddenCategories: ['thought'] skips hidden tab & never goes out of bounds
+  // Keyboard navigation with hiddenCategories: ['context'] skips hidden tab & never goes out of bounds
   const hiddenFocusCalls = [];
   const makeChildren = count => Array.from({ length: count }, (_, idx) => ({ focus() { hiddenFocusCalls.push(idx); } }));
   let hiddenPicked = '';
   const filteredWbTree = h.render(h.panels.SettingsCategoryFilter, {
     value: 'workbench',
-    hiddenCategories: ['thought'],
+    hiddenCategories: ['context'],
     onChange: next => { hiddenPicked = next; }
   });
-  assert.equal(h.findByTestId(filteredWbTree, 'agy-settings-cat-thought'), null);
+  assert.equal(h.findByTestId(filteredWbTree, 'agy-settings-cat-context'), null);
   h.findByTestId(filteredWbTree, 'agy-settings-cat-workbench').props.onKeyDown({
     key: 'ArrowRight',
     preventDefault() {},
-    currentTarget: { parentElement: { children: makeChildren(7) } }
+    currentTarget: { parentElement: { children: makeChildren(6) } }
   });
-  assert.equal(hiddenPicked, 'context');
+  assert.equal(hiddenPicked, 'telemetry');
   assert.deepEqual(hiddenFocusCalls, [3]);
 
   h.findByTestId(filteredWbTree, 'agy-settings-cat-workbench').props.onKeyDown({
     key: 'End',
     preventDefault() {},
-    currentTarget: { parentElement: { children: makeChildren(7) } }
+    currentTarget: { parentElement: { children: makeChildren(6) } }
   });
   assert.equal(hiddenPicked, 'beta');
-  assert.deepEqual(hiddenFocusCalls, [3, 6]);
+  assert.deepEqual(hiddenFocusCalls, [3, 5]);
 
   const filteredTelemetryTree = h.render(h.panels.SettingsCategoryFilter, {
     value: 'telemetry',
-    hiddenCategories: ['thought'],
+    hiddenCategories: ['context'],
     onChange: next => { hiddenPicked = next; }
   });
   h.findByTestId(filteredTelemetryTree, 'agy-settings-cat-telemetry').props.onKeyDown({
     key: 'ArrowUp',
     preventDefault() {},
-    currentTarget: { parentElement: { children: makeChildren(7) } }
+    currentTarget: { parentElement: { children: makeChildren(6) } }
   });
-  assert.equal(hiddenPicked, 'context');
-  assert.deepEqual(hiddenFocusCalls, [3, 6, 3]);
+  assert.equal(hiddenPicked, 'workbench');
+  assert.deepEqual(hiddenFocusCalls, [3, 5, 2]);
 
   // Re-render preset bar confirms active state follows options
   const activePresetTree = h.render(h.panels.ScenePresetBar);

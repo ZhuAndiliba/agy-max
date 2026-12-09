@@ -542,12 +542,15 @@ test('concurrent installs keep both modules, online modules refresh on core upgr
 
     mkdirSync(join(s.dataDir, 'ssh-projects'), { recursive: true });
     writeFileSync(join(s.dataDir, 'ssh-projects', 'hosts.json'), JSON.stringify({ format: 1, hosts: { 'host-1': { id: 'host-1' } } }));
+    writeFileSync(join(s.dataDir, 'colab-hosts.json'), JSON.stringify({ hosts: [{ alias: 'gpu-a', gpu: 'A100', keepSignIn: true }] }));
     make(PKG_VERSION).ensureInitialized();
     const hooksWithData = JSON.parse(readFileSync(join(installedDir, 'hooks.json'), 'utf8'));
     assert.equal('agy-max-ssh-boundary' in hooksWithData, false);
     assert.deepEqual(JSON.parse(readFileSync(join(installedDir, 'mcp_config.json'), 'utf8')), { mcpServers: {} });
     await make(PKG_VERSION).uninstallModule('ssh-remote', { purgeData: true });
     assert.deepEqual(removed.ssh, ['host-1']);
+    assert.deepEqual(removed.providers.slice(2), ['colab-signin:gpu-a'], 'saved Colab remote sign-ins leave with the module');
+    assert.equal(existsSync(join(s.dataDir, 'colab-hosts.json')), false);
   } finally {
     s.clean();
   }
@@ -759,8 +762,9 @@ test('purge keeps the credential index file and reports failures when keychain r
     writeFileSync(join(s.dataDir, 'ai-providers.json'), JSON.stringify({ providers: [{ id: 'p-1', keyInVault: true }, { id: 'p-2', keyInVault: true }] }));
     mkdirSync(join(s.dataDir, 'ssh-projects'), { recursive: true });
     writeFileSync(join(s.dataDir, 'ssh-projects', 'hosts.json'), JSON.stringify({ format: 1, hosts: { 'host-1': {} } }));
+    writeFileSync(join(s.dataDir, 'colab-hosts.json'), JSON.stringify({ hosts: [{ alias: 'gpu-a', gpu: 'A100' }] }));
     const vaults = {
-      secrets: { deleteSecret: key => (key === 'ai-provider:p-2' ? { ok: false, error: 'keychain locked' } : { ok: true }) },
+      secrets: { deleteSecret: key => (key === 'ai-provider:p-2' || key === 'colab-signin:gpu-a' ? { ok: false, error: 'keychain locked' } : { ok: true }) },
       ssh: { removePassword: () => { throw new Error('secret-tool missing'); } }
     };
     const registry = makeRegistry(s, { vaults });
@@ -773,8 +777,9 @@ test('purge keeps the credential index file and reports failures when keychain r
     assert.equal(registry.isActive('chat-flow'), false);
 
     const ssh = await registry.uninstallModule('ssh-remote', { purgeData: true });
-    assert.deepEqual(ssh.credentialFailures, [{ id: 'host-1', error: 'secret-tool missing' }]);
+    assert.deepEqual(ssh.credentialFailures, [{ id: 'host-1', error: 'secret-tool missing' }, { id: 'gpu-a', error: 'keychain locked' }]);
     assert.equal(existsSync(join(s.dataDir, 'ssh-projects', 'hosts.json')), true);
+    assert.equal(existsSync(join(s.dataDir, 'colab-hosts.json')), true);
     assert.equal(registry.isActive('ssh-remote'), false);
 
     // Removal reported as "missing" counts as success and the data is purged.

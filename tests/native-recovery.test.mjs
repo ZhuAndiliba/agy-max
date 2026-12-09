@@ -570,64 +570,98 @@ test('CDP discovery and real WebSocket upgrades bypass NODE_USE_ENV_PROXY and HT
   }
 });
 
-test('2.39+ IIFE-isolated window reloads once with ignoreCache to unwrap /main.js and never loops on genuine symbol mismatch', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'agy-239-unwrap-'));
+function startUnwrapWindow(dir, { failReloads = 0 } = {}) {
   const portFile = join(dir, 'port');
   writeFileSync(portFile, '12345\n');
-  const originalFetch = globalThis.fetch;
   const target = {
     id: 'win-239', type: 'page', title: 'Antigravity',
     url: 'https://127.0.0.1:5000/c/a', webSocketDebuggerUrl: 'ws://127.0.0.1:12345/devtools/page/win-239'
   };
   globalThis.fetch = async () => ({ json: async () => [target] });
-  let reloads = [], unwrapped = false, compatErr = 'Antigravity compatibility: HC (missing); IC (missing)', bootPending = false;
-  let stop;
-  try {
-    stop = startNativeIntegration({
-      portFile, dataDir: join(dir, 'data'), onStatus() {}, discover: async () => ['kS'], wsl: false,
-      connect: async () => ({
-        onEvent() {},
-        socket: { addEventListener() {}, close() {} },
-        async send(method, params) {
-          if (method === 'Fetch.enable') return {};
-          if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'frame' } } };
-          if (method === 'Page.addScriptToEvaluateOnNewDocument') return { identifier: 'new-doc' };
-          if (method === 'Page.reload') {
-            reloads.push(params);
-            // Simulate unwrapped reload still missing a hypothetical future symbol so we verify no infinite reload loop
-            unwrapped = true;
-            bootPending = false;
-            compatErr = 'Antigravity compatibility: FutureWidget (missing)';
-            return {};
-          }
-          if (method === 'Runtime.evaluate') {
-            const expr = String(params?.expression || '');
-            if (expr.includes('clientVersion:navigator.userAgent')) {
-              return { result: { value: { version: '1.4.7', healthy: false, mounted: 0, compatibilityError: compatErr, bootPending, clientVersion: '2.39.0' } } };
-            }
-            if (expr.includes('navigator.userAgent')) {
-              return { result: { value: { ua: 'Mozilla/5.0 Antigravity/2.39.0', isHub: true, sshKind: '', sshHost: '', title: 'Antigravity' } } };
-            }
-            if (expr.includes("'unwrap-reload'")) {
-              if (compatErr.startsWith('Antigravity compatibility:') && !unwrapped) {
-                compatErr = '';
-                bootPending = true;
-                return { result: { value: 'unwrap-reload' } };
-              }
-              return { result: { value: '' } };
-            }
-            return { result: { value: true } };
-          }
+  const page = { reloads: [], unwrapped: false, compatErr: 'Antigravity compatibility: HC (missing); IC (missing)', bootPending: false };
+  const stop = startNativeIntegration({
+    portFile, dataDir: join(dir, 'data'), onStatus() {}, discover: async () => ['kS'], wsl: false,
+    connect: async () => ({
+      onEvent() {},
+      socket: { addEventListener() {}, close() {} },
+      async send(method, params) {
+        if (method === 'Fetch.enable') return {};
+        if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'frame' } } };
+        if (method === 'Page.addScriptToEvaluateOnNewDocument') return { identifier: 'new-doc' };
+        if (method === 'Page.reload') {
+          page.reloads.push(params);
+          if (page.reloads.length <= failReloads) throw new Error('Page.reload timed out');
+          // Simulate unwrapped reload still missing a hypothetical future symbol so we verify no infinite reload loop
+          page.unwrapped = true;
+          page.bootPending = false;
+          page.compatErr = 'Antigravity compatibility: FutureWidget (missing)';
           return {};
         }
-      })
-    });
+        if (method === 'Runtime.evaluate') {
+          const expr = String(params?.expression || '');
+          if (expr.includes('clientVersion:navigator.userAgent')) {
+            return { result: { value: { version: '1.4.7', healthy: false, mounted: 0, compatibilityError: page.compatErr, bootPending: page.bootPending, clientVersion: '2.39.0' } } };
+          }
+          if (expr.includes('navigator.userAgent')) {
+            return { result: { value: { ua: 'Mozilla/5.0 Antigravity/2.39.0', isHub: true, sshKind: '', sshHost: '', title: 'Antigravity' } } };
+          }
+          if (expr.includes('__agyWorkbenchUnwrapped')) {
+            if (page.compatErr.startsWith('Antigravity compatibility:') && !page.unwrapped) {
+              const previous = page.compatErr;
+              page.compatErr = '';
+              page.bootPending = true;
+              return { result: { value: previous } };
+            }
+            return { result: { value: '' } };
+          }
+          const restored = expr.match(/^globalThis\.__agyCompatibilityError=("(?:[^"\\]|\\.)*");delete globalThis\.__agyNativeBootPending;$/);
+          if (restored) {
+            page.compatErr = JSON.parse(restored[1]);
+            page.bootPending = false;
+          }
+          return { result: { value: true } };
+        }
+        return {};
+      }
+    })
+  });
+  return { stop, page };
+}
+
+test('2.39+ IIFE-isolated window reloads once with ignoreCache to unwrap /main.js and never loops on genuine symbol mismatch', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'agy-239-unwrap-'));
+  const originalFetch = globalThis.fetch;
+  let stop;
+  try {
+    const started = startUnwrapWindow(dir);
+    stop = started.stop;
     await stop.ready;
-    assert.deepEqual(reloads, [{ ignoreCache: true }], 'should trigger one cache-bypassing reload when /main.js ran wrapped before Fetch attached');
+    assert.deepEqual(started.page.reloads, [{ ignoreCache: true }], 'should trigger one cache-bypassing reload when /main.js ran wrapped before Fetch attached');
     await stop.check();
-    assert.equal(reloads.length, 1, 'must never reload a second time for the same window and origin');
+    assert.equal(started.page.reloads.length, 1, 'must never reload a second time for the same window and origin');
     const health = await stop.health();
     assert.equal(health.compatibilityError, 'Antigravity compatibility: FutureWidget (missing)');
+  } finally {
+    await stop?.();
+    globalThis.fetch = originalFetch;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a failed 2.39+ unwrap reload keeps the diagnostic and is retried later', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'agy-239-unwrap-fail-'));
+  const originalFetch = globalThis.fetch;
+  let stop;
+  try {
+    const started = startUnwrapWindow(dir, { failReloads: 1 });
+    stop = started.stop;
+    await stop.ready;
+    assert.equal(started.page.reloads.length, 1);
+    assert.equal(started.page.compatErr, 'Antigravity compatibility: HC (missing); IC (missing)', 'the diagnostic comes back after a failed reload');
+    assert.equal(started.page.bootPending, false, 'the window is not left stuck in starting');
+    await stop.check({ force: true });
+    assert.equal(started.page.reloads.length, 2, 'a later check retries the reload');
+    assert.equal(started.page.unwrapped, true);
   } finally {
     await stop?.();
     globalThis.fetch = originalFetch;

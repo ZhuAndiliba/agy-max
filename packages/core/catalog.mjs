@@ -41,12 +41,11 @@ export const MODULE_CATALOG = Object.freeze([
       'stageUpdates', 'efficientIO', 'pragmaticCoding', 'effortSlider',
       'effortMemory', 'codeBlockFold', 'railHoverOutline', 'inlineStepDiff',
       'omniViewer', 'linkTarget', 'quickContextMenu', 'contextLimit',
-      'betaComposerPredict', 'betaAiModel', 'betaAiPredictModel',
       'longPasteMode', 'longPasteThreshold', 'docCompact', 'docCompactInlineChars', 'hdImagePaste',
       'queueReorder', 'chatModeBeta', 'homeStudio'
     ]),
     clientHelpers: Object.freeze([]),
-    clientScripts: Object.freeze(['native-inline-images.js', 'prism-workbench.js', 'native-chat-tree.js', 'native-beta-ai.js', 'native-long-paste.js', 'native-hd-image-paste.js', 'native-queue-reorder.js', 'native-reply-chips.js']),
+    clientScripts: Object.freeze(['native-inline-images.js', 'prism-workbench.js', 'native-chat-tree.js', 'native-long-paste.js', 'native-hd-image-paste.js', 'native-queue-reorder.js', 'native-reply-chips.js']),
     // Include the retired translation cache when users explicitly purge data from older installs.
     dataFiles: Object.freeze(['chat-flow-tree.json', 'goals.json', 'ai-providers.json', 'thinking-translate-cache.json', 'hd-paste'])
   }),
@@ -159,7 +158,7 @@ export const MODULE_CATALOG = Object.freeze([
     inlineModuleScripts: Object.freeze(['native-ssh-paste.mjs']),
     clientHelpers: Object.freeze([]),
     clientScripts: Object.freeze(['native-ssh-tabs.js']),
-    dataFiles: Object.freeze(['ssh-tabs.json', 'ssh-projects'])
+    dataFiles: Object.freeze(['ssh-tabs.json', 'ssh-projects', 'colab-hosts.json'])
   })
 ]);
 

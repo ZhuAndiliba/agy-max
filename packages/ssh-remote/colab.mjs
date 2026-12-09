@@ -308,6 +308,8 @@ export function createColab({
     const result = await done;
     const usage = parseColabUsage(result.stdout);
     if (result.code !== 0 || !usage) throw Error(colabErrorMessage(result.stderr, '授权码无效或已过期，请重新登录'));
+    // The new sign-in may be another Google account; its runtimes must not receive a sign-in saved from the old one.
+    for (const host of hosts()) vault?.deleteSecret(signInScope(host.alias));
     return { supported: true, installed: true, signedIn: true, ...usage };
   }
 
@@ -390,14 +392,15 @@ mv -n "$tmp" "$T"`, { timeout: 30000, input: saved.value });
     } catch { throw Error('没能在验证过的 Colab 运行时恢复远端登录。'); }
   }
 
-  async function stop(alias) {
+  // beforeRelease runs once Drive is confirmed written, just before the runtime is given back (e.g. to close its window).
+  async function stop(alias, { beforeRelease } = {}) {
     if (stopping.has(alias)) throw Error('这台 Colab 运行时正在释放。');
     stopping.add(alias);
-    try { return await stopRuntime(alias); }
+    try { return await stopRuntime(alias, beforeRelease); }
     finally { stopping.delete(alias); }
   }
 
-  async function stopRuntime(alias) {
+  async function stopRuntime(alias, beforeRelease) {
     const host = find(alias);
     if (!host) throw Error('不是 Colab 服务器');
     const colab = requireCli();
@@ -418,6 +421,7 @@ mv -n "$tmp" "$T"`, { timeout: 30000, input: saved.value });
     } catch (error) {
       throw new Error('未能确认 Google Drive 已写完，已取消关机。请稍后重试。', { cause: error });
     }
+    await beforeRelease?.();
     await execute(colab, ['--config', storePath, 'stop', '-s', alias], { timeout: 60000, windowsHide: true })
       .catch(error => { throw Error(colabErrorMessage(error.stderr, 'Drive 已卸载，但没能关掉 Colab 机器；请重试关机。')); });
     dropKeepAlive(alias);

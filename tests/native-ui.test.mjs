@@ -1186,14 +1186,20 @@ test('composer under-card status strip mounts outside .surface-composer-card aft
   assert.equal(testIds.get('agy-context-ring-trigger').style.color, undefined);
   assert.equal(testIds.has('agy-context-payload-warning'), false);
 
-  // Empty state (no telemetry, no git repo) returns null so no empty padding bar renders
+  // Empty state (no telemetry, no git repo) keeps only the right slot the memory pill mounts into
   const emptyResult = rootEl.type({ data: null, conversationId: '', source: {} });
-  assert.equal(emptyResult, null);
+  assert.equal(emptyResult.props['data-testid'], 'agy-composer-under-strip');
+  assert.equal(emptyResult.children[0], false, 'no Git side');
+  assert.equal(emptyResult.children[1].props.className, 'agy-composer-under-right');
+  assert.deepEqual(emptyResult.children[1].children.filter(Boolean), [], 'no telemetry items, just the memory pill slot');
+  await change({ memoryOrb: false });
+  assert.equal(rootEl.type({ data: null, conversationId: '', source: {} }), null, 'nothing renders when the memory pill is off too');
+  await change({ memoryOrb: true });
 
   // With no visible indicators, the focused split pane still schedules cache actions.
   await change({
     composerCachePill: false, contextRing: false, speedStats: false,
-    composerQuota: false, gitStatusPill: false, cacheKeepAlive: true,
+    composerQuota: false, gitStatusPill: false, memoryOrb: false, cacheKeepAlive: true,
     cacheKeepAliveMaxSessions: 1, cacheHotCompactMaxSessions: 1
   });
   let focusedPaneId = 'ping';

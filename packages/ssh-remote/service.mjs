@@ -4,7 +4,7 @@ import { createSshTabsStore, createWindowRelay, listLocalSshConfigHosts, readRec
 import { createServerStore, parseServerProbe, probeFailure } from './servers.mjs';
 import { createSkillSync } from './skills.mjs';
 import { createEgressTunnels, startEgressProxy } from './remote-egress.mjs';
-import { installSshKey } from './ssh-key.mjs';
+import { installSshKey, probeHostKey } from './ssh-key.mjs';
 import { createColab } from './colab.mjs';
 
 export async function registerModule(bus, ctx) {
@@ -195,7 +195,6 @@ export async function registerModule(bus, ctx) {
         sourceTargetId,
         callerHost,
         targetHost: request.host || '',
-        configFile: request.configFile || '',
         gpu: request.gpu
       });
     }
@@ -251,9 +250,11 @@ export async function registerModule(bus, ctx) {
     if (request.method === 'colab.stop') {
       const host = validateSshDestination(request.host || '');
       if (!colab.isHost(host)) throw Error('不是 Colab 服务器');
-      // Close the window first so it cannot reconnect while stopping the runtime.
-      await relay.closeTab({ sourceTargetId: rpcCtx.clientId || '', callerHost, host, mode: 'window', keepPinnedTab: true });
-      const result = await colab.stop(host);
+      // Reconnects are refused while stopping. The window closes only after Drive is confirmed written,
+      // so a failed flush is reported in a window that is still open and the runtime is left as it was.
+      const result = await colab.stop(host, {
+        beforeRelease: () => relay.closeTab({ sourceTargetId: rpcCtx.clientId || '', callerHost, host, mode: 'window', keepPinnedTab: true })
+      });
       void refreshColabUsage().catch(() => {});
       relay.broadcastRefresh();
       return result;
@@ -354,7 +355,8 @@ export async function registerModule(bus, ctx) {
     throw Error('不支持的服务器管理操作');
   });
 
-  bus.registerRpc('ssh-remote', 'ssh.installKey', async (request, rpcCtx) => {
+  // ssh.hostKey shows a new server's fingerprint first; ssh.installKey then sends the password only to that key.
+  bus.registerRpc('ssh-remote', new Set(['ssh.hostKey', 'ssh.installKey']), async (request, rpcCtx) => {
     if (rpcCtx.sshKind === 'ssh') throw Error('只能在本机窗口配置免密登录');
     // The setting switches off recognising pasted commands; the add-server form is an explicit request.
     if (request.source !== 'form' && !ctx.settings.get().sshCommandPaste) throw new Error('SSH 命令识别已关闭');
@@ -366,13 +368,17 @@ export async function registerModule(bus, ctx) {
     const proxyJump = String(request.proxyJump || '').trim();
     if (proxyJump && !isValidProxyJump(proxyJump)) throw Error('无效的 ProxyJump 参数');
     const targetArgs = [...(port ? ['-p', String(port)] : []), ...(proxyJump ? ['-J', proxyJump] : []), '--', destination];
-    const { identityFile } = await installSshKey({ targetArgs, password: request.password, home: ctx.home });
+    if (request.method === 'ssh.hostKey') return probeHostKey({ targetArgs });
+    const hostKeyFingerprint = typeof request.hostKeyFingerprint === 'string' ? request.hostKeyFingerprint : '';
+    const { identityFile } = await installSshKey({ targetArgs, password: request.password, hostKeyFingerprint, home: ctx.home });
     const saved = saveHostToSshConfig({ alias: request.alias, host, user, port, identityFile, proxyJump });
     relay.broadcastRefresh();
     return saved;
   });
 
-  bus.registerRpc('ssh-remote', 'ssh.saveConfigHost', async (request) => {
+  bus.registerRpc('ssh-remote', 'ssh.saveConfigHost', async (request, rpcCtx = {}) => {
+    // ~/.ssh/config decides where every later connection goes, so only the local window may change it.
+    if (rpcCtx.sshKind === 'ssh') throw Error('只能在本机窗口添加服务器');
     if (request.source !== 'form' && !ctx.settings.get().sshCommandPaste) throw new Error('SSH 命令识别已关闭');
     const saved = saveHostToSshConfig({
       alias: request.alias,

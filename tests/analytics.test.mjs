@@ -1,16 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, rmSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, mkdirSync, renameSync, rmSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { parseChecklist } from '../lib/progress.mjs';
 import { createPricingStore, estimateCost, parseOfficialPricing, parsePartnerPricing } from '../lib/pricing.mjs';
 import { createQuotaTracker } from '../lib/quota.mjs';
+import { calibrateModelCaps } from '../lib/quota-calibration.mjs';
 import { createSafetyLogScanner } from '../lib/safety-log.mjs';
 import { requestEvents, usageDashboard } from '../lib/analytics.mjs';
-import { classifyCheckpoint, readDatabase } from '../lib/database.mjs';
-import { annotateCacheAnomalies, summarizeRequests } from '../lib/dashboard.mjs';
+import { classifyCheckpoint, readDatabase, readFirstTranscriptStepIndex } from '../lib/database.mjs';
+import { annotateCacheAnomalies, requestQuotaPoolKey, summarizeRequests } from '../lib/dashboard.mjs';
 import { fields, string as protoString } from '../lib/protobuf.mjs';
 test('buffered provider responses use whole-request timing while streamed responses use pure decode timing',()=>{
  const events=requestEvents({generations:[
@@ -186,7 +187,10 @@ test('mid-stream error rows with real tokens bill normally while zero-token erro
     const liveRates = store.get().rates;
     const liveCarbon = liveRates.find(r => r.model === 'gemini-4-carbon');
     const liveOpus = liveRates.find(r => r.model === 'claude-opus-5-5');
-    assert.deepEqual({ input: liveCarbon.input, output: liveCarbon.output, cache: liveCarbon.cache }, { input: 3.5, output: 18, cache: 0.18 });
+    const carbonAt = day => estimateCost({ model: 'Gemini 4 Carbon (High)', inputTokens: 1e6, outputTokens: 0, timestampMs: Date.parse(`${day}T12:00:00Z`) }, liveRates);
+    assert.equal(carbonAt('2026-12-09'), 3.5, 'today uses the live price');
+    assert.equal(carbonAt('2026-11-30'), 2, 'requests before the known price change keep the old price');
+    assert.equal(liveCarbon.until, '2026-12-01');
     assert.deepEqual({ input: liveOpus.input, output: liveOpus.output, cache: liveOpus.cache }, { input: 3.2, output: 16, cache: 0.16 });
   } finally { rmSync(dynDir, { recursive: true, force: true }); }
 
@@ -500,6 +504,89 @@ test('USD->CNY rate: live fetch is cached for a day, bad or failed fetches fall 
       assert.equal((await down.fxRate()).rate, 6.7);
     } finally { rmSync(dir2, { recursive: true, force: true }); }
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('per-model caps stay put when the same cycle is refreshed again with no new usage', () => {
+  const cycle = Date.UTC(2026, 11, 9, 0, 0);
+  const intervals = [{ startMs: cycle, endMs: cycle + 600_000, dFrac: 0.01, safetyCost: 0 }];
+  const reqs = [{ billedAt: cycle + 60_000, cost: 1.2, label: 'Gemini 4 Carbon' }];
+  const prior = { 'Gemini 4 Carbon': { estimateUsd: 200, weight: 6 } };
+  const first = calibrateModelCaps(intervals, reqs, prior, cycle);
+  const capOf = res => res.list.find(m => m.model === 'Gemini 4 Carbon').estimateUsd;
+  assert.ok(capOf(first) < 200 && capOf(first) > 120, `folded once: ${capOf(first)}`);
+  let state = JSON.parse(JSON.stringify(first.state));
+  for (let i = 0; i < 4; i++) {
+    // Reset times jitter by a few seconds between refreshes.
+    const again = calibrateModelCaps(intervals, reqs, state, cycle + (i % 2 ? 2_000 : -2_000));
+    assert.equal(capOf(again), capOf(first));
+    state = JSON.parse(JSON.stringify(again.state));
+  }
+  const nextCycle = cycle + 5 * 3600_000;
+  const moved = calibrateModelCaps([{ ...intervals[0], startMs: nextCycle, endMs: nextCycle + 600_000 }], [{ ...reqs[0], billedAt: nextCycle + 60_000 }], state, nextCycle);
+  assert.ok(capOf(moved) < capOf(first), 'a new cycle folds its evidence into the previous result');
+});
+
+test('safety log calls are paired across scans, keep their own second and are not counted again after a rename', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'agy-safety-scan-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  let log = join(dir, 'cli.log');
+  const at = new Date(2026, 11, 6, 12, 0, 2).getTime();
+  writeFileSync(log, 'I1206 12:00:02.000000 101 llm_monitor.go:758] LLM Monitor severe_internal_risks_agy: Trajectory formatted, length: 350000\n');
+  const scanner = createSafetyLogScanner(join(dir, 'state'), { discover: () => [log] });
+  assert.deepEqual(scanner.eventsSince(at - 3600_000, at + 3600_000, { force: true }), []);
+  appendFileSync(log, 'I1206 12:00:02.100000 101 llm_monitor.go:861] LLM Monitor severe_internal_risks_agy: Calling LLM (model: gemini-4-hydrogen-sonar)\n');
+  const events = scanner.eventsSince(at - 3600_000, at + 3600_000, { force: true });
+  assert.equal(events.length, 1);
+  assert.ok(Math.abs(events[0].costUsd - 0.15) < 0.01, `the split pair is still a heavy call, got ${events[0].costUsd}`);
+  assert.equal(events[0].tsMs, at, 'a 12:00:02 call is not moved to 12:00:30');
+  const renamed = join(dir, 'cli-20261206.log');
+  renameSync(log, renamed);
+  log = renamed;
+  assert.equal(scanner.eventsSince(at - 3600_000, at + 3600_000, { force: true }).reduce((sum, ev) => sum + ev.costUsd, 0), events[0].costUsd);
+});
+
+test('a forked conversation finds its first own step even when that first record is long', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'agy-first-step-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const logs = join(dir, 'brain', 'conv-fork', '.system_generated', 'logs');
+  mkdirSync(logs, { recursive: true });
+  const first = JSON.stringify({ step_index: 22, type: 'USER_INPUT', content: 'x'.repeat(200_000) });
+  writeFileSync(join(logs, 'transcript.jsonl'), `${first}\n${JSON.stringify({ step_index: 23 })}\n`);
+  assert.equal(readFirstTranscriptStepIndex(dir, 'conv-fork'), 22);
+});
+
+test('Orchestrator execution steps are priced and pooled as Hydrogen, planner steps as Carbon', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'agy-orch-pool-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const rates = createPricingStore(dir).get().rates;
+  const at = new Date(2026, 11, 6, 12, 0, 0).getTime();
+  const step = role => ({ model: 'Orchestrator (Carbon)', role, inputTokens: 1e6, outputTokens: 0, timestampMs: at });
+  assert.equal(estimateCost(step('execution'), rates), estimateCost({ model: 'Gemini 4 Hydrogen (High)', inputTokens: 1e6, outputTokens: 0, timestampMs: at }, rates));
+  assert.equal(requestQuotaPoolKey('Orchestrator (Carbon)', false, true, 'execution'), 'gemini');
+  assert.equal(requestQuotaPoolKey('Orchestrator (Carbon)', false, true, 'planner'), 'carbon');
+  assert.equal(requestQuotaPoolKey('Orchestrator (Claude Opus 5.5)', false, true, 'execution'), 'gemini');
+});
+
+test('safety checks made while another account was signed in do not count toward this account', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'agy-safety-accounts-'));
+  try {
+    const rates = createPricingStore(dir).get().rates;
+    const t0 = new Date(2026, 11, 6, 12, 0, 0).getTime();
+    const estimateWith = (name, safetyEvents) => {
+      const tracker = createQuotaTracker(join(dir, name));
+      tracker.recordAccount('a@example.com', t0 - 3 * 3600_000, { knownAccountCount: 2 });
+      tracker.recordAccount('b@example.com', t0 - 1800_000, { knownAccountCount: 2 });
+      const reqs = [1, 2, 3].map(i => ({ id: `b${i}`, model: 'Gemini 4 Hydrogen (High)', timestampMs: t0 - 1500_000 + i * 60_000, durationMs: 500, inputTokens: 1_000_000, cacheReadTokens: 0, outputTokens: 0 }));
+      const groups = [{ displayName: 'Gemini Models', buckets: [{ bucketId: 'gemini-5h', window: '5h', remainingFraction: 0.97, resetTimeMs: t0 + 4 * 3600_000 }] }];
+      return tracker.observe(groups, reqs, rates, t0, 'b@example.com', { knownAccountCount: 2, safetyEvents }).estimates[0].estimateUsd;
+    };
+    const base = estimateWith('none', []);
+    // Both checks fall inside this 5-hour cycle; only the second one happened under account B.
+    assert.equal(estimateWith('other', [{ tsMs: t0 - 2700_000, costUsd: 0.15 }]), base);
+    assert.ok(estimateWith('own', [{ tsMs: t0 - 600_000, costUsd: 0.15 }]) > base);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('expanded pricing catalog, dedicated Carbon/3P pool isolation, lease refund healing, active lease spike trimming, unpriced guard, safety attribution, and per-model caps', () => {

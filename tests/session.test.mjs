@@ -47,6 +47,11 @@ test('Git status and diff resolve the repository from a historical conversation'
   const diff = await bus.dispatchRpc('git.diff', { ...request, path: 'note.txt', status: '?' }, local);
   assert.match(diff.reply.patch, /\+history diff marker/);
   assert.equal((await bus.dispatchRpc('git.status', { conversationId: '../history' }, local)).reply.isRepo, false);
+
+  // An SSH window whose server is not resolved yet must not read this computer's repository or files.
+  const unresolvedSsh = { sshKind: 'ssh', resolveHost: async () => '' };
+  await assert.rejects(bus.dispatchRpc('git.status', request, unresolvedSsh), /解析中/);
+  await assert.rejects(bus.dispatchRpc('file.attach', { uri: pathToFileURL(join(root, 'note.txt')).href, source: 'file-tree' }, unresolvedSsh), /解析中/);
 });
 
 test('reads provider timings and actual context capacity from protobuf',()=>{

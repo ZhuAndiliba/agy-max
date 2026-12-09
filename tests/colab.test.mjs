@@ -269,8 +269,11 @@ test('Colab hosts: sign-in, saving with a Drive folder, starting once, mounting,
 
     calls.length = 0;
     state.flushError = true;
-    await assert.rejects(colab.stop('colab-a100'), /已取消关机/);
+    let windowClosed = 0;
+    const closeWindow = { beforeRelease: async () => { windowClosed++; calls.push('close window'); } };
+    await assert.rejects(colab.stop('colab-a100', closeWindow), /已取消关机/);
     assert.equal(calls.length, 1, 'a failed flush must not send a stop or close SSH');
+    assert.equal(windowClosed, 0, 'the window stays open to show why the shutdown was cancelled');
     assert.equal(colab.describe()[0].running, true);
     calls.length = 0;
     state.flushError = false;
@@ -279,9 +282,11 @@ test('Colab hosts: sign-in, saving with a Drive folder, starting once, mounting,
     assert.equal(calls.length, 1, 'an exit code without confirmation is not enough');
     calls.length = 0;
     state.flushUnconfirmed = false;
-    await colab.stop('colab-a100');
+    const stopping = colab.stop('colab-a100', closeWindow);
+    await assert.rejects(colab.ensureRunning('colab-a100'), /正在释放/, 'no reconnect while the runtime is stopping');
+    await stopping;
     assert.equal(calls[0], `${f.colabBin} --config ${f.store} exec -s colab-a100 --timeout 125`);
-    assert.deepEqual(calls.slice(1), [`${f.colabBin} --config ${f.store} stop -s colab-a100`, `ssh -F ${f.conf} -O exit ${COLAB_LINK_PREFIX}colab-a100`]);
+    assert.deepEqual(calls.slice(1), ['close window', `${f.colabBin} --config ${f.store} stop -s colab-a100`, `ssh -F ${f.conf} -O exit ${COLAB_LINK_PREFIX}colab-a100`]);
     assert.equal(colab.describe()[0].running, false);
 
     state.newError = "[colab] Creating session 'colab-a100'...\n[colab] Backend rejected accelerator 'A100'. You may not have quota";
@@ -573,7 +578,10 @@ test('Colab sign-in: the link comes from the CLI and the pasted code goes back t
       setImmediate(() => child.stderr.write(AUTH_PROMPT));
       return child;
     };
-    const colab = createColab({ home: f.home, dataDir: f.dataDir, platform: 'darwin', env: { PATH: f.bin }, spawnProcess });
+    writeFileSync(join(f.dataDir, 'colab-hosts.json'), JSON.stringify({ hosts: [{ alias: 'gpu-a', gpu: 'A100', keepSignIn: true }] }));
+    const dropped = [];
+    const vault = { deleteSecret: scope => (dropped.push(scope), { ok: true }) };
+    const colab = createColab({ home: f.home, dataDir: f.dataDir, platform: 'darwin', env: { PATH: f.bin }, spawnProcess, vault });
     await assert.rejects(colab.finishLogin('4/0AeaYSHB_abcdefghij'), /过期/, 'no sign-in waiting yet');
     assert.deepEqual(await colab.startLogin(), { url: 'https://accounts.google.com/o/oauth2/auth?response_type=code&client_id=x' });
     await assert.rejects(colab.finishLogin('not a code!'), /授权码格式不对/);
@@ -581,6 +589,7 @@ test('Colab sign-in: the link comes from the CLI and the pasted code goes back t
     assert.equal(pasted, '4/0AeaYSHB_abcdefghij\n');
     assert.equal(status.signedIn, true);
     assert.equal(status.balance, 723.54);
+    assert.deepEqual(dropped, ['colab-signin:gpu-a'], 'a new Colab sign-in never inherits a saved remote sign-in');
   } finally {
     f.clean();
   }

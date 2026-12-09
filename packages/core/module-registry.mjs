@@ -620,42 +620,55 @@ export function createModuleRegistry({
 
   // Saved account and SSH secrets live in the OS keychain, keyed by ids that only the files deleted on purge remember.
   // Returns the ids whose secret could not be removed; their index file is then kept so the secrets are not orphaned.
-  const CREDENTIAL_INDEX_FILE = Object.freeze({ accounts: 'accounts.json', 'ssh-remote': 'ssh-projects', 'chat-flow': 'ai-providers.json' });
+  const CREDENTIAL_INDEX_FILES = Object.freeze({ accounts: ['accounts.json'], 'ssh-remote': ['ssh-projects', 'colab-hosts.json'], 'chat-flow': ['ai-providers.json'] });
 
   async function purgeModuleCredentials(id) {
-    let ids = [];
-    let openVault;
-    let removeOne;
+    const secretsVault = async () => vaults?.secrets || vaults?.accounts || (await import('../../lib/credential-vault.mjs')).createCredentialVault({ home: resolvedHome });
+    const groups = [];
     if (id === 'accounts') {
-      ids = (readJsonSafe(join(resolvedDataDir, 'accounts.json'), {})?.accounts || []).map(a => a?.id).filter(x => typeof x === 'string' && x);
-      openVault = async () => vaults?.accounts || (await import('../../lib/credential-vault.mjs')).createCredentialVault({ home: resolvedHome });
-      removeOne = (vault, accountId) => vault.removeSaved(accountId);
+      groups.push({
+        ids: (readJsonSafe(join(resolvedDataDir, 'accounts.json'), {})?.accounts || []).map(a => a?.id).filter(x => typeof x === 'string' && x),
+        openVault: async () => vaults?.accounts || (await import('../../lib/credential-vault.mjs')).createCredentialVault({ home: resolvedHome }),
+        removeOne: (vault, accountId) => vault.removeSaved(accountId)
+      });
     } else if (id === 'ssh-remote') {
       const hosts = readJsonSafe(join(resolvedDataDir, 'ssh-projects', 'hosts.json'), {})?.hosts;
-      ids = hosts && typeof hosts === 'object' ? Object.keys(hosts) : [];
-      openVault = async () => vaults?.ssh || (await import('../../lib/ssh-vault.mjs')).createSshCredentialVault();
-      removeOne = (vault, hostId) => vault.removePassword(hostId);
+      groups.push({
+        ids: hosts && typeof hosts === 'object' ? Object.keys(hosts) : [],
+        openVault: async () => vaults?.ssh || (await import('../../lib/ssh-vault.mjs')).createSshCredentialVault(),
+        removeOne: (vault, hostId) => vault.removePassword(hostId)
+      });
+      groups.push({
+        ids: (readJsonSafe(join(resolvedDataDir, 'colab-hosts.json'), {})?.hosts || []).map(h => h?.alias).filter(x => typeof x === 'string' && x),
+        openVault: secretsVault,
+        removeOne: (vault, alias) => vault.deleteSecret(`colab-signin:${alias}`)
+      });
     } else if (id === 'chat-flow') {
-      ids = (readJsonSafe(join(resolvedDataDir, 'ai-providers.json'), {})?.providers || [])
-        .filter(p => p?.keyInVault && typeof p.id === 'string' && p.id)
-        .map(p => p.id);
-      openVault = async () => vaults?.secrets || vaults?.accounts || (await import('../../lib/credential-vault.mjs')).createCredentialVault({ home: resolvedHome });
-      removeOne = (vault, providerId) => vault.deleteSecret(`ai-provider:${providerId}`);
-    }
-    if (!ids.length) return [];
-    let vault;
-    try {
-      vault = await openVault();
-    } catch (err) {
-      return ids.map(x => ({ id: x, error: String(err?.message || err) }));
+      groups.push({
+        ids: (readJsonSafe(join(resolvedDataDir, 'ai-providers.json'), {})?.providers || [])
+          .filter(p => p?.keyInVault && typeof p.id === 'string' && p.id)
+          .map(p => p.id),
+        openVault: secretsVault,
+        removeOne: (vault, providerId) => vault.deleteSecret(`ai-provider:${providerId}`)
+      });
     }
     const failures = [];
-    for (const x of ids) {
+    for (const { ids, openVault, removeOne } of groups) {
+      if (!ids.length) continue;
+      let vault;
       try {
-        const res = await removeOne(vault, x);
-        if (res?.ok !== true && res?.status !== 'missing') failures.push({ id: x, error: String(res?.error || '凭据删除失败') });
+        vault = await openVault();
       } catch (err) {
-        failures.push({ id: x, error: String(err?.message || err) });
+        failures.push(...ids.map(x => ({ id: x, error: String(err?.message || err) })));
+        continue;
+      }
+      for (const x of ids) {
+        try {
+          const res = await removeOne(vault, x);
+          if (res?.ok !== true && res?.status !== 'missing') failures.push({ id: x, error: String(res?.error || '凭据删除失败') });
+        } catch (err) {
+          failures.push({ id: x, error: String(err?.message || err) });
+        }
       }
     }
     return failures;
@@ -685,7 +698,7 @@ export function createModuleRegistry({
     rmSync(storeDir, { recursive: true, force: true });
 
     if (purgeData) {
-      const keepFile = credentialFailures.length ? CREDENTIAL_INDEX_FILE[id] : '';
+      const keepFiles = credentialFailures.length ? CREDENTIAL_INDEX_FILES[id] || [] : [];
       rmSync(modDataDir, { recursive: true, force: true });
       if (settingsStore?.set && meta?.settingsKeys?.length) {
         const resetPatch = {};
@@ -695,7 +708,7 @@ export function createModuleRegistry({
         if (Object.keys(resetPatch).length) settingsStore.set(resetPatch);
       }
       for (const name of meta?.dataFiles || []) {
-        if (name === keepFile) continue;
+        if (keepFiles.includes(name)) continue;
         rmSync(assertSafeChild(resolvedDataDir, join(resolvedDataDir, name)), { recursive: true, force: true });
       }
     }

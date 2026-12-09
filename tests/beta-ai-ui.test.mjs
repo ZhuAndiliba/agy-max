@@ -4,454 +4,13 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { DEFAULT_SETTINGS } from '../lib/settings.mjs';
 import { evaluateCacheKeepAliveState } from '../lib/cache.mjs';
+import { modelIdentity } from '../lib/dashboard.mjs';
 
-const betaAiSource = readFileSync(new URL('../packages/chat-flow/native-beta-ai.js', import.meta.url), 'utf8');
 const panelsSource = readFileSync(new URL('../lib/native-panels.js', import.meta.url), 'utf8');
 const prismPanelsSource = readFileSync(new URL('../lib/prism-panels.js', import.meta.url), 'utf8');
 const nativeUiSource = readFileSync(new URL('../lib/native-ui.js', import.meta.url), 'utf8');
 
-function createMiniDom() {
-  const listeners = new Map();
-  const makeEl = (tag = 'div', attrs = {}) => {
-    const attrMap = new Map(Object.entries(attrs).map(([k, v]) => [k, String(v)]));
-    const el = {
-      nodeType: 1,
-      tagName: String(tag).toUpperCase(),
-      style: {},
-      className: attrs.class || '',
-      children: [],
-      childNodes: [],
-      parentElement: null,
-      isConnected: true,
-      _text: '',
-      get textContent() {
-        if (this.childNodes.length === 0) return this._text;
-        return this.childNodes.map(c => (c.nodeType === 3 ? c.nodeValue : c.textContent)).join('');
-      },
-      set textContent(v) {
-        this._text = String(v ?? '');
-        this.children.length = 0;
-        this.childNodes.length = 0;
-      },
-      get firstChild() { return this.childNodes[0] || null; },
-      get nextSibling() {
-        if (!this.parentElement) return null;
-        const idx = this.parentElement.childNodes.indexOf(this);
-        return idx >= 0 ? (this.parentElement.childNodes[idx + 1] || null) : null;
-      },
-      get nextElementSibling() {
-        if (!this.parentElement) return null;
-        const idx = this.parentElement.children.indexOf(this);
-        return idx >= 0 ? (this.parentElement.children[idx + 1] || null) : null;
-      },
-      setAttribute(k, v) {
-        if (k === 'class') this.className = String(v);
-        attrMap.set(k, String(v));
-      },
-      getAttribute(k) { return attrMap.has(k) ? attrMap.get(k) : null; },
-      hasAttribute(k) { return attrMap.has(k); },
-      removeAttribute(k) { attrMap.delete(k); },
-      appendChild(child) {
-        if (child.parentElement) child.remove();
-        child.parentElement = this;
-        child.ownerDocument = doc;
-        child.isConnected = this.isConnected;
-        this.childNodes.push(child);
-        if (child.nodeType === 1) this.children.push(child);
-        return child;
-      },
-      insertBefore(child, ref) {
-        if (!ref) return this.appendChild(child);
-        if (child.parentElement) child.remove();
-        child.parentElement = this;
-        child.ownerDocument = doc;
-        child.isConnected = this.isConnected;
-        const cIdx = this.childNodes.indexOf(ref);
-        if (cIdx >= 0) this.childNodes.splice(cIdx, 0, child);
-        else this.childNodes.push(child);
-        if (child.nodeType === 1) {
-          const eIdx = this.children.indexOf(ref);
-          if (eIdx >= 0) this.children.splice(eIdx, 0, child);
-          else this.children.push(child);
-        }
-        return child;
-      },
-      removeChild(child) {
-        const ci = this.childNodes.indexOf(child);
-        if (ci >= 0) this.childNodes.splice(ci, 1);
-        const ei = this.children.indexOf(child);
-        if (ei >= 0) this.children.splice(ei, 1);
-        child.parentElement = null;
-        child.isConnected = false;
-        return child;
-      },
-      remove() {
-        if (this.parentElement) this.parentElement.removeChild(this);
-        this.isConnected = false;
-      },
-      contains(other) {
-        for (let cur = other; cur; cur = cur.parentElement) {
-          if (cur === this) return true;
-        }
-        return false;
-      },
-      matches(sel) {
-        return String(sel).split(',').map(s => s.trim()).filter(Boolean).some(part => matchSingle(this, part));
-      },
-      closest(sel) {
-        for (let cur = this; cur; cur = cur.parentElement) {
-          if (cur.nodeType === 1 && cur.matches(sel)) return cur;
-        }
-        return null;
-      },
-      querySelectorAll(sel) {
-        const out = [];
-        const walk = node => {
-          for (const ch of node.children) {
-            if (ch.matches(sel)) out.push(ch);
-            walk(ch);
-          }
-        };
-        walk(this);
-        return out;
-      },
-      querySelector(sel) {
-        return this.querySelectorAll(sel)[0] || null;
-      },
-      addEventListener(type, fn) {
-        if (!this._ev) this._ev = new Map();
-        if (!this._ev.has(type)) this._ev.set(type, []);
-        this._ev.get(type).push(fn);
-      },
-      dispatchEvent(evt) {
-        const list = this._ev?.get(evt.type) || [];
-        for (const fn of list) fn(evt);
-        return true;
-      }
-    };
-    return el;
-  };
-
-  function matchSimpleAtom(el, atom) {
-    if (!atom) return false;
-    if (atom === '*') return true;
-    let rest = atom;
-    const tagMatch = rest.match(/^[a-zA-Z0-9-]+/);
-    if (tagMatch) {
-      if (el.tagName !== tagMatch[0].toUpperCase()) return false;
-      rest = rest.slice(tagMatch[0].length);
-    }
-    for (const cls of rest.matchAll(/\.([a-zA-Z0-9_-]+)/g)) {
-      const classes = String(el.className || '').split(/\s+/);
-      if (!classes.includes(cls[1])) return false;
-    }
-    for (const attr of rest.matchAll(/\[([a-zA-Z0-9_-]+)(?:(\*=|=)"([^"]*)")?\]/g)) {
-      const [, name, op, val] = attr;
-      if (!op) {
-        if (!el.hasAttribute(name)) return false;
-      } else if (op === '=') {
-        if (el.getAttribute(name) !== val) return false;
-      } else if (op === '*=') {
-        if (!String(el.getAttribute(name) || '').includes(val)) return false;
-      }
-    }
-    return true;
-  }
-
-  function matchSingle(el, part) {
-    if (part.includes(' ')) {
-      const segs = part.split(/\s+/).filter(Boolean);
-      if (!matchSimpleAtom(el, segs.at(-1))) return false;
-      let cur = el.parentElement;
-      for (let i = segs.length - 2; i >= 0; i--) {
-        while (cur && !matchSimpleAtom(cur, segs[i])) cur = cur.parentElement;
-        if (!cur) return false;
-        cur = cur.parentElement;
-      }
-      return true;
-    }
-    return matchSimpleAtom(el, part);
-  }
-
-  const head = makeEl('head');
-  const body = makeEl('body');
-  const doc = {
-    head,
-    body,
-    documentElement: makeEl('html'),
-    activeElement: null,
-    createElement: tag => makeEl(tag),
-    createTextNode: value => ({ nodeType: 3, nodeValue: String(value ?? ''), parentElement: null, remove() {} }),
-    querySelectorAll: sel => [...head.querySelectorAll(sel), ...body.querySelectorAll(sel)],
-    querySelector: sel => head.querySelector(sel) || body.querySelector(sel),
-    addEventListener(type, fn) {
-      if (!listeners.has(type)) listeners.set(type, new Set());
-      listeners.get(type).add(fn);
-    },
-    removeEventListener(type, fn) {
-      listeners.get(type)?.delete(fn);
-    },
-    fire(type, evt) {
-      for (const fn of [...(listeners.get(type) || [])]) fn(evt);
-    }
-  };
-  head.ownerDocument = doc;
-  body.ownerDocument = doc;
-  return { doc, makeEl };
-}
-
-function createPredictor({ predict, fallback = false, collapsed = false, settings = {} } = {}) {
-  const { doc, makeEl } = createMiniDom();
-  const make = (parent, tag, attrs = {}, text = '') => {
-    const el = makeEl(tag, attrs);
-    el.textContent = text;
-    parent.appendChild(el);
-    return el;
-  };
-  const view = make(doc.body, 'div', { 'data-testid': 'conversation-view' });
-  make(make(view, 'div', { 'data-testid': 'user-input-step' }), 'div', { 'data-testid': 'user-message-bubble' }, 'Run the checks');
-  const response = make(view, 'div', { 'data-testid': 'agent-response' });
-  const answer = make(response, 'div', fallback ? {} : { 'data-testid': 'planner-response-text' }, 'All checks passed');
-  const details = fallback ? response : answer;
-  const thinking = make(details, 'div');
-  const trigger = make(make(thinking, 'div'), 'button', {
-    'data-testid': 'thinking-collapsible-trigger', 'aria-expanded': String(!collapsed)
-  }, 'Thinking label');
-  const body = make(thinking, 'div', collapsed ? { hidden: '', 'data-state': 'closed' } : {});
-  const thought = make(body, 'div', { 'data-markdown-root': 'true' }, 'Private thought');
-  const tool = make(details, 'div');
-  make(tool, 'button', { 'data-testid': 'tool-group-collapsible' }, 'Tool label');
-  const log = make(tool, 'pre', {}, 'Private tool log');
-  const command = make(details, 'pre', { id: 'cmd-out' }, 'Private command output');
-  const commandHeader = make(details, 'button', { 'aria-expanded': 'true', 'aria-controls': 'cmd-out' });
-  make(commandHeader, 'span', { class: 'truncate', title: 'Private command' }, 'Private command');
-  const plan = make(details, 'div', { 'data-testid': 'step-plan' });
-  const planItem = make(plan, 'div', { 'data-testid': 'step-plan-item' });
-  const planLabel = make(planItem, 'span', { title: 'Plan label' }, 'Plan label');
-  if (!fallback) {
-    // In the real DOM final prose is a text node alongside nested elements.
-    answer.appendChild(doc.createTextNode('All checks passed'));
-    make(log, 'div', { 'data-testid': 'planner-response-text' }, 'Private nested planner text');
-  }
-  const card = make(view, 'div', { class: 'surface-composer-card' });
-  const editor = make(make(card, 'div', { 'data-testid': 'agent-input-box' }), 'div', { contenteditable: 'true', role: 'textbox' });
-  doc.activeElement = editor;
-
-  const calls = [], commands = [], sends = [];
-  const opts = { enabled: true, language: 'en', betaComposerPredict: true, ...settings };
-  const state = { running: false, runningReads: 0 };
-  const timers = new Map();
-  let timerSeq = 0, observerCount = 0, subscriber;
-  class UnexpectedObserver { constructor() { observerCount++; } }
-  const ctx = vm.createContext({ document: doc, MutationObserver: UnexpectedObserver, IntersectionObserver: UnexpectedObserver });
-  vm.runInContext(betaAiSource, ctx);
-  doc.execCommand = (command, ui, text) => {
-    commands.push([command, ui, text]);
-    if (command !== 'insertText') return false;
-    editor.textContent = text;
-    return true;
-  };
-  const ctrl = ctx.__agyBetaAi.mountBetaAi({
-    document: doc,
-    window: {
-      setTimeout(fn, ms) { timers.set(++timerSeq, { fn, ms }); return timerSeq; },
-      clearTimeout(id) { timers.delete(id); }
-    },
-    adapter: { submitComposer() { sends.push('adapter send'); } },
-    options: () => opts,
-    currentId: () => 'conv-1',
-    isTurnRunning: () => { state.runningReads++; return state.running; },
-    subscribe(fn) { subscriber = fn; return () => { subscriber = undefined; }; },
-    request(method, payload) {
-      calls.push({ method, payload });
-      return method === 'beta.predictIntent' ? (predict ? predict(payload) : { ok: true, suggestion: 'Run the unit tests' }) : { ok: true };
-    }
-  });
-  return {
-    ctx, doc, ctrl, opts, state, card, editor, calls, commands, sends, timers, body, thought, trigger, planLabel, command, commandHeader,
-    chip: () => make(editor, 'span', { class: 'agy-inline-img-chip' }),
-    syncStore: () => subscriber?.(),
-    isSubscribed: () => Boolean(subscriber),
-    observerCount: () => observerCount,
-    ghost: () => doc.querySelector('[data-testid="agy-composer-ghost-text"]'),
-    fire: (type, fields) => doc.fire(type, { target: editor, isTrusted: true, ...fields })
-  };
-}
-
-const settlePrediction = () => new Promise(resolve => setImmediate(resolve));
-
-test('legacy translation options do nothing when prediction is off, even across sync and dispose', async () => {
-  const h = createPredictor({ settings: {
-    betaComposerPredict: false,
-    betaThinkingTranslate: true, betaActivityTranslate: true, betaThinkingEngine: 'free',
-    betaThinkingDisplay: 'replace', betaThinkingTrigger: 'auto'
-  } });
-  const { body, thought, trigger, planLabel, command, commandHeader } = h;
-  const snapshot = () => [body.children.length, body.children[0] === thought, thought.textContent,
-    thought.getAttribute('data-agy-translate-hidden'), thought.getAttribute('data-agy-translate-bilingual-src'),
-    trigger.getAttribute('aria-expanded'), planLabel.textContent, planLabel.getAttribute('data-agy-activity-src'),
-    command.textContent, commandHeader.getAttribute('aria-controls')];
-  const original = snapshot();
-  h.state.running = true;
-  h.syncStore();
-  h.state.running = false;
-  h.ctrl.sync();
-  h.fire('pointerdown', { button: 0 });
-  await settlePrediction();
-  const css = h.doc.head.children[0]?.textContent || '';
-  assert.match(css, /data-placeholder/);
-  assert.doesNotMatch(css, /translate|activity/);
-  assert.equal(h.ctx.__agyBetaTranslateDelta, undefined);
-  assert.equal(h.doc.querySelector('[data-agy-translate-root]'), null);
-  assert.deepEqual(snapshot(), original);
-  h.ctrl.dispose();
-  assert.deepEqual(snapshot(), original);
-  assert.deepEqual(h.calls, []);
-  assert.equal(h.state.runningReads, 0);
-  assert.equal(h.observerCount(), 0);
-  assert.equal(h.timers.size, 0);
-  assert.equal(h.isSubscribed(), false);
-});
-
-for (const fallback of [false, true]) {
-  test(`predictor sends only user and final answer text (${fallback ? 'legacy fallback' : 'planner node'})`, async () => {
-    const h = createPredictor({ fallback, collapsed: fallback });
-    h.state.running = true;
-    h.syncStore();
-    h.state.running = false;
-    h.syncStore();
-    await settlePrediction();
-    assert.deepEqual(h.calls.map(c => c.method), ['beta.predictIntent']);
-    assert.deepEqual(JSON.parse(JSON.stringify(h.calls[0].payload.turns)), [{ user: 'Run the checks', assistant: 'All checks passed' }]);
-    assert.equal(h.ghost()?.getAttribute('data-agy-ghost-phase'), 'ready');
-    assert.equal(h.editor.textContent, '');
-    assert.equal(h.thought.textContent, 'Private thought');
-    h.ctrl.dispose();
-  });
-}
-
-test('empty composer accepts Tab as text only, restores cache after typing, and keeps Escape dismissal', async () => {
-  const h = createPredictor();
-  h.doc.body.addEventListener('keydown', () => h.sends.push('key reached host shortcut'));
-  const chip = h.chip();
-  h.fire('pointerdown');
-  chip.remove();
-  h.card.setAttribute('data-agy-convo-drop-target', '1');
-  h.fire('pointerdown');
-  h.card.removeAttribute('data-agy-convo-drop-target');
-  await settlePrediction();
-  assert.deepEqual(h.calls, []);
-
-  h.fire('pointerdown');
-  await settlePrediction();
-  assert.match(h.ghost()?.textContent, /Run the unit tests/);
-  h.fire('beforeinput', { inputType: 'insertText' });
-  h.editor.textContent = 'Typing';
-  h.fire('input');
-  assert.equal(h.ghost(), null);
-  h.editor.textContent = '';
-  h.fire('input');
-  assert.match(h.ghost()?.textContent, /Run the unit tests/);
-  assert.equal(h.calls.length, 1, 'clearing the typed text restores the cached suggestion');
-
-  let prevented = false, stopped = false;
-  const tab = { key: 'Tab', preventDefault() { prevented = true; }, stopPropagation() { stopped = true; } };
-  h.fire('keydown', { ...tab, isComposing: true });
-  assert.equal(prevented, false);
-  assert.equal(h.editor.textContent, '');
-  h.fire('keydown', tab);
-  if (!stopped) h.doc.body.dispatchEvent({ type: 'keydown', key: tab.key });
-  assert.equal(prevented, true);
-  assert.equal(stopped, true);
-  assert.equal(h.editor.textContent, 'Run the unit tests');
-  assert.deepEqual(h.commands, [['insertText', false, 'Run the unit tests']]);
-  assert.deepEqual(h.sends, []);
-  assert.deepEqual(h.calls.map(c => c.method), ['beta.predictIntent']);
-  assert.equal(h.ghost(), null);
-
-  h.editor.textContent = '';
-  h.fire('input');
-  assert.ok(h.ghost());
-  h.fire('keydown', { key: 'Escape' });
-  h.fire('input');
-  h.fire('pointerdown');
-  await settlePrediction();
-  assert.equal(h.ghost(), null);
-  assert.equal(h.calls.length, 1);
-  h.ctrl.dispose();
-});
-
-for (const [label, cancel] of [
-  ['typing', h => h.fire('beforeinput', { inputType: 'insertText' })],
-  ['IME', h => h.fire('compositionstart')],
-  ['Escape', h => h.fire('keydown', { key: 'Escape' })],
-  ['focus-out', h => h.fire('focusout', { relatedTarget: h.doc.body })],
-  ['dispose', h => h.ctrl.dispose()]
-]) {
-  test(`prediction cancellation via ${label} aborts the exact RPC and ignores its late result`, async () => {
-    let resolve;
-    const h = createPredictor({ predict: () => new Promise(r => { resolve = r; }) });
-    h.fire('pointerdown');
-    await settlePrediction();
-    const grace = [...h.timers.entries()].find(([, timer]) => timer.ms === 160);
-    assert.ok(grace);
-    h.timers.delete(grace[0]);
-    grace[1].fn();
-    assert.equal(h.ghost()?.getAttribute('data-agy-ghost-phase'), 'loading');
-    cancel(h);
-    assert.equal(h.timers.size, 0);
-    assert.equal(h.ghost(), null);
-    assert.deepEqual(h.calls.map(c => c.method), ['beta.predictIntent', 'beta.abortPredict']);
-    assert.equal(h.calls[1].payload.reqId, h.calls[0].payload.reqId);
-    resolve({ ok: true, suggestion: 'Late result' });
-    await settlePrediction();
-    assert.equal(h.ghost(), null);
-    assert.equal(h.editor.textContent, '');
-    if (label === 'IME') {
-      h.fire('pointerdown');
-      await settlePrediction();
-      assert.equal(h.calls.length, 2, 'IME blocks new predictions until composition ends');
-      h.fire('compositionend');
-      h.fire('pointerdown');
-      await settlePrediction();
-      assert.equal(h.calls[2].method, 'beta.predictIntent');
-    }
-    h.ctrl.dispose();
-  });
-}
-
-test('a cancelled result cannot remove the loading overlay of a retried prediction', async () => {
-  const pending = [];
-  const h = createPredictor({ predict: () => new Promise(resolve => pending.push(resolve)) });
-  h.fire('pointerdown');
-  await settlePrediction();
-  h.fire('beforeinput', { inputType: 'insertText' });
-  h.fire('pointerdown');
-  await settlePrediction();
-  const [id, grace] = [...h.timers.entries()].find(([, timer]) => timer.ms === 160);
-  h.timers.delete(id);
-  grace.fn();
-  assert.equal(h.ghost()?.getAttribute('data-agy-ghost-phase'), 'loading');
-  pending[0]({ ok: true, suggestion: 'Stale result' });
-  await settlePrediction();
-  assert.equal(h.ghost()?.getAttribute('data-agy-ghost-phase'), 'loading');
-  pending[1]({ ok: true, suggestion: 'Fresh result' });
-  await settlePrediction();
-  assert.match(h.ghost()?.textContent, /Fresh result/);
-  h.ctrl.dispose();
-});
-
-test('cancelling before prediction dispatch sends neither request nor abort', async () => {
-  const h = createPredictor();
-  h.fire('pointerdown');
-  h.fire('keydown', { key: 'Escape' });
-  await settlePrediction();
-  assert.deepEqual(h.calls, []);
-  assert.equal(h.timers.size, 0);
-  h.ctrl.dispose();
-});
-
-test('Settings & Page persist tab memory in localStorage, render 4-protocol AI provider settings with zero middle dots, and native-ui pins Overview & renders Md3WavyBar', async () => {
+test('Settings & Page persist tab memory in localStorage, drop the retired AI Assist tab, render zero middle dots, and native-ui pins Overview & renders Md3WavyBar', async () => {
   const storage = new Map();
   const localStorage = {
     getItem: k => (storage.has(k) ? storage.get(k) : null),
@@ -560,10 +119,23 @@ test('Settings & Page persist tab memory in localStorage, render 4-protocol AI p
     settingsError: () => '',
     change: patch => { changes.push(patch); curOpts = { ...curOpts, ...patch }; },
     loadDashboard: async () => {},
-    betaProviders: () => [{ id: 'prov_1', name: 'My Claude', protocol: 'anthropic', baseUrl: 'https://api.anthropic.com/v1', models: ['claude-3-5-haiku'] }],
     subscribe: () => () => {},
     revision: () => 1
   });
+
+  // Tiers billed at their own price (Flash Low) get their own price row instead of the High price
+  panelCtx.__agyDashboard = { modelIdentity };
+  const pricingPanels = panelCtx.__agyPanels({
+    t: s => s, version: '1.4.3', defaults: curOpts, hasModule: () => true, options: () => curOpts,
+    capabilities: () => ({ models: [{ modelId: 'Gemini 3.8 Flash (High)' }] }), dashboard: () => null, subscribe: () => () => {}, revision: () => 1
+  });
+  const priceText = collectText(renderTree(pricingPanels.Pricing, { dashboard: {
+    requests: [{ model: 'Gemini 3.8 Flash (Low)' }, { model: 'Gemini 3.8 Flash (High)' }],
+    pricing: { rates: [{ model: 'gemini-3.8-flash-low', input: 0.3, output: 2.5 }, { model: 'gemini-3.8-flash', input: 0.75, output: 4.5 }] }
+  } }));
+  assert.match(priceText, /gemini-3\.8-flash-low[^$]*\$0\.3 /);
+  assert.match(priceText, /gemini-3\.8-flash\b(?!-low)[^$]*\$0\.75 /);
+  delete panelCtx.__agyDashboard;
 
   // 1. Page & Settings remember last active tab across fresh instances via localStorage
   storage.set('agy-max:page-tab', 'settings');
@@ -571,8 +143,9 @@ test('Settings & Page persist tab memory in localStorage, render 4-protocol AI p
   states = [];
   const p1 = makePanels();
   const pageTree = renderTree(p1.Page);
-  assert.ok(findByTestId(pageTree, 'agy-beta-ai-settings'), 'restored settings -> thought (AI Assist) directly from localStorage');
-  assert.ok(findByTestId(pageTree, 'agy-ai-providers-list'), 'rendered saved Anthropic provider row');
+  assert.ok(findByTestId(pageTree, 'agy-settings-search'), 'restored the settings page; the retired AI Assist category falls back');
+  assert.equal(findByTestId(pageTree, 'agy-beta-ai-settings'), null, 'AI Assist settings are gone');
+  assert.equal(findByTestId(pageTree, 'agy-ai-providers-list'), null, 'custom provider list is gone');
   assert.equal(collectText(pageTree).includes('\u00b7'), false, 'must never contain middle dot separator');
 
   // Telemetry category exposes quiet/compact composer controls & quota window selector (cache moved to 'context')
@@ -655,15 +228,6 @@ test('Settings & Page persist tab memory in localStorage, render 4-protocol AI p
   const pBeta = makePanels();
   const betaCatTree = renderTree(pBeta.Settings);
   assert.equal(findByTestId(betaCatTree, 'agy-setting-row-contextLimit'), null);
-
-  // AI Assist progressive disclosure: collapses Custom Providers & Model Assignment when neither custom AI translate nor intent prediction is active
-  curOpts = { ...curOpts, betaComposerPredict: false, betaThinkingEngine: 'free' };
-  storage.set('agy-max:settings-cat', 'thought');
-  states = [];
-  const pThoughtQuiet = makePanels();
-  const thoughtQuietTree = renderTree(pThoughtQuiet.Settings);
-  assert.ok(findByTestId(thoughtQuietTree, 'agy-beta-providers-disclosure'));
-  assert.equal(findByTestId(thoughtQuietTree, 'agy-ai-providers-list'), null);
 
   // 2. Verify native-ui.js pinOverview narrow-window breakpoint override & Md3WavyBar quota trigger
   let overviewBp = 'small';
@@ -1007,8 +571,7 @@ test('Settings enforces two-step confirmation on reset and supports cross-catego
     for (const ch of node.children || []) { const f = findNode(ch, pred); if (f) return f; }
     return null;
   };
-  const providersWrap = findNode(tree, n => String(n.props?.['data-agy-settings-section'] || '').includes('自定义供应商'));
-  assert.ok(providersWrap && findByTestId(providersWrap, 'agy-ai-providers-section'), 'providers block is a searchable section so search can hide it');
+  assert.equal(findNode(tree, n => String(n.props?.['data-agy-settings-section'] || '').includes('自定义供应商')), null, 'custom provider settings are gone');
   assert.ok(findByTestId(tree, 'agy-settings-search-clear'));
 
   // Escape clears search back to Module Bento Grid + active companion drawer
@@ -1185,6 +748,13 @@ test('Inline Codex-style quota ring mounts beside model-selector-trigger with pu
         retrieveUserQuotaSummary: async () => ({
           response: {
             groups: [{
+              // A dedicated Carbon pool listed first must not be shown for plain Gemini models.
+              displayName: 'Gemini 4 Carbon',
+              buckets: [
+                { bucketId: 'carbon-5h', window: '5h', remaining: { case: 'remainingFraction', value: 0.05 } },
+                { bucketId: 'carbon-weekly', window: 'weekly', remaining: { case: 'remainingFraction', value: 0.5 } }
+              ]
+            }, {
               displayName: 'Gemini Models',
               buckets: [
                 { bucketId: 'gemini-5h', window: '5h', remaining: { case: 'remainingFraction', value: 0.78 }, resetTime: { seconds: resetFutureSec, nanos: 0 } },
@@ -1240,13 +810,14 @@ test('Inline Codex-style quota ring mounts beside model-selector-trigger with pu
   assert.ok(tipNode, 'expected portal tooltip content');
   assert.ok(collectText(tipNode).includes('78%'));
 
-  const activeGroup = findByTestId(inlineTree, 'agy-composer-quota-group-0');
-  const inactiveGroup = findByTestId(inlineTree, 'agy-composer-quota-group-1');
+  const activeGroup = findByTestId(inlineTree, 'agy-composer-quota-group-1');
+  const inactiveGroup = findByTestId(inlineTree, 'agy-composer-quota-group-2');
+  assert.equal(findByTestId(inlineTree, 'agy-composer-quota-group-0')?.props['data-active'], 'false', 'Carbon pool is not the Gemini pool');
   assert.equal(activeGroup?.props['data-active'], 'true');
   assert.equal(inactiveGroup?.props['data-active'], 'false');
 
-  const trackedBucket = findByTestId(inlineTree, 'agy-composer-quota-bucket-0-5h');
-  const secondaryBucket = findByTestId(inlineTree, 'agy-composer-quota-bucket-0-weekly');
+  const trackedBucket = findByTestId(inlineTree, 'agy-composer-quota-bucket-1-5h');
+  const secondaryBucket = findByTestId(inlineTree, 'agy-composer-quota-bucket-1-weekly');
   assert.equal(trackedBucket?.props['data-tracked'], 'true', 'auto mode should mark the tracked lower bucket');
   assert.equal(secondaryBucket?.props['data-tracked'], undefined);
 
@@ -1262,13 +833,13 @@ test('Inline Codex-style quota ring mounts beside model-selector-trigger with pu
   assert.equal(collectNodes(trackedBar, n => n.type === 'circle').length, 0, 'must not render colliding end stop-dot');
   assert.equal(collectNodes(trackedBar, n => n.props?.className === 'agy-wavy-rest').length, 1);
 
-  const fullInactiveBar = findByTestId(findByTestId(inlineTree, 'agy-composer-quota-bucket-1-5h'), 'agy-md3-wavy-bar');
+  const fullInactiveBar = findByTestId(findByTestId(inlineTree, 'agy-composer-quota-bucket-2-5h'), 'agy-md3-wavy-bar');
   assert.equal(fullInactiveBar?.props['data-percent'], '100');
   assert.equal(fullInactiveBar?.props['data-active'], 'false');
   assert.equal(fullInactiveBar?.props['data-animated'], 'false');
   assert.equal(collectNodes(fullInactiveBar, n => n.props?.className === 'agy-wavy-rest').length, 0, '100% bar should omit remainder track');
 
-  const highInactiveBar = findByTestId(findByTestId(inlineTree, 'agy-composer-quota-bucket-1-weekly'), 'agy-md3-wavy-bar');
+  const highInactiveBar = findByTestId(findByTestId(inlineTree, 'agy-composer-quota-bucket-2-weekly'), 'agy-md3-wavy-bar');
   assert.equal(highInactiveBar?.props['data-percent'], '95');
   assert.equal(collectNodes(highInactiveBar, n => n.props?.className === 'agy-wavy-rest').length, 1);
   assert.equal(collectNodes(highInactiveBar, n => n.type === 'circle').length, 0);

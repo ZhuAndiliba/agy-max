@@ -59,6 +59,7 @@ test('normalizeProxyUrl, normalizeProxyBypass, and chromiumProxyArgs sanitize sa
   assert.equal(isValidProxyBypass('localhost,127.0.0.1,::1'), true);
   assert.equal(normalizeProxyBypass('[::1],::1,[::1]'), DEFAULT_PROXY_BYPASS);
   assert.equal(isValidProxyBypass('localhost"$(whoami)'), false);
+  assert.equal(isValidProxyBypass('localhost\u2019;calc;\u2019'), false, 'PowerShell treats curly quotes as quotes');
 
   const spec = proxySpecFromSettings({
     proxyEnabled: true,

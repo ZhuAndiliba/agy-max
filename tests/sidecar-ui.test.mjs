@@ -51,6 +51,9 @@ test('Sidecar Web UI handles malformed URLs and throwing getStatus without crash
 
     const rootErr = await rawHttpRequest({ port, path: '/' });
     assert.equal(rootErr.status, 500);
+    shouldThrow = false;
+    assert.equal((await rawHttpRequest({ port, path: '/' })).headers['content-security-policy'], undefined, 'pages served with the host token keep the embedding Antigravity already uses');
+    shouldThrow = true;
     assert.equal(JSON.parse(rootErr.body).error, 'status boom');
 
     const statusErr = await rawHttpRequest({ port, path: '/api/status?token=tok-123' });
@@ -188,6 +191,7 @@ test('Sidecar Web UI enforces Host, Origin/Sec-Fetch-Site checks, and fails clos
     assert.equal(pageRes.status, 200);
     const embedded = pageRes.body.match(/params\.get\('token'\)\s*\|\|\s*"([a-f0-9]{48})"/)?.[1];
     assert.ok(embedded, 'ephemeral fallback token should be embedded when host token is empty');
+    assert.match(pageRes.headers['content-security-policy'] || '', /^frame-ancestors 'self' plugin: [^;]*https:\/\/127\.0\.0\.1:\*/, 'a page holding the fallback token only loads inside the local workbench');
     assert.equal((await rawHttpRequest({ port: port2, path: `/api/status?token=${embedded}` })).status, 200);
   } finally {
     await close2();
@@ -492,4 +496,15 @@ test('Sidecar compatibility fallback preserves update-check result instead of ov
   await timeouts.at(-1).fn();
   await flush();
   assert.match(elements.get('update-feedback').textContent, /正在下载安装包/);
+
+  // A background update that failed and was then forgotten by the backend must not leave its message behind
+  statusUpdateField = { status: 'failed', version: '1.4.8' };
+  await timeouts.at(-1).fn();
+  await flush();
+  assert.match(elements.get('update-feedback').textContent, /更新失败/);
+  statusUpdateField = { status: 'idle' };
+  await timeouts.at(-1).fn();
+  await flush();
+  assert.equal(elements.get('update-feedback').textContent, '');
+  assert.equal(elements.get('update-feedback').hidden, true);
 });

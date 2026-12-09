@@ -145,7 +145,9 @@ if [ "$action" = node ]; then
       v=$(https_proxy=$via curl -fsSL -m 20 "$base/index.json" 2>/dev/null | grep -o '"version":"v22\.[0-9]*\.[0-9]*"' | head -1 | cut -d'"' -f4)
       [ -n "$v" ] || continue
       f="node-$v-$arch.tar.gz"; t=$(mktemp -d)
-      if https_proxy=$via curl -fsSL -m 600 -o "$t/$f" "$base/$v/$f" && https_proxy=$via curl -fsSL -m 30 -o "$t/sums" "$base/$v/SHASUMS256.txt" \
+      # The checksum always comes from nodejs.org, so a mirror cannot swap both the archive and its hash.
+      if https_proxy=$via curl -fsSL -m 30 -o "$t/sums" "https://nodejs.org/dist/$v/SHASUMS256.txt" && grep -q "  $f\$" "$t/sums" \
+        && https_proxy=$via curl -fsSL -m 600 -o "$t/$f" "$base/$v/$f" \
         && (cd "$t" && grep "  $f\$" sums | sha256sum -c - >/dev/null 2>&1) && mkdir -p "$t/x" && tar -xzf "$t/$f" -C "$t/x" --strip-components=1 \
         && ok "$t/x/bin/node"; then
         rm -rf "$nodedir" && mv "$t/x" "$nodedir"; rm -rf "$t"; done_node installed ",\"version\":\"$v\""

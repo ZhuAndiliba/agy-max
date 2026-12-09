@@ -34,15 +34,31 @@ try {
   ({ DatabaseSync } = process.getBuiltinModule?.('node:sqlite') || createRequire(import.meta.url)('node:sqlite'));
 } catch {}
 
-test('chat-flow package owns inline-images, workbench, chat-tree, and beta-ai scripts', () => {
+test('chat-flow drops saved keys of the removed AI providers once, keeping the index if a delete fails', async t => {
+  const dataDir = mkdtempSync(join(tmpdir(), 'agy-legacy-providers-'));
+  t.after(() => rmSync(dataDir, { recursive: true, force: true }));
+  const file = join(dataDir, 'ai-providers.json');
+  const register = async vault => registerModule(createHookBus(), {
+    pluginRoot: REPO_ROOT, dataDir, appDir: dataDir, settings: { get: () => ({ ...CHAT_FLOW_DEFAULTS }) }, remote: {}, vault
+  });
+  writeFileSync(file, JSON.stringify({ providers: [{ id: 'p1', keyInVault: true }, { id: 'p2', keyInVault: false }] }));
+  await register({ deleteSecret: () => ({ ok: false, error: 'locked' }) });
+  assert.equal(existsSync(file), true);
+  const deleted = [];
+  await register({ deleteSecret: scope => { deleted.push(scope); return { ok: true }; } });
+  assert.deepEqual(deleted, ['ai-provider:p1']);
+  assert.equal(existsSync(file), false);
+});
+
+test('chat-flow package owns inline-images, workbench, chat-tree, and paste scripts', () => {
   const manifest = JSON.parse(readFileSync(join(import.meta.dirname, 'module.json'), 'utf8'));
   assert.equal(manifest.id, 'chat-flow');
   assert.equal(manifest.defaultInstalled, true);
-  assert.deepEqual(manifest.clientScripts, ['native-inline-images.js', 'prism-workbench.js', 'native-chat-tree.js', 'native-beta-ai.js', 'native-long-paste.js', 'native-hd-image-paste.js', 'native-queue-reorder.js', 'native-reply-chips.js']);
+  assert.deepEqual(manifest.clientScripts, ['native-inline-images.js', 'prism-workbench.js', 'native-chat-tree.js', 'native-long-paste.js', 'native-hd-image-paste.js', 'native-queue-reorder.js', 'native-reply-chips.js']);
   assert.equal(existsSync(join(import.meta.dirname, 'native-inline-images.js')), true);
   assert.equal(existsSync(join(import.meta.dirname, 'prism-workbench.js')), true);
   assert.equal(existsSync(join(import.meta.dirname, 'native-chat-tree.js')), true);
-  assert.equal(existsSync(join(import.meta.dirname, 'native-beta-ai.js')), true);
+  assert.equal(existsSync(join(import.meta.dirname, 'native-beta-ai.js')), false);
   assert.equal(existsSync(join(import.meta.dirname, 'native-long-paste.js')), true);
   assert.equal(CHAT_FLOW_DEFAULTS.longPasteMode, 'chip');
   assert.equal(CHAT_FLOW_DEFAULTS.longPasteThreshold, 1000);
@@ -55,13 +71,13 @@ test('chat-flow package owns inline-images, workbench, chat-tree, and beta-ai sc
   assert.equal(CHAT_FLOW_DEFAULTS.btwSubtree, true);
   assert.equal(CHAT_FLOW_DEFAULTS.pinOverview, false);
   assert.equal(Object.hasOwn(CHAT_FLOW_DEFAULTS, 'betaThinkingTranslate'), false);
-  assert.equal(CHAT_FLOW_DEFAULTS.betaComposerPredict, false);
+  assert.equal(Object.hasOwn(CHAT_FLOW_DEFAULTS, 'betaComposerPredict'), false);
   assert.ok(CHAT_FLOW_KEYS.includes('goalBar'));
   assert.ok(CHAT_FLOW_KEYS.includes('conversationMove'));
   assert.ok(CHAT_FLOW_KEYS.includes('btwSubtree'));
   assert.ok(CHAT_FLOW_KEYS.includes('pinOverview'));
   assert.equal(CHAT_FLOW_KEYS.includes('betaThinkingTranslate'), false);
-  assert.ok(CHAT_FLOW_KEYS.includes('betaComposerPredict'));
+  assert.equal(CHAT_FLOW_KEYS.includes('betaComposerPredict'), false);
 });
 
 test('chat-flow tree store & RPCs persist project moves, SQLite metadata field 18, fold state, and aside detach', async () => {

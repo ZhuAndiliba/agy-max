@@ -12,7 +12,7 @@ try{
     else{
       process.chdir(tmpdir());
       result=await uninstallPlugin({...options,cleanupCredentials:async paths=>{
-        for(const file of ['accounts.json','ssh-projects/hosts.json','ai-providers.json']){
+        for(const file of ['accounts.json','ssh-projects/hosts.json','ai-providers.json','colab-hosts.json']){
           assertOwnedPath(paths.home,join(paths.data,file));
         }
         return purgeSavedCredentials(collectSavedCredentialIds(paths.data),{home:paths.home});
@@ -23,8 +23,8 @@ try{
     else{
       console.log(result.purged?'已卸载并清理插件数据，原生聊天记录已保留。':'已卸载，个人设置已保留。');
       if(result.retained.length)console.log(`保留了 ${result.retained.length} 项文件或目录。`);
-      if(result.credentials?.removed)console.log(`已从系统钥匙串删除 ${result.credentials.removed} 项账号凭据、SSH 密码或 AI 密钥。`);
-      const credLabel=k=>k==='account'?'账号凭据':k==='ai-provider'?'AI 供应商密钥':'SSH 密码';
+      if(result.credentials?.removed)console.log(`已从系统钥匙串删除 ${result.credentials.removed} 项账号凭据、SSH 密码、Colab 远端登录或 AI 密钥。`);
+      const credLabel=k=>k==='account'?'账号凭据':k==='ai-provider'?'AI 供应商密钥':k==='colab-signin'?'Colab 远端登录':'SSH 密码';
       for(const f of result.credentials?.failures||[])console.error(`未能从系统钥匙串删除${credLabel(f.kind)} ${f.id}：${f.error}`);
     }
   }

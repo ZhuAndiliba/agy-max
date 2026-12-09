@@ -13,7 +13,6 @@
     "native-inline-images.js",
     "prism-workbench.js",
     "native-chat-tree.js",
-    "native-beta-ai.js",
     "native-long-paste.js",
     "native-hd-image-paste.js",
     "native-queue-reorder.js",

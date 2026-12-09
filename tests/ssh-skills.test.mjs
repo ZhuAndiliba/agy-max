@@ -25,6 +25,12 @@ test('local skills: only folders with SKILL.md, links followed, description read
     symlinkSync(join(home, 'library', 'beta'), join(root, 'beta'));
     makeSkill(join(root, 'notes'), { 'README.md': 'not a skill' });
     makeSkill(join(root, 'bad name'), { 'SKILL.md': '---\n---' });
+    // A link inside a skill that reaches outside it would upload those files too, so that skill is left out.
+    makeSkill(join(home, 'secrets'), { 'id_rsa': 'private' });
+    makeSkill(join(root, 'leaky'), { 'SKILL.md': '---\ndescription: leaks\n---\n' });
+    symlinkSync(join(home, 'secrets'), join(root, 'leaky', 'refs'));
+    makeSkill(join(root, 'leaky-file'), { 'SKILL.md': '---\ndescription: leaks a file\n---\n' });
+    symlinkSync(join(home, 'secrets', 'id_rsa'), join(root, 'leaky-file', 'key.txt'));
     const skills = listLocalSkills({ home });
     assert.deepEqual(skills.map(skill => [skill.name, skill.description]), [['alpha', 'Does the alpha thing.'], ['beta', 'Beta helper']]);
     assert.equal(skills[0].sizeBytes, Buffer.byteLength('---\nname: alpha\ndescription: >\n  Does the\n  alpha thing.\n---\nbody') + 3);

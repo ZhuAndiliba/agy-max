@@ -26,7 +26,7 @@ test('add-server form requests skip the paste switch, and an unsafe jump host is
   const { tmpdir } = await import('node:os');
   const { registerModule } = await import('./service.mjs');
   const handlers = new Map();
-  const bus = { registerRpc: (_module, name, handler) => handlers.set(name, handler), on() {}, onUnload() {} };
+  const bus = { registerRpc: (_module, names, handler) => { for (const name of names instanceof Set ? names : [names]) handlers.set(name, handler); }, on() {}, onUnload() {} };
   const dataDir = mkdtempSync(join(tmpdir(), 'agy-ssh-service-'));
   try {
     await registerModule(bus, {
@@ -41,6 +41,8 @@ test('add-server form requests skip the paste switch, and an unsafe jump host is
     // Pasted commands stay switched off; the explicit form does not depend on that setting.
     await assert.rejects(() => handlers.get('ssh.installKey')(key, rpcCtx), /SSH 命令识别已关闭/);
     await assert.rejects(() => handlers.get('ssh.saveConfigHost')({ alias: 'gpu', host: '10.0.0.9' }, rpcCtx), /SSH 命令识别已关闭/);
+    // A server window cannot rewrite where this computer's ssh connections go.
+    await assert.rejects(() => handlers.get('ssh.saveConfigHost')({ alias: 'gpu', host: '10.0.0.9', source: 'form' }, { sshKind: 'ssh', resolveHost: async () => 'other' }), /只能在本机窗口/);
     // The jump host goes into ssh's arguments, so it is validated first; nothing is run or saved here.
     await assert.rejects(() => handlers.get('ssh.installKey')({ ...key, source: 'form', proxyJump: 'jump -oProxyCommand=evil' }, rpcCtx), /无效的 ProxyJump/);
     assert.equal(existsSync(join(dataDir, '.ssh')), false);
