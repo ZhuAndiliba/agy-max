@@ -500,6 +500,15 @@ test('sidebar-drawers renders Scheme B cards, supports all 5 i18n languages, tog
   assert.equal(foldCalls.at(-1).expandAll, true);
   assert.deepEqual(btwFoldCalls.at(-1), ['c-parent', false]);
 
+  // Verify light mode derives from host native theme CSS variables (Issue #120 warm beige light theme compatibility)
+  const lightBlock = drawersSource.match(/html\[\$\{ROOT_ATTR\}="1"\]\s*\{([\s\S]*?)\}/)?.[1] || '';
+  assert.match(lightBlock, /--agy-sb-canvas:\s*var\(--sidebar,/);
+  assert.match(lightBlock, /--agy-drawer-bg:\s*color-mix\(in srgb,\s*var\(--card,/);
+  assert.match(lightBlock, /--agy-drawer-border:\s*var\(--border,/);
+  assert.match(lightBlock, /--agy-proj-fg:\s*var\(--foreground,/);
+  assert.match(lightBlock, /--agy-folder-open:\s*var\(--primary,/);
+  assert.match(lightBlock, /--agy-row-sel-fg:\s*var\(--primary,/);
+
   // Clean teardown
   ctrl.dispose();
   assert.equal(doc.documentElement.getAttribute('data-agy-sidebar-drawers'), null);

@@ -9,7 +9,7 @@ import { readJsonSafe, writeJsonAtomic } from './window-relay.mjs';
 
 const execFileAsync = promisify(execFile);
 
-const UNSAFE_DISTRO_RE = /[\x00-\x1f\x7f`'"\\;$|&<>]/;
+const UNSAFE_DISTRO_RE = /^[-]|[\x00-\x1f\x7f`'"\\;$|&<>%^!()]/;
 const IGNORED_DISTRO_RE = /^(?:docker-desktop|docker-desktop-data|rancher-desktop|rancher-desktop-data)$/i;
 const RUNNING_STATE_RE = /^(?:running|正在运行|実行中|실행 중)$/i;
 const SAFE_LINUX_USER_RE = /^[a-zA-Z0-9._-]+$/;
@@ -270,7 +270,8 @@ export function createWslHosts({
     if (!supported) return [];
     const now = Date.now();
     if (!force && now < missingUntil) return [];
-    if (!force && cachedList && now - cachedAt < ttlMs) return cachedList;
+    const effectiveTtl = cachedList?.length ? ttlMs : Math.max(ttlMs, 60000);
+    if (!force && cachedList && now - cachedAt < effectiveTtl) return cachedList;
     try {
       const out = execSync(resolveWslExe(), ['-l', '-v'], {
         env: { ...env, WSL_UTF8: '1' },

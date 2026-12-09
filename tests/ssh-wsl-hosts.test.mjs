@@ -83,9 +83,32 @@ test('decodeWslOutput and parseWslListVerbose handle UTF-16LE, localized states,
     ['wsl-Arch', false, false]
   ]);
 
-  // Empty / error messages yield no distros
+  // Empty / error messages yield no distros; leading '-' and cmd/OpenSSH metacharacters are rejected
   assert.deepEqual(parseWslListVerbose('Windows Subsystem for Linux has no installed distributions.\r\n'), []);
   assert.equal(wslHostAlias('bad`name'), '');
+  assert.equal(wslHostAlias('-option-flag'), '');
+  assert.equal(wslHostAlias('bad%TEMP%'), '');
+  assert.equal(wslHostAlias('bad^caret'), '');
+
+  // Empty WSL list backs off to 60s TTL on background polls while refresh() forces immediate re-probe
+  const f = makeTempDir();
+  try {
+    let probes = 0;
+    const emptyWsl = createWslHosts({
+      home: f.home,
+      dataDir: f.dataDir,
+      platform: 'win32',
+      ttlMs: 10,
+      execSync: () => { probes++; return Buffer.from('Windows Subsystem for Linux has no installed distributions.\r\n', 'utf16le'); }
+    });
+    assert.deepEqual(emptyWsl.describe(), []);
+    assert.deepEqual(emptyWsl.describe(), []);
+    assert.equal(probes, 1, 'empty WSL result must stay cached under 60s backoff');
+    assert.deepEqual(emptyWsl.refresh(), []);
+    assert.equal(probes, 2, 'explicit refresh() bypasses empty backoff');
+  } finally {
+    f.clean();
+  }
 });
 
 test('WSL inspect, setup, and install scripts are valid POSIX sh', { skip: process.platform === 'win32' }, () => {
@@ -432,6 +455,14 @@ test('installSshd installs openssh-server on demand, surfaces needsWslSshd on sw
     );
     assert.equal(checkBefore.check.status, 'error');
     assert.equal(checkBefore.check.wslSshdMissing?.canAutoInstall, true);
+
+    const checkUnsupportedPm = await handlers.get('sshServers.')(
+      { method: 'sshServers.check', host: 'wsl-Custom' },
+      { sshKind: 'local', resolveHost: async () => '' }
+    );
+    assert.equal(checkUnsupportedPm.ok, true);
+    assert.equal(checkUnsupportedPm.check.status, 'error');
+    assert.equal(checkUnsupportedPm.check.wslSshdMissing?.canAutoInstall, false);
 
     await assert.rejects(
       () => handlers.get('sshTabs.')({ method: 'sshTabs.installWslSshd', host: 'wsl-Ubuntu-24.04' }, { sshKind: 'ssh', resolveHost: async () => 'prod' }),

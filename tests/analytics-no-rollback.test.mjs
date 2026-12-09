@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { usageDashboard } from '../lib/analytics.mjs';
+import { readDatabase } from '../lib/database.mjs';
 
 const varint = value => { const a = []; let n = BigInt(value); do { let b = Number(n & 127n); n >>= 7n; if (n) b |= 128; a.push(b); } while (n); return Buffer.from(a); };
 const integer = (n, value) => Buffer.concat([varint(n * 8), varint(value)]);
@@ -58,6 +59,35 @@ test('usageDashboard keeps the last good events when a .db is unreadable or the 
     unlinkSync(convDir);
     assert.equal(usageDashboard(root, { force: true }).totalRequests, 0);
     renameSync(parked, convDir);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('usageDashboard(force: true) skips aged cold databases with 0-byte .db-wal while refreshing non-empty .db-wal (#124)', () => {
+  const root = mkdtempSync(join(tmpdir(), 'agy-cold-wal-'));
+  const convDir = join(root, 'conversations');
+  mkdirSync(convDir, { recursive: true });
+  try {
+    const coldDb = writeConvDb(convDir, 'conv-cold', 'req-cold', 1735689600);
+    const liveDb = writeConvDb(convDir, 'conv-live', 'req-live', 1735689610);
+    writeFileSync(`${coldDb}-wal`, '');
+    writeFileSync(`${liveDb}-wal`, 'non-empty-wal-frame');
+    const twoDaysAgo = new Date(Date.now() - 48 * 3600_000);
+    for (const p of [coldDb, `${coldDb}-wal`, liveDb, `${liveDb}-wal`]) {
+      utimesSync(p, twoDaysAgo, twoDaysAgo);
+    }
+
+    // Seed dirCache and database.mjs cache with the aged stamps
+    assert.equal(usageDashboard(root, { force: true }).totalRequests, 2);
+    const coldCachedBefore = readDatabase(root, 'conv-cold');
+    const liveCachedBefore = readDatabase(root, 'conv-live');
+    assert.ok(coldCachedBefore && liveCachedBefore);
+
+    // Forced scan skips re-opening cold 0-byte .db-wal DB, but re-reads non-empty .db-wal DB
+    assert.equal(usageDashboard(root, { force: true }).totalRequests, 2);
+    assert.equal(readDatabase(root, 'conv-cold'), coldCachedBefore, 'aged 0-byte .db-wal must not trigger forced SQLite re-read');
+    assert.notEqual(readDatabase(root, 'conv-live'), liveCachedBefore, 'non-empty .db-wal must still force SQLite re-read');
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

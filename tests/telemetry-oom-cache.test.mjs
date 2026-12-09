@@ -611,6 +611,34 @@ test('native-panels preserves cached Progress/Overview/EventTable stats on _degr
   assert.ok(findByTestId(pDegraded, 'agy-progress-degraded'));
   assert.ok(collectText(pDegraded).includes('Step B'));
 
+  // 2b. Initial null Overview (before first dashboard response) renders loading placeholder instead of '0' (#124)
+  const expandTree = node => {
+    if (Array.isArray(node)) return node.map(expandTree);
+    if (!node || typeof node !== 'object') return node;
+    if (typeof node.type === 'function') return expandTree(node.type(node.props || {}));
+    return { ...node, children: Array.isArray(node.children) ? node.children.map(expandTree) : expandTree(node.children) };
+  };
+  states.length = 0;
+  idx = 0;
+  const pendingOv = panels.Overview({ dashboard: null, loading: false, loadError: '' });
+  const pendingMetrics = pendingOv.children.find(c => c?.props?.className === 'pt-metrics');
+  assert.ok(pendingMetrics);
+  for (const metric of pendingMetrics.children) {
+    assert.equal(metric.props.value, '…');
+    assert.equal(metric.props.detail?.props?.['data-testid'], 'agy-overview-loading-hint');
+  }
+  const distNode = expandTree(pendingOv.children.at(-1)?.children?.find(c => c?.type?.name === 'Distribution'));
+  assert.equal(findByTestId(distNode, 'agy-distribution-tokens-total')?.children?.[0], '…');
+  assert.equal(findByTestId(distNode, 'agy-distribution-cost-total')?.children?.[0], '…');
+
+  states.length = 0;
+  idx = 0;
+  const failedOv = panels.Overview({ dashboard: null, loading: false, loadError: 'RPC timeout' });
+  const failedMetrics = failedOv.children.find(c => c?.props?.className === 'pt-metrics');
+  for (const metric of failedMetrics.children) {
+    assert.equal(metric.props.value, '-');
+  }
+
   // 3. Cold empty _degraded Overview shows degraded banner and '-' instead of '0'
   states.length = 0;
   idx = 0;

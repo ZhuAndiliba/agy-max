@@ -361,14 +361,26 @@ export async function registerModule(bus, ctx) {
     if (request.method === 'sshServers.check') {
       const host = knownServer(request.host);
       if (!isUserConfigHost(host) && wslHosts.isHost(host)) {
-        const prepared = await wslHosts.prepareHost(host, { allowMissingSshd: true });
-        if (prepared?.needsSshdInstall) {
+        try {
+          const prepared = await wslHosts.prepareHost(host, { allowMissingSshd: true });
+          if (prepared?.needsSshdInstall) {
+            return {
+              ok: true,
+              check: {
+                status: 'error',
+                message: `WSL 发行版 ${prepared.needsSshdInstall.distro} 未安装 openssh-server`,
+                wslSshdMissing: prepared.needsSshdInstall,
+                at: Date.now()
+              }
+            };
+          }
+        } catch (err) {
           return {
             ok: true,
             check: {
               status: 'error',
-              message: `WSL 发行版 ${prepared.needsSshdInstall.distro} 未安装 openssh-server`,
-              wslSshdMissing: prepared.needsSshdInstall,
+              message: err?.message || String(err),
+              ...(err?.wslSshd ? { wslSshdMissing: err.wslSshd } : {}),
               at: Date.now()
             }
           };
