@@ -723,7 +723,9 @@ test('native-panels Page switches to and from 内存优化 without changing Page
   });
 
   const pageTree = renderComp('Page', panels.Page, {});
-  const PageContent = pageTree.children[0].type;
+  const scrollWrap = pageTree.children[0];
+  assert.equal(scrollWrap?.props?.className, 'pt-page-scroll');
+  const PageContent = scrollWrap.children[0].type;
 
   // Switching overview -> settings -> memory -> overview must keep PageContent's hook count constant
   const firstRender = renderComp('PageContent', PageContent, { active: true });
