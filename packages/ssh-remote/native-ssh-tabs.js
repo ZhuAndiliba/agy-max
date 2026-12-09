@@ -600,6 +600,19 @@
       emit();
     }
 
+    // A server never seen before shows its fingerprint; the password is sent only once the user accepts it.
+    async function confirmHostKey(entry) {
+      const uiText = env.uiText;
+      const probe = await env.request('ssh.hostKey', entry, 75000);
+      if (probe?.known) return '';
+      const ok = globalThis.confirm?.(uiText(
+        `第一次连接 ${entry.host}，它的服务器指纹是：\n\n${probe?.fingerprint}\n\n请和服务器提供方（云控制台或管理员）给的指纹核对，一致再点「确定」。确定后才会发送密码。`,
+        `First connection to ${entry.host}. Its host key fingerprint is:\n\n${probe?.fingerprint}\n\nCompare it with the one from your provider (cloud console or admin) and press OK only if they match. The password is sent only after that.`
+      )) === true;
+      if (!ok) throw new Error(uiText('已取消：没有确认服务器指纹，密码没有发送', 'Cancelled: the fingerprint was not confirmed, so the password was not sent'));
+      return probe.fingerprint;
+    }
+
     async function handleSwitch(targetHost, configFile = '', gpu) {
       const normTarget = String(targetHost || '').trim();
       const curHost = data.currentHost || currentSshHostFromWindow();
@@ -759,13 +772,9 @@
             let keyed = null;
             if (password) {
               // Used once to install Max's SSH key; never stored. Later setup (network, Node, Max) needs a password-free login.
-              keyed = await env.request('ssh.installKey', {
-                alias: parsedCmd.suggestedAlias,
-                host: parsedCmd.host,
-                user: parsedCmd.user,
-                port: parsedCmd.port || 22,
-                password
-              }, 60000).catch(err => {
+              const target = { alias: parsedCmd.suggestedAlias, host: parsedCmd.host, user: parsedCmd.user, port: parsedCmd.port || 22 };
+              const hostKeyFingerprint = await confirmHostKey(target);
+              keyed = await env.request('ssh.installKey', { ...target, password, hostKeyFingerprint }, 60000).catch(err => {
                 env.notify?.({ title: uiText('未能自动配置免密登录', 'Could not set up key login'), message: err?.message || '' });
                 return null;
               });
@@ -939,7 +948,10 @@
         setErrMsg('');
         try {
           const entry = { alias, host, user, port, proxyJump: form.jump, source: 'form' };
-          if (form.auth === 'password') await env.request('ssh.installKey', { ...entry, password: form.password }, 60000);
+          if (form.auth === 'password') {
+            const hostKeyFingerprint = await confirmHostKey(entry);
+            await env.request('ssh.installKey', { ...entry, password: form.password, hostKeyFingerprint }, 60000);
+          }
           else await env.request('ssh.saveConfigHost', { ...entry, identityFile: form.auth === 'key' ? form.keyPath.trim() : '' }, 10000);
           await refreshData();
           onClose();

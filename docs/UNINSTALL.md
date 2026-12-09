@@ -10,7 +10,7 @@
 
 1. `~/.gemini/`（Windows 为 `%USERPROFILE%\.gemini\`）下的插件目录、插件数据目录与 `config.json` / `hooks.json` 注册项；
 2. 启动入口的 `--remote-debugging-port=0` 本地调试参数（Windows 桌面/开始菜单/任务栏快捷方式 `.lnk`、macOS 的 `~/Applications/Antigravity (Max).app` 启动器、Linux 的 `~/.local/share/applications/antigravity.desktop`）；
-3. 你主动在本插件里保存过的多账号备份、SSH 密码或自定义 AI 供应商密钥（保存在 Windows 凭据管理器或 macOS 钥匙串中）。
+3. 你主动在本插件里保存过的多账号备份、SSH 密码或旧版本保存的自定义 AI 供应商密钥（保存在 Windows 凭据管理器或 macOS 钥匙串中）。
 
 运行自带卸载脚本会自动把以上内容全部清理或还原，并**完整保留你的原生聊天记录、工作区代码与你独立安装的其他插件**。
 

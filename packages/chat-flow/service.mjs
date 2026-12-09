@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createChatTreeStore, OUTSIDE_OF_PROJECT } from './conversation-tree-store.mjs';
@@ -14,20 +14,14 @@ export async function registerModule(bus, ctx) {
     { createPrismService },
     { readDatabase },
     proto,
-    { AI_PROTOCOLS, DEFAULT_BASE_URLS, listModels: listAiModels, testConnection: testAiConnection, validateAiEndpoint },
-    { createAiProvidersStore },
-    { createIntentPredictor },
-    { createCredentialVault }
+    { purgeSavedCredentials }
   ] = await Promise.all([
     importCoreLib('goals.mjs'),
     importCoreLib('session-parser.mjs'),
     importCoreLib('prism-service.mjs'),
     importCoreLib('database.mjs'),
     importCoreLib('protobuf.mjs'),
-    importCoreLib('ai-provider.mjs'),
-    importCoreLib('ai-providers-store.mjs'),
-    importCoreLib('intent-predictor.mjs'),
-    importCoreLib('credential-vault.mjs')
+    importCoreLib('ssh-uninstall-credentials.mjs')
   ]);
 
   const goals = createGoalsStore(ctx.dataDir);
@@ -45,124 +39,19 @@ export async function registerModule(bus, ctx) {
     }
   });
 
-  const secretVault = ctx.vault !== undefined ? ctx.vault : createCredentialVault({ home: ctx.home });
-  const aiProviders = ctx.aiProvidersStore || createAiProvidersStore(ctx.dataDir, { vault: secretVault });
-  const intentPredictor = ctx.intentPredictor || createIntentPredictor();
-  const aiProvider = {
-    validateAiEndpoint: ctx.aiProvider?.validateAiEndpoint || validateAiEndpoint,
-    listModels: ctx.aiProvider?.listModels || listAiModels,
-    testConnection: ctx.aiProvider?.testConnection || testAiConnection
-  };
-
-  const predictAbortsByClient = new Map();
-
-  const getClientMap = (outer, clientId = 'default') => {
-    const key = String(clientId || 'default');
-    let inner = outer.get(key);
-    if (!inner) {
-      inner = new Map();
-      outer.set(key, inner);
-    }
-    return inner;
-  };
-
-  const abortAllInOuter = outer => {
-    for (const inner of outer.values()) {
-      for (const ctrl of inner.values()) {
-        try { ctrl.abort(); } catch {}
-      }
-      inner.clear();
-    }
-    outer.clear();
-  };
-
-  const redactSecret = (msg, secret = '') => {
-    let text = typeof msg === 'string' ? msg : String(msg || '');
-    const key = typeof secret === 'string' ? secret.trim() : '';
-    if (key && key.length >= 4) text = text.split(key).join('[REDACTED]');
-    return text;
-  };
-
-  const resolveModelConfig = rawModelRef => {
-    const found = aiProviders.resolveModel(rawModelRef);
-    if (!found.ok) return { ok: false, code: found.code, error: found.error };
-    const endpoint = aiProvider.validateAiEndpoint({
-      protocol: found.protocol,
-      baseUrl: found.baseUrl,
-      apiKey: found.apiKey,
-      requireKeyForRemote: true
-    });
-    if (!endpoint.ok) return { ok: false, code: endpoint.code, error: endpoint.error };
-    const resolvedProtocol = endpoint.protocol || endpoint.provider || found.protocol;
-    return {
-      ok: true,
-      provider: resolvedProtocol,
-      protocol: resolvedProtocol,
-      baseUrl: endpoint.baseUrl || DEFAULT_BASE_URLS[resolvedProtocol] || found.baseUrl,
-      apiKey: found.apiKey,
-      thinking: found.thinking,
-      model: found.model
-    };
-  };
-
-  const resolveProviderEndpoint = request => {
-    const providerId = typeof request?.providerId === 'string' ? request.providerId.trim() : '';
-    let protocol;
-    let baseUrl;
-    let apiKey;
-    let savedOrigin;
-    let savedThinking = 'default';
-    if (providerId) {
-      const saved = aiProviders.get(providerId);
-      if (!saved) return { ok: false, code: 'provider-not-found', error: `AI provider not found: ${providerId}` };
-      protocol = (typeof request.protocol === 'string' && request.protocol.trim())
-        ? request.protocol
-        : ((typeof request.provider === 'string' && request.provider.trim()) ? request.provider : saved.protocol);
-      baseUrl = request.baseUrl !== undefined ? request.baseUrl : saved.baseUrl;
-      apiKey = request.apiKey !== undefined ? request.apiKey : saved.apiKey;
-      if (saved.apiKey && request.apiKey === undefined) savedOrigin = new URL(saved.baseUrl).origin;
-      savedThinking = saved.thinking === 'off' ? 'off' : 'default';
-    } else {
-      protocol = request?.protocol || request?.provider || '';
-      baseUrl = request?.baseUrl;
-      apiKey = typeof request?.apiKey === 'string' ? request.apiKey : '';
-    }
-    const thinking = request?.thinking === 'off' || request?.thinking === 'default' ? request.thinking : savedThinking;
-    const cleanKey = typeof apiKey === 'string' ? apiKey.trim() : '';
-    const endpoint = aiProvider.validateAiEndpoint({
-      protocol,
-      baseUrl,
-      apiKey: cleanKey,
-      requireKeyForRemote: true
-    });
-    if (!endpoint.ok) return { ok: false, code: endpoint.code, error: endpoint.error };
-    if (savedOrigin && new URL(endpoint.baseUrl || baseUrl).origin !== savedOrigin) {
-      return { ok: false, code: 'key-origin-changed', error: '供应商地址已更换，请重新输入密钥' };
-    }
-    const resolvedProtocol = endpoint.protocol || endpoint.provider || (AI_PROTOCOLS.includes(String(protocol).trim().toLowerCase()) ? String(protocol).trim().toLowerCase() : '');
-    return {
-      ok: true,
-      provider: resolvedProtocol,
-      protocol: resolvedProtocol,
-      baseUrl: endpoint.baseUrl || DEFAULT_BASE_URLS[resolvedProtocol] || '',
-      apiKey: cleanKey,
-      thinking
-    };
-  };
-
-  bus.on('settings.changed', 'chat-flow', (nextSettings, { prev, patch } = {}) => {
-    if (!nextSettings?.enabled) {
-      abortAllInOuter(predictAbortsByClient);
-      return nextSettings;
-    }
-    if (!nextSettings.betaComposerPredict && (prev?.betaComposerPredict || patch?.betaComposerPredict === false)) {
-      abortAllInOuter(predictAbortsByClient);
-    }
-    return nextSettings;
-  });
+  // Custom AI providers were removed: drop their saved keys and index once; keep the index if a key can't be deleted.
+  const legacyProvidersFile = join(ctx.dataDir, 'ai-providers.json');
+  if (existsSync(legacyProvidersFile)) {
+    try {
+      const raw = JSON.parse(readFileSync(legacyProvidersFile, 'utf8').replace(/^\uFEFF/, ''));
+      const list = Array.isArray(raw) ? raw : raw?.providers;
+      const ids = (Array.isArray(list) ? list : []).filter(p => p?.keyInVault && typeof p.id === 'string' && p.id).map(p => p.id);
+      const { failures } = await purgeSavedCredentials({ aiProviders: ids }, { secretsVault: ctx.vault || undefined, home: ctx.home });
+      if (!failures.length) rmSync(legacyProvidersFile, { force: true });
+    } catch { /* Retried on the next start; uninstall also cleans it. */ }
+  }
 
   bus.onUnload('chat-flow', () => {
-    abortAllInOuter(predictAbortsByClient);
     docUploads.dispose();
     hdImages.dispose();
     oversizedPastes.dispose();
@@ -289,202 +178,6 @@ export async function registerModule(bus, ctx) {
     if (request.method === 'chatFlow.beginPasteText') return oversizedPastes.begin(request, rpcCtx);
     if (request.method === 'chatFlow.appendPasteTextChunk') return oversizedPastes.append(request, rpcCtx);
     return oversizedPastes.save(request, rpcCtx);
-  });
-
-  bus.registerRpc('chat-flow', new Set([
-    'beta.ensureLoaded',
-    'beta.providersList', 'beta.providerSave', 'beta.providerDelete', 'beta.aiListModels', 'beta.aiTest',
-    'beta.predictIntent', 'beta.abortPredict'
-  ]), async (request, rpcCtx = {}) => {
-    const clientKey = rpcCtx.clientId || 'default';
-    const clientPredictAborts = getClientMap(predictAbortsByClient, clientKey);
-
-    const registerClientAbort = (map, reqId) => {
-      const prevCtrl = map.get(reqId);
-      if (prevCtrl) { try { prevCtrl.abort(); } catch {} map.delete(reqId); }
-      const ctrl = new AbortController();
-      let onClientAbort = null;
-      if (rpcCtx.clientSignal) {
-        if (rpcCtx.clientSignal.aborted) {
-          ctrl.abort(rpcCtx.clientSignal.reason);
-        } else {
-          onClientAbort = () => { try { ctrl.abort(rpcCtx.clientSignal.reason); } catch {} };
-          rpcCtx.clientSignal.addEventListener('abort', onClientAbort, { once: true });
-        }
-      }
-      map.set(reqId, ctrl);
-      const release = () => {
-        if (onClientAbort && rpcCtx.clientSignal) {
-          rpcCtx.clientSignal.removeEventListener('abort', onClientAbort);
-        }
-        if (map.get(reqId) === ctrl) map.delete(reqId);
-      };
-      return { ctrl, release };
-    };
-
-    if (request.method === 'beta.ensureLoaded') {
-      const customModDir = typeof rpcCtx.resolveModuleDir === 'function' ? rpcCtx.resolveModuleDir('chat-flow') : '';
-      const candidates = [
-        customModDir ? join(customModDir, 'native-beta-ai.js') : '',
-        join(ctx.pluginRoot, 'packages', 'chat-flow', 'native-beta-ai.js'),
-        join(ctx.pluginRoot, 'lib', 'native-beta-ai.js')
-      ].filter(Boolean);
-      const betaPath = candidates.find(p => existsSync(p));
-      if (!betaPath) throw new Error('未找到 native-beta-ai.js 模块脚本');
-      if (typeof rpcCtx.pushClientEval === 'function') {
-        const betaCode = readFileSync(betaPath, 'utf8');
-        const evalRes = await rpcCtx.pushClientEval(`if(!globalThis.__agyBetaAi){\n${betaCode}\n}true;`, { returnByValue: true });
-        if (evalRes?.exceptionDetails) {
-          throw new Error(evalRes.exceptionDetails.exception?.description || evalRes.exceptionDetails.text || '加载 AI 增强模块失败');
-        }
-      }
-      return { ok: true };
-    }
-
-    if (request.method === 'beta.providersList') {
-      return { ok: true, providers: aiProviders.list() };
-    }
-
-    if (request.method === 'beta.providerSave') {
-      const input = request.provider && typeof request.provider === 'object' && !Array.isArray(request.provider)
-        ? request.provider
-        : { ...request, id: typeof request.providerId === 'string' ? request.providerId : '' };
-      const saved = aiProviders.upsert(input);
-      if (saved.ok) {
-        try { intentPredictor.purgeCache(); } catch {}
-      }
-      return saved.ok
-        ? { ok: true, provider: saved.provider, providers: saved.providers }
-        : { ok: false, code: saved.code, error: saved.error };
-    }
-
-    if (request.method === 'beta.providerDelete') {
-      const targetId = typeof request.providerId === 'string'
-        ? request.providerId.trim()
-        : (typeof request.id === 'string' ? request.id.trim() : '');
-      const removedRes = aiProviders.remove(targetId);
-      if (!removedRes.ok) return removedRes;
-      let currentSettings = ctx.settings.get();
-      if (removedRes.removed && targetId) {
-        try { intentPredictor.purgeCache(); } catch {}
-        const prefix = `${targetId}::`;
-        const patch = {};
-        for (const key of ['betaAiModel', 'betaAiPredictModel']) {
-          if (typeof currentSettings[key] === 'string' && currentSettings[key].startsWith(prefix)) {
-            patch[key] = '';
-          }
-        }
-        if (Object.keys(patch).length > 0) {
-          currentSettings = ctx.settings.set(patch);
-        }
-      }
-      return {
-        ok: true,
-        removed: Boolean(removedRes.removed),
-        providers: removedRes.providers,
-        settings: currentSettings
-      };
-    }
-
-    if (request.method === 'beta.aiListModels') {
-      const resolved = resolveProviderEndpoint(request);
-      if (!resolved.ok) return { ok: false, models: [], code: resolved.code, error: resolved.error };
-      const listed = await aiProvider.listModels({
-        protocol: resolved.protocol,
-        provider: resolved.protocol,
-        baseUrl: resolved.baseUrl,
-        apiKey: resolved.apiKey,
-        home: ctx.home,
-        dataDir: ctx.dataDir
-      });
-      return {
-        ok: Boolean(listed?.ok),
-        models: Array.isArray(listed?.models) ? listed.models : [],
-        ...(listed?.ok ? {} : { code: listed?.code, error: redactSecret(listed?.error || '获取模型列表失败', resolved.apiKey) })
-      };
-    }
-
-    if (request.method === 'beta.aiTest') {
-      const rawModel = typeof request.model === 'string' ? request.model.trim() : '';
-      const useModelRef = !request.providerId && !request.protocol && !request.provider && rawModel.includes('::');
-      const resolved = useModelRef ? resolveModelConfig(rawModel) : resolveProviderEndpoint(request);
-      if (!resolved.ok) {
-        return { ok: false, latencyMs: 0, model: '', code: resolved.code, error: resolved.error };
-      }
-      const targetModel = useModelRef ? resolved.model : rawModel;
-      const tested = await aiProvider.testConnection({
-        protocol: resolved.protocol,
-        provider: resolved.protocol,
-        baseUrl: resolved.baseUrl,
-        model: targetModel,
-        thinking: resolved.thinking,
-        apiKey: resolved.apiKey,
-        home: ctx.home,
-        dataDir: ctx.dataDir
-      });
-      return {
-        ok: Boolean(tested?.ok),
-        latencyMs: Number(tested?.latencyMs) || 0,
-        model: typeof tested?.model === 'string' ? tested.model : targetModel,
-        ...(tested?.ok ? {} : { code: tested?.code, error: redactSecret(tested?.error || '连通性测试失败', resolved.apiKey) })
-      };
-    }
-
-    if (request.method === 'beta.predictIntent') {
-      const cur = ctx.settings.get();
-      if (cur.betaComposerPredict !== true) {
-        return { ok: false, suggestion: '', skipped: true, code: 'disabled', error: '输入框意图预测未启用' };
-      }
-      const reqId = typeof request.reqId === 'string' && request.reqId.trim() ? request.reqId.trim() : `pr-${Date.now()}`;
-      const aiModelRef = (cur.betaAiPredictModel || cur.betaAiModel || '').trim();
-      const resolved = resolveModelConfig(aiModelRef);
-      if (!resolved.ok) {
-        return { ok: false, suggestion: '', skipped: true, code: resolved.code, error: resolved.error };
-      }
-      const { ctrl, release } = registerClientAbort(clientPredictAborts, reqId);
-      try {
-        const res = await intentPredictor.predict({
-          conversationId: typeof request.conversationId === 'string' ? request.conversationId : '',
-          turnId: typeof request.turnId === 'string' ? request.turnId : '',
-          turns: Array.isArray(request.turns) ? request.turns : [],
-          language: typeof request.language === 'string' ? request.language : '',
-          aiConfig: {
-            provider: resolved.protocol,
-            baseUrl: resolved.baseUrl,
-            model: resolved.model,
-            apiKey: resolved.apiKey,
-            thinking: resolved.thinking
-          },
-          home: ctx.home,
-          dataDir: ctx.dataDir,
-          signal: ctrl.signal
-        });
-        return {
-          ok: Boolean(res?.ok),
-          suggestion: typeof res?.suggestion === 'string' ? res.suggestion : '',
-          skipped: Boolean(res?.skipped),
-          ...(res?.cached ? { cached: true } : {}),
-          ...(res?.aborted ? { aborted: true } : {}),
-          ...(!res?.ok && res?.error ? { code: res.code, error: redactSecret(res.error, resolved.apiKey) } : {})
-        };
-      } finally {
-        release();
-      }
-    }
-
-    if (request.method === 'beta.abortPredict') {
-      const reqId = typeof request.reqId === 'string' ? request.reqId.trim() : '';
-      let aborted = false;
-      if (reqId && clientPredictAborts.has(reqId)) {
-        const ctrl = clientPredictAborts.get(reqId);
-        clientPredictAborts.delete(reqId);
-        try { ctrl.abort(); } catch {}
-        aborted = true;
-      }
-      return { ok: true, aborted };
-    }
-
-    throw new Error('不支持的操作');
   });
 
   bus.registerRpc('chat-flow', new Set([

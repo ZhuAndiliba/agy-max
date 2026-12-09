@@ -85,6 +85,43 @@ test('accountBucketStatus and countdowns work accurately without middle dots', (
   assert.equal(accountInitials({ name: 'Alice Chen', alias: '主力', email: 'alice@example.com' }), 'A');
 });
 
+test('switching checks who is really signed in before skipping the write or overwriting a backup', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'agy-accounts-identity-'));
+  const vault = createFakeVault({ 'gemini:antigravity': 'alpha@example.com|t1' });
+  const inspectSlot = vault.inspect.bind(vault);
+  // Tokens written as "email|secret" reveal their owner; anything else is opaque.
+  vault.inspect = target => {
+    const info = inspectSlot(target);
+    const value = String(vault.slots.get(target) || '');
+    return info.exists && value.includes('|') ? { ...info, email: value.split('|')[0] } : info;
+  };
+  try {
+    const store = createAccountsStore(dir, { now: () => 1_700_000_000_000, vault, relaunch: () => {} });
+    const alphaId = store.syncActive({ email: 'alpha@example.com' }).activeId;
+    store.prepareAdd({});
+    vault.slots.set('gemini:antigravity', 'beta@example.com|t1');
+    const betaId = store.syncActive({ email: 'beta@example.com' }).activeId;
+    store.switchAccount(alphaId);
+    store.syncActive({ email: 'alpha@example.com' });
+
+    // Beta signs in outside Max while Max still records alpha as active.
+    vault.slots.set('gemini:antigravity', 'beta@example.com|t2');
+    const res = store.switchAccount(alphaId);
+    assert.notEqual(res.unchanged, true);
+    assert.equal(vault.slots.get('gemini:antigravity'), 'alpha@example.com|t1');
+    assert.equal(vault.slots.get(`agy-powertools:account:${betaId}`), 'beta@example.com|t2', 'the outside sign-in is kept for its owner');
+    store.syncActive({ email: 'alpha@example.com' });
+    assert.equal(store.switchAccount(alphaId).unchanged, true);
+
+    // A sign-in that names nobody must not replace alpha's named backup.
+    vault.slots.set('gemini:antigravity', 'opaque-token');
+    assert.throws(() => store.switchAccount(betaId), /无法确认当前登录/);
+    assert.equal(vault.slots.get(`agy-powertools:account:${alphaId}`), 'alpha@example.com|t1');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('createAccountsStore strips legacy preview seeds, syncs real avatars/profiles, backs up credentials, and switches', () => {
   const dir = mkdtempSync(join(tmpdir(), 'agy-accounts-v2-'));
   let clock = 1_700_000_000_000;

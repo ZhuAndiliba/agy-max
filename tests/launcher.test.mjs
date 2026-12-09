@@ -253,6 +253,20 @@ test('executable discovery, post-update prompt guards, and relaunch scheduling p
   }
 });
 
+test('PowerShell commands keep paths with curly apostrophes inside their quotes', () => {
+  const root = mkdtempSync(join(tmpdir(), 'agy-ps-quote-'));
+  try {
+    const appRoot = join(root, 'O\u2019Brien', 'Programs', 'antigravity');
+    mkdirSync(join(appRoot, 'resources', 'bin'), { recursive: true });
+    const exe = join(appRoot, 'Antigravity.exe');
+    writeFileSync(exe, '');
+    const command = manualLaunchCommand({ platform: 'win32', env: {}, home: root, dataDir: join(root, 'data'), execPath: exe });
+    assert.equal(command, `& '${exe.replace(/\u2019/g, '\u2019\u2019')}' --remote-debugging-port=0`);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('postUpdateMode supports silent suppression, zero-popup auto relaunch, and cancellable prompt dialogs', () => {
   const root = mkdtempSync(join(tmpdir(), 'agy-post-update-mode-'));
   try {
@@ -369,6 +383,26 @@ test('postUpdateMode supports silent suppression, zero-popup auto relaunch, and 
     assert.equal(killed, true);
     exitHandler?.(10);
     assert.equal(relaunchCalls, 2, 'Canceled prompt must not relaunch on exit');
+
+    // 4. a dialog that fails to start (e.g. no powershell.exe under WSL) must not crash the sidecar
+    let dialog = null;
+    const failedRes = maybePromptPostUpdateRelaunch({
+      dataDir,
+      installDir,
+      platform: 'win32',
+      home: root,
+      now: Date.now() + 200 * 60 * 1000,
+      env: { ANTIGRAVITY_LS_ADDRESS: '127.0.0.1:5004', ANTIGRAVITY_AGENTAPI_EXE: lsExe },
+      relaunch() { relaunchCalls++; return { scheduled: true }; },
+      spawnProcess() {
+        dialog = Object.assign(new EventEmitter(), { kill() {}, unref() {} });
+        return dialog;
+      }
+    });
+    assert.equal(failedRes.prompted, true);
+    assert.doesNotThrow(() => dialog.emit('error', new Error('spawn powershell.exe ENOENT')));
+    dialog.emit('exit', 10);
+    assert.equal(relaunchCalls, 2, 'a dialog that never opened must not relaunch');
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

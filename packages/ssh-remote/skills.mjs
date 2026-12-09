@@ -2,7 +2,7 @@ import { execFile, spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
 import { unreachableError } from './remote-max.mjs';
@@ -16,8 +16,15 @@ const sha256 = data => createHash('sha256').update(data).digest('hex');
 function digestSkill(root, name) {
   const files = [];
   const ancestors = new Set();
+  const skillReal = realpathSync(join(root, name));
+  // The skill itself may be a link into a library, but nothing inside it may reach outside it: those files would be uploaded too.
+  const inside = path => {
+    const real = realpathSync(join(root, path));
+    if (real !== skillReal && !real.startsWith(skillReal + sep)) throw new Error('Skill links to files outside its folder');
+    return real;
+  };
   const walk = rel => {
-    const real = realpathSync(join(root, rel));
+    const real = inside(rel);
     if (ancestors.has(real)) throw new Error('Skill contains a circular directory link');
     ancestors.add(real);
     for (const entry of readdirSync(join(root, rel))) {
@@ -25,7 +32,7 @@ function digestSkill(root, name) {
       let st;
       try { st = statSync(join(root, path)); } catch { continue; }
       if (st.isDirectory()) walk(path);
-      else if (st.isFile()) files.push({ path, size: st.size });
+      else if (st.isFile()) { inside(path); files.push({ path, size: st.size }); }
     }
     ancestors.delete(real);
   };

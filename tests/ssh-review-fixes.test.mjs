@@ -38,8 +38,9 @@ test('full CLI uninstall removes saved account backups, legacy SSH passwords, an
         { id: 'prov_local', keyInVault: false }
       ]
     }));
+    writeFileSync(join(tmp, 'colab-hosts.json'), JSON.stringify({ hosts: [{ alias: 'gpu-a', gpu: 'A100', keepSignIn: true }] }));
     const ids = collectSavedCredentialIds(tmp);
-    assert.deepEqual(ids, { accounts: ['a1', 'a2'], sshHosts: ['host-1', 'host-2'], aiProviders: ['prov_1', 'prov_2'] });
+    assert.deepEqual(ids, { accounts: ['a1', 'a2'], sshHosts: ['host-1', 'host-2'], aiProviders: ['prov_1', 'prov_2'], colabSignIns: ['gpu-a'] });
 
     const gone = [];
     const accountsVault = {
@@ -48,13 +49,13 @@ test('full CLI uninstall removes saved account backups, legacy SSH passwords, an
     };
     const sshVault = { removePassword: id => (id === 'host-2' ? { ok: false, error: 'denied' } : (gone.push(id), { ok: true })) };
     const res = await purgeSavedCredentials(ids, { accountsVault, sshVault });
-    assert.deepEqual(gone, ['a1', 'host-1', 'ai-provider:prov_1']);
-    assert.equal(res.removed, 3);
+    assert.deepEqual(gone, ['a1', 'host-1', 'ai-provider:prov_1', 'colab-signin:gpu-a']);
+    assert.equal(res.removed, 4);
     assert.deepEqual(
       res.failures.map(x => `${x.kind}:${x.id}:${x.error}`),
       ['account:a2:locked', 'ssh-host:host-2:denied', 'ai-provider:prov_2:vault busy']
     );
 
-    assert.deepEqual(collectSavedCredentialIds(join(tmp, 'nothing-here')), { accounts: [], sshHosts: [], aiProviders: [] });
+    assert.deepEqual(collectSavedCredentialIds(join(tmp, 'nothing-here')), { accounts: [], sshHosts: [], aiProviders: [], colabSignIns: [] });
   } finally { rmSync(tmp, { recursive: true, force: true }); }
 });

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { nativeSource } from '../lib/native-host.mjs';
@@ -19,6 +19,13 @@ test('legacy theme choices survive upgrades, settings imports and module snapsho
     assert.equal(store.set({ themePalette: legacy }).themePalette, current);
     assert.equal(JSON.parse(readFileSync(file)).themePalette, current);
   }
+});
+
+test('settings.json is readable only by its owner because the proxy URL may hold a sign-in', { skip: process.platform === 'win32' }, t => {
+  const dir = mkdtempSync(join(tmpdir(), 'agy-settings-mode-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  createSettingsStore(dir).set({ proxyUrl: 'http://user:secret@127.0.0.1:7897' });
+  assert.equal(statSync(join(dir, 'settings.json')).mode & 0o777, 0o600);
 });
 
 test('settings persist, merge safely, and reject unknown options without changing saved data', () => {
@@ -137,41 +144,35 @@ test('settings persist, merge safely, and reject unknown options without changin
     assert.equal(store.get().composerIndicatorCompact, false);
     assert.equal(store.get().composerQuota, true);
     assert.equal(store.get().composerQuotaWindow, 'auto');
-    assert.equal(store.get().betaComposerPredict, false);
+    assert.equal(Object.hasOwn(store.get(), 'betaComposerPredict'), false);
     store.set({
       pinOverview: true,
       composerIndicatorTone: 'muted',
       composerIndicatorCompact: true,
       composerQuota: false,
-      composerQuotaWindow: 'weekly',
-      betaComposerPredict: true,
-      betaAiModel: ' prov_1::gpt-4o-mini ',
-      betaAiPredictModel: 'prov_1::claude-3-5-haiku'
+      composerQuotaWindow: 'weekly'
     });
     assert.equal(store.get().pinOverview, true);
     assert.equal(store.get().composerIndicatorTone, 'muted');
     assert.equal(store.get().composerIndicatorCompact, true);
     assert.equal(store.get().composerQuota, false);
     assert.equal(store.get().composerQuotaWindow, 'weekly');
-    assert.equal(store.get().betaAiModel, 'prov_1::gpt-4o-mini');
     store.set(DEFAULT_SETTINGS);
     const before = readFileSync(join(directory, 'settings.json'), 'utf8');
-    for (const value of [{ compact: 'false' }, { userBubbleTint: 'yes' }, { userBubblePreset: 'neon' }, { userBubbleColor: 'red' }, { userBubbleColor: '#123;color:red' }, { composerIndicatorTone: 'rainbow' }, { composerQuotaWindow: '1d' }, { betaComposerPredict: 'yes' }, { betaAiModel: 'bad\nmodel' }, { composerQuotaHalo: true }, { composerQuotaHaloWindow: 'auto' }, { unknown: true }, { toString: false }, {language:'invalid'}, {overviewRange:'custom'}, {overviewRange:'invalid'}, {accountViewMode:'grid'}, {accountQuotaWindow:'1h'}, {proxyUrl:'ftp://127.0.0.1:21'}, {proxyUrl:'http://127.0.0.1:7897;calc'}, {proxyBypass:'localhost"bad'}, {contextLimit:999999}, []]) assert.throws(() => store.set(value), /设置/);
+    for (const value of [{ compact: 'false' }, { userBubbleTint: 'yes' }, { userBubblePreset: 'neon' }, { userBubbleColor: 'red' }, { userBubbleColor: '#123;color:red' }, { composerIndicatorTone: 'rainbow' }, { composerQuotaWindow: '1d' }, { betaComposerPredict: true }, { betaAiModel: 'prov_1::gpt-4o-mini' }, { composerQuotaHalo: true }, { composerQuotaHaloWindow: 'auto' }, { unknown: true }, { toString: false }, {language:'invalid'}, {overviewRange:'custom'}, {overviewRange:'invalid'}, {accountViewMode:'grid'}, {accountQuotaWindow:'1h'}, {proxyUrl:'ftp://127.0.0.1:21'}, {proxyUrl:'http://127.0.0.1:7897;calc'}, {proxyBypass:'localhost"bad'}, {contextLimit:999999}, []]) assert.throws(() => store.set(value), /设置/);
     assert.equal(readFileSync(join(directory, 'settings.json'), 'utf8'), before);
     store.set(DEFAULT_SETTINGS); assert.deepEqual(store.get(), DEFAULT_SETTINGS);
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
 
-test('old chat translation settings are ignored without losing the prediction model or marketplace localization', t => {
+test('retired translation and prediction settings are ignored without losing marketplace localization', t => {
   const dir = mkdtempSync(join(tmpdir(), 'agy-retired-translation-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const legacy = { thoughtTranslate: 'ai', thoughtCustomPrompt: 'old', betaThinkingTranslate: true, betaActivityTranslate: true, betaAiTranslateModel: 'old::model' };
-  writeFileSync(join(dir, 'settings.json'), JSON.stringify({ ...legacy, betaComposerPredict: true, betaAiPredictModel: 'keep::fast', marketplaceTranslate: true }));
+  const legacy = { thoughtTranslate: 'ai', thoughtCustomPrompt: 'old', betaThinkingTranslate: true, betaActivityTranslate: true, betaAiTranslateModel: 'old::model', betaComposerPredict: true, betaAiModel: 'p::m', betaAiPredictModel: 'keep::fast' };
+  writeFileSync(join(dir, 'settings.json'), JSON.stringify({ ...legacy, marketplaceTranslate: true }));
   const store = createSettingsStore(dir);
   const current = store.get();
   for (const key of Object.keys(legacy)) assert.ok(!Object.hasOwn(current, key), key);
-  assert.equal(current.betaComposerPredict, true);
-  assert.equal(current.betaAiPredictModel, 'keep::fast');
   assert.equal(current.marketplaceTranslate, true);
   assert.throws(() => store.set({ betaThinkingTranslate: true }), /设置/);
 });

@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createEgressTunnels, isPrivateAddress, startEgressProxy } from '../packages/ssh-remote/remote-egress.mjs';
 import { REMOTE_PREP_SCRIPT, unreachableError } from '../packages/ssh-remote/remote-max.mjs';
-import { installSshKey } from '../packages/ssh-remote/ssh-key.mjs';
+import { installSshKey, probeHostKey } from '../packages/ssh-remote/ssh-key.mjs';
 import { createSshTabsStore, createWindowRelay } from '../packages/ssh-remote/window-relay.mjs';
 import { validateSshDestination } from '../lib/ssh-remote.mjs';
 
@@ -100,7 +100,7 @@ test('installing the SSH key creates .ssh on first use and keeps the password ou
       }
     });
     assert.equal(result.identityFile, join(home, '.ssh', 'agy-max_ed25519'));
-    const sshCall = calls.find(call => call.bin === 'ssh');
+    const sshCall = calls.find(call => call.bin === 'ssh' && call.env);
     assert.equal(sshCall.env.AGY_MAX_SSH_PASSWORD, 's3cr3t pass');
     assert.equal(sshCall.env.SSH_ASKPASS_REQUIRE, 'force');
     assert.equal(sshCall.askpassExists, true);
@@ -108,6 +108,50 @@ test('installing the SSH key creates .ssh on first use and keeps the password ou
     assert.equal(calls.some(call => call.args.join(' ').includes('s3cr3t')), false);
     assert.ok(sshCall.args.at(-1).includes('ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample antigravity-max'));
     await assert.rejects(installSshKey({ home, targetArgs: [], password: 'a\nb', execute: async () => ({}) }), /密码格式无效/);
+  } finally { rmSync(home, { recursive: true, force: true }); }
+});
+
+test('a new server shows its fingerprint first; the password goes only to the confirmed key, which is then remembered', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'agy-hostkey-'));
+  let hostState = 'unknown';
+  const calls = [];
+  const execute = async (bin, args, opts = {}) => {
+    calls.push({ bin, args, password: opts.env?.AGY_MAX_SSH_PASSWORD });
+    if (bin === 'ssh-keygen' && args[0] === '-lf') return { stdout: '256 SHA256:Abc123+/x root@gpu.example (ED25519)\n' };
+    if (bin === 'ssh-keygen') {
+      const file = args[args.indexOf('-f') + 1];
+      writeFileSync(file, 'private');
+      writeFileSync(`${file}.pub`, 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample antigravity-max\n');
+      return { stdout: '' };
+    }
+    if (opts.env?.AGY_MAX_SSH_PASSWORD) return { stdout: '' };
+    if (args.includes('StrictHostKeyChecking=accept-new')) {
+      writeFileSync(args.find(arg => arg.startsWith('UserKnownHostsFile=')).slice('UserKnownHostsFile='.length).replace(/^"|"$/g, ''), 'root@gpu.example ssh-ed25519 AAAAHOSTKEY\n');
+      throw Object.assign(Error('exit 255'), { stderr: 'Permission denied (publickey,password).' });
+    }
+    if (hostState === 'unknown') throw Object.assign(Error('exit 255'), { stderr: 'No ED25519 host key is known for root@gpu.example and you have requested strict checking.\r\nHost key verification failed.\r\n' });
+    if (hostState === 'changed') throw Object.assign(Error('exit 255'), { stderr: '@@@ WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED! @@@\nHost key verification failed.' });
+    throw Object.assign(Error('exit 255'), { stderr: 'root@root@gpu.example: Permission denied (publickey,password).' });
+  };
+  const install = hostKeyFingerprint => installSshKey({ home, platform: 'linux', targetArgs: ['--', 'root@gpu.example'], password: 'pw', hostKeyFingerprint, execute });
+  const sentPassword = () => calls.some(call => call.password);
+  try {
+    assert.deepEqual(await probeHostKey({ platform: 'linux', targetArgs: ['--', 'root@gpu.example'], execute }), { known: false, fingerprint: 'SHA256:Abc123+/x (ED25519)' });
+    await assert.rejects(install(''), /请先确认服务器指纹/);
+    await assert.rejects(install('SHA256:Other (ED25519)'), /不一致/);
+    assert.equal(sentPassword(), false, 'no password before the fingerprint matches');
+    await install('SHA256:Abc123+/x (ED25519)');
+    const sent = calls.find(call => call.password);
+    assert.ok(sent.args.includes('StrictHostKeyChecking=yes'));
+    assert.ok(sent.args.some(arg => arg.startsWith('UserKnownHostsFile=')), 'the password login trusts only the confirmed key');
+    assert.match(readFileSync(join(home, '.ssh', 'known_hosts'), 'utf8'), /^root@gpu\.example ssh-ed25519 AAAAHOSTKEY\n$/);
+
+    hostState = 'known';
+    assert.deepEqual(await probeHostKey({ platform: 'linux', targetArgs: ['--', 'root@gpu.example'], execute }), { known: true, fingerprint: '' });
+    hostState = 'changed';
+    calls.length = 0;
+    await assert.rejects(install('SHA256:Abc123+/x (ED25519)'), /指纹和以前记录的不一样/);
+    assert.equal(sentPassword(), false);
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
 
@@ -160,6 +204,7 @@ test('new connections prepare the network first, and servers started without the
   const root = mkdtempSync(join(tmpdir(), 'agy-egress-relay-'));
   try {
     const order = [];
+    const connects = [];
     let windows = [{ targetId: 'local', sshHost: '', sshKind: 'local' }];
     const hubWindows = {
       list: () => windows,
@@ -168,6 +213,7 @@ test('new connections prepare the network first, and servers started without the
       evalIn: async (targetId, expr) => {
         if (expr.includes('sshRemote?.connect')) {
           order.push('connect');
+          connects.push(expr);
           windows = [...windows.filter(w => w.sshHost !== 'gpu'), { targetId: `gpu-${order.length}`, sshHost: 'gpu', sshKind: 'ssh' }];
           return { ok: true };
         }
@@ -184,8 +230,10 @@ test('new connections prepare the network first, and servers started without the
       restartStaleServer: async () => { order.push('restart'); },
       syncRemote: async () => { order.push('sync'); return {}; }
     });
-    await relay.switchTo({ sourceTargetId: 'local', callerHost: '', targetHost: 'gpu' });
+    // A config path from the window is ignored: ssh -F would run whatever that file says.
+    await relay.switchTo({ sourceTargetId: 'local', callerHost: '', targetHost: 'gpu', configFile: join(root, 'evil.conf') });
     assert.deepEqual(order, ['prepare', 'connect']);
+    assert.equal(connects.some(expr => expr.includes('evil.conf')), false);
 
     order.length = 0;
     prep = { google: 0, running: 1, stale: 1 };
@@ -217,6 +265,40 @@ test('remote prep script reports a usable system Node, and points the server at 
     fakeNode(join(privateBin, 'node'));
     assert.deepEqual(run('/usr/bin:/bin'), { node: 'private' });
     assert.match(readFileSync(join(home, '.gemini', 'antigravity', 'agy-max-remote-env.sh'), 'utf8'), /agy-max-node\/bin:\$PATH/);
+  } finally { rmSync(home, { recursive: true, force: true }); }
+});
+
+test('remote Node install takes the checksum from nodejs.org even when the archive comes from a mirror', { skip: process.platform === 'win32' }, () => {
+  const home = mkdtempSync(join(tmpdir(), 'agy-prep-sums-'));
+  const bin = join(home, 'bin');
+  mkdirSync(bin);
+  const script = join(home, 'prep.sh');
+  const log = join(home, 'curl.log');
+  writeFileSync(script, REMOTE_PREP_SCRIPT);
+  writeFileSync(join(bin, 'uname'), '#!/bin/sh\n[ "$1" = -s ] && echo Linux || echo x86_64\n');
+  chmodSync(join(bin, 'uname'), 0o755);
+  const run = officialSums => {
+    writeFileSync(log, '');
+    writeFileSync(join(bin, 'curl'), `#!/bin/sh
+for a; do u="$a"; done
+echo "$u" >> "${log}"
+case "$u" in
+  */index.json) echo '[{"version":"v22.13.0"}]' ;;
+  https://nodejs.org/dist/*/SHASUMS256.txt) [ ${officialSums ? 1 : 0} = 1 ] || exit 22; out=; prev=; for a; do [ "$prev" = -o ] && out="$a"; prev="$a"; done; echo "00  node-v22.13.0-linux-x64.tar.gz" > "$out" ;;
+  *) exit 22 ;;
+esac
+`);
+    chmodSync(join(bin, 'curl'), 0o755);
+    execFileSync('sh', [script, '37845', 'node'], { env: { HOME: home, SHELL: '/bin/sh', PATH: `${bin}:/usr/bin:/bin` }, encoding: 'utf8' });
+    return readFileSync(log, 'utf8').trim().split('\n');
+  };
+  try {
+    const urls = run(true);
+    const sums = urls.filter(url => url.endsWith('SHASUMS256.txt'));
+    assert.ok(sums.length > 0);
+    assert.ok(sums.every(url => url.startsWith('https://nodejs.org/dist/')), sums.join('\n'));
+    assert.ok(urls.some(url => url.startsWith('https://npmmirror.com/') && url.endsWith('.tar.gz')), 'the archive may still come from the mirror');
+    assert.equal(run(false).some(url => url.endsWith('.tar.gz')), false, 'no archive is fetched without the official checksum');
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
 

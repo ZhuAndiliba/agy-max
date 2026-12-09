@@ -13,6 +13,7 @@ import {
   MAX_PROXY_RESPONSE_BYTES,
   validateUpstreamUrl
 } from '../lib/thought-translator.mjs';
+import { mapTargetLang, maskTechnicalMarkdown, unmaskTechnicalMarkdown } from '../lib/translator.mjs';
 import { createHookBus } from '../packages/core/hook-bus.mjs';
 import { registerModule as registerI18n } from '../packages/i18n/service.mjs';
 
@@ -445,4 +446,16 @@ test('translation proxy reports credential errors before opening a connection', 
     }
     await assert.rejects(() => fetchViaProxy(target, {}, `socks5://user:${'中'.repeat(86)}@127.0.0.1:9`), /用户名或密码过长/);
   }
+});
+
+test('shared translation helpers preserve code, paths and URLs, and map Cantonese', () => {
+  assert.equal(mapTargetLang('yue').edge, 'zh-Hant');
+  const sample = 'Check `npm run test` in /Users/dev/app.mjs and https://example.com/api:\n```js\nconst a = 1;\n```';
+  const { masked, tokens } = maskTechnicalMarkdown(sample);
+  for (const value of ['npm run test', '/Users/dev/app.mjs', 'https://example.com/api', 'const a = 1;']) {
+    assert.equal(masked.includes(value), false);
+  }
+  const restored = unmaskTechnicalMarkdown(masked.replace('Check', '检查'), tokens);
+  assert.equal(restored.ok, true);
+  assert.equal(restored.text, sample.replace('Check', '检查'));
 });

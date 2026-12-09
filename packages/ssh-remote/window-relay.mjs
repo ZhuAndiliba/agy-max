@@ -452,7 +452,7 @@ export function createWindowRelay({
     return null;
   }
 
-  async function switchTo({ sourceTargetId, callerHost = '', targetHost = '', configFile = '', gpu }) {
+  async function switchTo({ sourceTargetId, callerHost = '', targetHost = '', gpu }) {
     const wantLocal = !targetHost || targetHost === 'local';
     const destHost = wantLocal ? '' : validateDestination(targetHost);
     if (callerHost === destHost && sourceTargetId) {
@@ -484,7 +484,9 @@ export function createWindowRelay({
     if (colab?.isHost(destHost) && connectingHosts.has(destHost)) throw Error('这台 Colab 主机正在连接，请稍等。');
     closedUnpinnedHosts.delete(destHost);
     const savedEntry = tabsStore.list().find(t => t.host === destHost);
-    const resolvedConfigFile = colab?.configFor(destHost) || configFile || savedEntry?.configFile || '';
+    // The config file is looked up here, never taken from the caller: ssh -F runs whatever that file says.
+    const resolvedConfigFile = colab?.configFor(destHost) || savedEntry?.configFile
+      || readRecentAppSshHosts(userDataDir).find(entry => entry.host === destHost)?.configFile || '';
     tabsStore.upsert(destHost, { configFile: resolvedConfigFile });
 
     let destWin = findHostWindow(destHost);
@@ -702,7 +704,7 @@ export function createWindowRelay({
         || readRecentAppSshHosts(userDataDir).find(entry => entry.host === targetHost)?.configFile || '';
       // stopServer asks with a native sheet on the server window. CDP bringToFront does not raise that window from the
       // local one, so the sheet stayed hidden until the 90 s timeout; switchTo raises it through the native connect.
-      await switchTo({ sourceTargetId: callerTargetId || local.targetId, targetHost, configFile });
+      await switchTo({ sourceTargetId: callerTargetId || local.targetId, targetHost });
       onProgress(targetHost, 'restart');
       let stopError;
       try { await hubWindows.evalIn(target.targetId, 'globalThis.sshRemote.stopServer()', { timeout: 90000 }); }
