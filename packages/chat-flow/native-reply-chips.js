@@ -12,7 +12,7 @@
 .agy-reply-chips{display:flex;flex-wrap:wrap;gap:6px;margin:0 2px 8px}
 .agy-reply-chips>button{max-width:100%;padding:4px 12px;border-radius:999px;border:1px solid var(--border);background:var(--card,var(--background));color:var(--foreground);font:inherit;font-size:12px;line-height:18px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .agy-reply-chips>button:hover{background:color-mix(in srgb,var(--secondary) 45%,var(--card,var(--background)))}`;
-  const parsed = new WeakMap(); // reply element -> its last marker line and the suggestions already picked from it
+  const parsed = new WeakMap(); // reply element -> its last marker line and what it suggested
   let opts = { enabled: false }, bar = null, style = null, observer = null, timer = 0, recheck = 0;
 
   // Hide the marker line of one reply and remember what it suggested.
@@ -30,7 +30,7 @@
       const marks = [...new Set([...block.textContent.matchAll(MARK)].map(m => m[1].trim()).filter(Boolean))].slice(0, MAX);
       // The last marker line wins over any quoted earlier (e.g. in expanded thinking), even after its text was cut.
       if (marks.length && (!best || best.block === block || !el.contains(best.block) || best.block.compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING)) {
-        best = { block, marks, used: best?.used || new Set() };
+        best = { block, marks };
       }
       if (!block.textContent.replace(STRIP, '').trim()) { block.setAttribute(HIDE, ''); continue; }
       // shortcut: markers sharing a paragraph with prose are cut from the text node itself; a marker split across nodes stays visible.
@@ -45,23 +45,27 @@
     return cards.find(c => c.querySelector('[data-testid="model-selector-trigger"]')) || cards[0] || null;
   }
 
-  function pick(card, reply, text) {
-    parsed.get(reply)?.used.add(text);
+  // Chips stay after a pick: users read them as drafting notes and splice several into one message.
+  function pick(card, text) {
     const editor = card.querySelector('[contenteditable="true"]');
     if (editor) {
-      editor.focus();
       const sel = getSelection();
-      sel?.selectAllChildren(editor);
-      sel?.collapseToEnd();
+      const atCaret = sel?.rangeCount && editor.contains(sel.anchorNode); // land where the user left the caret
+      editor.focus();
+      if (!atCaret) { sel?.selectAllChildren(editor); sel?.collapseToEnd(); }
       const typed = editor.textContent.replace(/\u200b/g, '').trim();
+      const before = sel?.rangeCount ? sel.getRangeAt(0).cloneRange() : null;
+      before?.collapse(true);
+      before?.setStart(editor, 0);
+      const pad = /\S$/.test(before ? before.toString().replace(/\u200b/g, '') : '') ? ' ' : '';
       let ok = false;
-      try { ok = document.execCommand('insertText', false, typed ? ` ${text}` : text); } catch {}
+      try { ok = document.execCommand('insertText', false, pad + text); } catch {}
       if (!ok && !typed) globalThis.__agyNativeAdapter?.setComposerText?.(card, text);
     }
     sync();
   }
 
-  function render(card, reply, items) {
+  function render(card, items) {
     if (!card?.parentElement || !items.length) { bar?.remove(); return; }
     if (!bar) {
       bar = document.createElement('div');
@@ -69,15 +73,15 @@
       bar.dataset.agyPowertoolsRoot = 'reply-chips';
     }
     const sig = items.join('\0');
-    if (bar.dataset.sig !== sig || bar.card !== card || bar.reply !== reply) {
+    if (bar.dataset.sig !== sig || bar.card !== card) {
       bar.dataset.sig = sig;
       bar.card = card;
-      bar.reply = reply;
       bar.replaceChildren(...items.map(text => {
         const b = document.createElement('button');
         b.type = 'button';
         b.textContent = b.title = text;
-        b.onclick = () => pick(card, reply, text);
+        b.onmousedown = e => e.preventDefault(); // keep the composer's focus and caret
+        b.onclick = () => pick(card, text);
         return b;
       }));
     }
@@ -103,7 +107,7 @@
       .filter(el => !el.closest('[data-testid="subagent-tab-conversation"]'));
     const last = steps.at(-1);
     const reply = last?.matches(REPLY) ? parsed.get(last) : null;
-    render(mainComposer(), last, reply?.marks.filter(text => !reply.used.has(text)) || []);
+    render(mainComposer(), reply?.marks || []);
   }
 
   function schedule() {
