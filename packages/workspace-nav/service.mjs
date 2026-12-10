@@ -11,7 +11,7 @@ export async function registerModule(bus, ctx) {
     { readDatabase },
     { copyLocalFile, openInExternalEditor, openLocalFile, readLocalFileForAttach, resolveVerifiedLocalFilePath },
     { resolveRemotePosixPath },
-    { checkClientVersion, inspectMcp, listHiddenConversations },
+    { checkClientVersion, inspectMcp, listHiddenConversations, setMcpServerEnabled },
     { listSystemProcesses }
   ] = await Promise.all([
     importCoreLib('priority.mjs'),
@@ -211,10 +211,51 @@ export async function registerModule(bus, ctx) {
     return { sessions: listHiddenConversations(ctx.appDir, knownIds) };
   });
 
+  const syncWindowMcp = async (rpcCtx, refresh = false) => {
+    const windows = ctx.hubWindows?.list?.() || [];
+    const targetId = rpcCtx?.clientId || windows.find(w => !w.sshHost && w.sshKind !== 'ssh')?.targetId || '';
+    if (!targetId || typeof ctx.hubWindows?.evalIn !== 'function') return null;
+    try {
+      const res = await ctx.hubWindows.evalIn(
+        targetId,
+        `globalThis.__agyNativeAdapter?.syncMcpServers?.(${Boolean(refresh)})`,
+        { awaitPromise: true, timeout: refresh ? 22000 : 6000 }
+      );
+      return Array.isArray(res) ? res : null;
+    } catch {
+      return null;
+    }
+  };
+
   bus.registerRpc('workspace-nav', 'diagnostics.mcp', async (_request, rpcCtx) => {
     if (!await localOnly(rpcCtx)) return { remote: true, configs: [], servers: [] };
-    const processes = await listSystemProcesses().catch(() => []);
-    return inspectMcp({ configDir: join(dirname(ctx.appDir), 'config'), appDir: ctx.appDir, processes });
+    const [processes, liveStates] = await Promise.all([
+      listSystemProcesses().catch(() => []),
+      syncWindowMcp(rpcCtx, false)
+    ]);
+    return inspectMcp({ configDir: join(dirname(ctx.appDir), 'config'), appDir: ctx.appDir, processes, liveStates });
+  });
+
+  bus.registerRpc('workspace-nav', 'diagnostics.toggleMcp', async (request, rpcCtx) => {
+    if (!await localOnly(rpcCtx)) throw new Error('SSH 远端窗口不支持修改本机 MCP 配置，请在本机窗口操作');
+    const configDir = join(dirname(ctx.appDir), 'config');
+    const plugin = typeof request.plugin === 'string' ? request.plugin.trim() : '';
+    const name = typeof request.name === 'string' ? request.name.trim() : '';
+    const scope = typeof request.scope === 'string' ? request.scope.trim() : '';
+    setMcpServerEnabled({ configDir, appDir: ctx.appDir, plugin, name, scope, enabled: request.enabled });
+    const liveStates = await syncWindowMcp(rpcCtx, true);
+    let processes = await listSystemProcesses().catch(() => []);
+    let snapshot = inspectMcp({ configDir, appDir: ctx.appDir, processes, liveStates });
+    if (request.enabled === false && liveStates) {
+      for (let i = 0; i < 4; i++) {
+        const row = snapshot.servers.find(s => s.plugin === plugin && s.name === name && (!scope || s.scope === scope));
+        if (!row || row.status !== 'disabled-running') break;
+        await new Promise(resolve => setTimeout(resolve, 150));
+        processes = await listSystemProcesses().catch(() => []);
+        snapshot = inspectMcp({ configDir, appDir: ctx.appDir, processes, liveStates });
+      }
+    }
+    return snapshot;
   });
 
   bus.registerRpc('workspace-nav', 'diagnostics.clientVersion', async (request, rpcCtx) => {

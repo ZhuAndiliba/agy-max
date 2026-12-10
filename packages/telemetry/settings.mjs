@@ -18,6 +18,7 @@ export const TELEMETRY_DEFAULTS = Object.freeze({
   imageCompactMaxEdge: 1568,
   imageCompactDedupRead: true,
   payloadWarnMb: 6,
+  autoCompactTokens: 0,
   tokenUnit: 'compact',
   currency: 'USD',
   progress: true,

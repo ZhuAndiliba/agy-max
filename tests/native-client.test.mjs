@@ -1909,3 +1909,42 @@ test('Antigravity 2.39 compatibility: cloudCodeService quota boolean signature, 
   assert.equal(sentMessages[0].items[0].chunk.value.scopeItem.value.info.name, 'compact');
   adapter.dispose();
 });
+
+test('syncMcpServers optionally invokes refreshMcpServers and normalizes numeric and string server states', async () => {
+  let refreshes = 0;
+  const svc = {
+    forkConversation() {},
+    async refreshMcpServers(arg) { assert.deepEqual(JSON.parse(JSON.stringify(arg)), {}); refreshes++; },
+    async getMcpServerStates() {
+      return {
+        states: [
+          { spec: { serverName: 'fetch', disabled: false }, status: 2, tools: [{}, {}], error: '' },
+          { spec: { serverName: 'agy-fast_fast', disabled: true }, status: 0, tools: [], error: '' },
+          { spec: { serverName: 'broken', disabled: false }, status: 'MCP_SERVER_STATUS_ERROR', tools: [], error: ' spawn ENOENT ' }
+        ]
+      };
+    }
+  };
+  const rootEl = { '__reactFiber$1': { tag: 10, memoizedProps: { value: svc }, return: null } };
+  const context = vm.createContext({
+    document: { querySelector: () => rootEl },
+    I: { CascadeConfigSchema: {} },
+    tc: (_, v) => v,
+    Wb: (_, v) => v
+  });
+  vm.runInContext(readFileSync(new URL('../lib/native-client.js', import.meta.url), 'utf8'), context);
+  const adapter = context.__agyNativeAdapter;
+
+  const readOnly = JSON.parse(JSON.stringify(await adapter.syncMcpServers(false)));
+  assert.equal(refreshes, 0);
+  assert.deepEqual(readOnly, [
+    { serverName: 'fetch', disabled: false, ready: true, failed: false, error: '', toolCount: 2 },
+    { serverName: 'agy-fast_fast', disabled: true, ready: false, failed: false, error: '', toolCount: 0 },
+    { serverName: 'broken', disabled: false, ready: false, failed: true, error: 'spawn ENOENT', toolCount: 0 }
+  ]);
+
+  const reloaded = await adapter.syncMcpServers(true);
+  assert.equal(refreshes, 1);
+  assert.equal(reloaded.length, 3);
+  adapter.dispose();
+});

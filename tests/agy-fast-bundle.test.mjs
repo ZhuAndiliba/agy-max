@@ -310,8 +310,13 @@ test('managed replacement preserves Chinese local rules and the current plugin i
     const rule = join(target, 'rules', '团队规则.local.md');
     syncBundledAgyFast({ home: s.home });
     writeFileSync(rule, '# 用户规则\n');
+    const mcpPath = join(target, 'mcp_config.json');
+    const mcpJson = JSON.parse(readFileSync(mcpPath, 'utf8'));
+    mcpJson.mcpServers.fast.disabled = true;
+    writeFileSync(mcpPath, JSON.stringify(mcpJson, null, 2));
     syncBundledAgyFast({ home: s.home });
     assert.equal(readFileSync(rule, 'utf8'), '# 用户规则\n');
+    assert.equal(JSON.parse(readFileSync(mcpPath, 'utf8')).mcpServers.fast.disabled, true);
     const broken = join(s.root, 'broken-vendor');
     mkdirSync(broken);
     atomicJson(join(broken, 'plugin.json'), { name: 'agy-fast', version: '8.8.8' });

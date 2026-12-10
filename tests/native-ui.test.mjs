@@ -1369,6 +1369,52 @@ test('composer under-card status strip mounts outside .surface-composer-card aft
   assert.ok(pingCalls.includes('conv-bg-quota'));
   await new Promise(resolve => setImmediate(resolve));
 
+  // Custom under-composer auto-compact threshold input parses k / % / raw tokens and triggers /compact at turn end
+  delete adapter.store;
+  await change({ contextRing: true, cacheKeepAlive: false, autoCompactTokens: 0 });
+  const renderWithEffects = (conversationId, contextWindow, turns = []) => {
+    const effects = [];
+    p.context.React.useEffect = effect => effects.push(effect);
+    testIds.clear();
+    flatText.length = 0;
+    const latestRoot = renderedByMount.get(ringMount);
+    walk(latestRoot.type({ ...latestRoot.props, conversationId, data: { conversationId, contextWindow, telemetry: {}, turns, requests: [] } }));
+    p.context.React.useEffect = () => {};
+    for (const effect of effects) effect()?.();
+  };
+  renderWithEffects('conv-auto-compact', { usedPercent: 55, usedTokens: 110_000, maxTokens: 200_000, categories: [] }, [{ turnNumber: 1, stepIndexEnd: 4 }]);
+  assert.ok(testIds.has('agy-auto-compact-pill'));
+  assert.ok(testIds.has('agy-auto-compact-input'));
+  assert.equal(testIds.get('agy-auto-compact-input').defaultValue, '');
+
+  // While busy, entering 50% (100k of 200k) saves threshold and marks over-threshold without interrupting active turn
+  idle = false;
+  const inputProps = testIds.get('agy-auto-compact-input');
+  const mockInputEl = { value: '50%' };
+  inputProps.onBlur({ currentTarget: mockInputEl });
+  await new Promise(r => setTimeout(r, 15));
+  assert.equal(p.context.__agyInitialSettings.autoCompactTokens, 100_000);
+  assert.equal(compactCalls.includes('conv-auto-compact'), false);
+
+  renderWithEffects('conv-auto-compact', { usedPercent: 55, usedTokens: 110_000, maxTokens: 200_000, categories: [] }, [{ turnNumber: 1, stepIndexEnd: 4 }]);
+  assert.equal(testIds.get('agy-auto-compact-input').defaultValue, '100');
+  assert.equal(testIds.get('agy-auto-compact-pill')['data-over-threshold'], 'true');
+  assert.equal(compactCalls.includes('conv-auto-compact'), false);
+
+  // Once the turn finishes (idle = true), auto-compact triggers /compact once and does not duplicate on idle re-renders
+  idle = true;
+  renderWithEffects('conv-auto-compact', { usedPercent: 55, usedTokens: 110_000, maxTokens: 200_000, categories: [] }, [{ turnNumber: 1, stepIndexEnd: 4 }]);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(compactCalls.filter(id => id === 'conv-auto-compact').length, 1);
+  renderWithEffects('conv-auto-compact', { usedPercent: 55, usedTokens: 110_000, maxTokens: 200_000, categories: [] }, [{ turnNumber: 1, stepIndexEnd: 4 }]);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(compactCalls.filter(id => id === 'conv-auto-compact').length, 1);
+
+  // A subsequent new turn that grows above the threshold again triggers /compact once more
+  renderWithEffects('conv-auto-compact', { usedPercent: 60, usedTokens: 120_000, maxTokens: 200_000, compacted: false, categories: [] }, [{ turnNumber: 1, stepIndexEnd: 4 }, { turnNumber: 2, stepIndexEnd: 9 }]);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(compactCalls.filter(id => id === 'conv-auto-compact').length, 2);
+
   p.context.__agyPowertools.dispose();
 });
 

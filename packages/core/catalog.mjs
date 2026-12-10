@@ -16,7 +16,7 @@ export const MODULE_CATALOG = Object.freeze([
       'overviewRange', 'contextRing', 'speedStats', 'tokenUnit', 'currency',
       'composerIndicatorTone', 'composerIndicatorCompact', 'composerQuota', 'composerQuotaWindow',
       'composerCachePill', 'cacheKeepAlive', 'cacheKeepAliveMinQuotaPercent', 'cacheKeepAliveMinTokens', 'cacheKeepAliveMaxPings', 'cacheKeepAliveMaxSessions', 'cacheHotCompactMinTokens', 'cacheHotCompactMaxSessions',
-      'imageCompact', 'imageCompactMaxEdge', 'imageCompactDedupRead', 'payloadWarnMb',
+      'imageCompact', 'imageCompactMaxEdge', 'imageCompactDedupRead', 'payloadWarnMb', 'autoCompactTokens',
       'progress', 'overviewQuota', 'subagentTelemetry', 'timing', 'toolDetails',
       'stallHintMinutes', 'lowQuotaAlertPercent', 'errorExplain'
     ]),
