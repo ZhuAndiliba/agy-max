@@ -1478,3 +1478,57 @@ test('relaunch scripts sync ToS keys after Antigravity exits, preserving other a
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('relaunch starts the pre-attach unwrap helper right before Antigravity and never for custom launchers (#127)', () => {
+  const root = mkdtempSync(join(tmpdir(), 'agy-relaunch-preattach-'));
+  try {
+    const dataDir = join(root, 'data');
+    mkdirSync(dataDir, { recursive: true });
+
+    const macApp = join(root, 'Antigravity.app');
+    mkdirSync(join(macApp, 'Contents', 'Resources', 'bin'), { recursive: true });
+    const macLs = join(macApp, 'Contents', 'Resources', 'bin', 'language_server');
+    writeFileSync(macLs, '');
+    const mac = [];
+    scheduleRelaunchWithDebugPort({
+      dataDir, home: root, platform: 'darwin', env: { ANTIGRAVITY_AGENTAPI_EXE: macLs }, execPath: '/x/Antigravity Helper',
+      spawnProcess(cmd, args, opts) { mac.push({ cmd, args, opts }); return { unref() {} }; }
+    });
+    const sh = mac[0].args[1], env = mac[0].opts.env;
+    assert.equal(env.AGY_PREATTACH_NODE, '/x/Antigravity Helper');
+    assert.match(env.AGY_PREATTACH_SCRIPT, /prelaunch-unwrap\.mjs$/);
+    assert.ok(existsSync(env.AGY_PREATTACH_SCRIPT));
+    assert.equal(env.AGY_PREATTACH_PORT_FILE, join(root, 'Library', 'Application Support', 'Antigravity', 'DevToolsActivePort'));
+    const iHelper = sh.indexOf('ELECTRON_RUN_AS_NODE=1 NODE_USE_ENV_PROXY=0 "$AGY_PREATTACH_NODE" "$AGY_PREATTACH_SCRIPT"');
+    const iOpen = sh.indexOf('/usr/bin/open -n -a "$target"');
+    assert.ok(iHelper > sh.indexOf('target="$AGY_RELAUNCH_TARGET"') && iOpen > iHelper, 'helper starts after the old app drained, before the new one opens');
+    assert.ok(sh.indexOf('unset AGY_PREATTACH_NODE AGY_PREATTACH_SCRIPT AGY_PREATTACH_PORT_FILE') < iOpen);
+    assert.doesNotMatch(sh, /export[^\n]*ELECTRON_RUN_AS_NODE/, 'run-as-node stays a prefix assignment, never reaching Antigravity');
+
+    const winExe = join(root, 'AppData', 'Local', 'Programs', 'antigravity', 'Antigravity.exe');
+    mkdirSync(dirname(winExe), { recursive: true });
+    writeFileSync(winExe, '');
+    const win = [];
+    scheduleRelaunchWithDebugPort({
+      dataDir, home: root, platform: 'win32', env: { LOCALAPPDATA: join(root, 'AppData', 'Local') }, execPath: 'C:\\Ag\\Antigravity.exe',
+      spawnProcess(cmd, args, opts) { win.push({ cmd, args, opts }); return { unref() {} }; }
+    });
+    const ps = readFileSync(win[0].opts.env.AGY_RELAUNCH_SCRIPT, 'utf8');
+    assert.ok(ps.includes("$psi.FileName = 'C:\\Ag\\Antigravity.exe'"));
+    assert.ok(ps.includes("$psi.EnvironmentVariables['ELECTRON_RUN_AS_NODE'] = '1'"));
+    assert.ok(!ps.includes('$env:ELECTRON_RUN_AS_NODE'), 'never set process-wide before Start-Process launches Antigravity');
+    assert.ok(ps.indexOf('[System.Diagnostics.Process]::Start($psi)') < ps.indexOf('Start-Process -FilePath $target'));
+
+    const customCmd = join(root, 'launch-agy');
+    writeFileSync(customCmd, '');
+    writeFileSync(join(dataDir, 'launcher-config.json'), JSON.stringify({ customLauncher: { command: customCmd, cwd: root } }));
+    const custom = [];
+    scheduleRelaunchWithDebugPort({
+      dataDir, home: root, platform: 'darwin', env: { ANTIGRAVITY_AGENTAPI_EXE: macLs },
+      spawnProcess(cmd, args, opts) { custom.push({ cmd, args, opts }); return { unref() {} }; }
+    });
+    assert.equal(custom[0].opts.env.AGY_PREATTACH_SCRIPT, undefined);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
