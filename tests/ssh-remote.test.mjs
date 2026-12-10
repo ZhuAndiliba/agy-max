@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
+import { gzipSync } from 'node:zlib';
 import {
   validateSshDestination,
   parseSshTarget,
@@ -18,7 +19,7 @@ import {
   buildShellBootstrap,
   createRemoteTelemetryBridge
 } from '../lib/ssh-remote.mjs';
-import { parseSessionData } from '../lib/session-parser.mjs';
+import { formatConversationMarkdown, parseSessionData } from '../lib/session-parser.mjs';
 import { startNativeIntegration, isHubTarget } from '../lib/native-host.mjs';
 
 const varint = value => {
@@ -754,5 +755,295 @@ test('SSH tokenizer keeps Windows drive and UNC identity paths in CRLF pastes', 
     assert.equal(parsed.valid, true, arg);
     assert.equal(parsed.identityFile, path);
     assert.equal(parsed.host, 'dev');
+  }
+});
+
+function createWorkerHarnessBridge({ appDataDir, userDataDir, onWireMessage, workerPatch }) {
+  const harnessScript = `
+    let buf = "";
+    let stage = "boot";
+    const zlib = require("node:zlib");
+    process.stdin.setEncoding("utf8");
+    const onData = chunk => {
+      buf += chunk;
+      for (;;) {
+        const idx = buf.indexOf("\\n");
+        if (idx < 0) break;
+        const line = buf.slice(0, idx);
+        buf = buf.slice(idx + 1);
+        if (stage === "boot") {
+          const m = line.match(/exec "\\$NODE" --no-warnings -e '([^']+)'/);
+          if (!m) { console.error("bad bootstrap:", line); process.exit(2); }
+          if (${JSON.stringify(Boolean(workerPatch))}) {
+            stage = "worker";
+            process.stdout.write("\\n__AGY_PT__:{\\"type\\":\\"boot\\"}\\n");
+            continue;
+          }
+          process.stdin.removeListener("data", onData);
+          process.stdin.pause();
+          globalThis.__agyBootRest = buf;
+          new Function("require", m[1])(require);
+          return;
+        }
+        process.stdin.removeListener("data", onData);
+        process.stdin.pause();
+        globalThis.__agyBootRest = buf;
+        let workerCode = zlib.gunzipSync(Buffer.from(line.trim(), "base64")).toString("utf8");
+        const target = ${JSON.stringify(workerPatch?.target || '')};
+        const replacement = ${JSON.stringify(workerPatch?.replacement || '')};
+        if (!workerCode.includes(target)) { console.error("worker patch target not found"); process.exit(3); }
+        workerCode = workerCode.replace(target, replacement);
+        new Function("require", workerCode)(require);
+        return;
+      }
+    };
+    process.stdin.on("data", onData);
+    process.stdin.resume();
+  `;
+  return createRemoteTelemetryBridge({
+    userDataDir,
+    connectTimeoutMs: 5000,
+    requestTimeoutMs: 5000,
+    execFileProcess: (command, args, opts, callback) => callback(null, 'stricthostkeychecking true\n'),
+    spawnProcess: (command, args, opts) => {
+      const child = spawn(process.execPath, ['--no-warnings', '-e', harnessScript], {
+        stdio: ['pipe', 'pipe', 'pipe'],
+        env: { ...opts.env, ANTIGRAVITY_APP_DATA_DIR: appDataDir }
+      });
+      if (onWireMessage) {
+        let tapBuf = '';
+        child.stdout.on('data', chunk => {
+          tapBuf += String(chunk);
+          for (;;) {
+            const idx = tapBuf.indexOf('\n');
+            if (idx < 0) break;
+            const line = tapBuf.slice(0, idx).replace(/\r$/, '');
+            tapBuf = tapBuf.slice(idx + 1);
+            if (line.startsWith('__AGY_PT__:')) {
+              try { onWireMessage(JSON.parse(line.slice('__AGY_PT__:'.length))); } catch {}
+            }
+          }
+        });
+      }
+      return child;
+    }
+  });
+}
+
+test('remote dashboard ifStamp short-circuits unchanged data, respects DB changes, and never short-circuits _degraded', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'agy-ssh-ifstamp-'));
+  const userDataDir = join(dir, 'userdata');
+  const healthyAppDir = join(dir, 'app-healthy');
+  const degradedAppDir = join(dir, 'app-degraded');
+  mkdirSync(userDataDir, { recursive: true });
+  seedConversationFixture(healthyAppDir, 'conv-1', 'Initial dashboard request');
+  mkdirSync(degradedAppDir, { recursive: true });
+  // A regular file where conversations/ is expected forces ENOTDIR in usageDashboard -> _degraded: true.
+  writeFileSync(join(degradedAppDir, 'conversations'), 'not-a-directory', 'utf8');
+
+  const healthyBridge = createWorkerHarnessBridge({ appDataDir: healthyAppDir, userDataDir });
+  const degradedBridge = createWorkerHarnessBridge({ appDataDir: degradedAppDir, userDataDir });
+  const degradedMatchedBridge = createWorkerHarnessBridge({
+    appDataDir: healthyAppDir,
+    userDataDir,
+    workerPatch: {
+      target: "const { usageDashboard } = __req('./analytics.mjs');",
+      replacement: "const usageDashboard = () => ({ requests: [], totalRequests: 0, errors: [], totalErrors: 0, days: [], updatedAtMs: 777, dataStamp: 'degraded-stamp', _degraded: true });"
+    }
+  });
+
+  try {
+    const first = await healthyBridge.dashboard('homelab', { force: false });
+    assert.equal(first.totalRequests, 1);
+    assert.equal(typeof first.dataStamp, 'string');
+    assert.ok(first.dataStamp.length > 0);
+    assert.equal(first.unchanged, undefined);
+    assert.equal(first._degraded, undefined);
+
+    const sameNonForced = await healthyBridge.dashboard('homelab', { force: false, ifStamp: first.dataStamp });
+    assert.deepEqual(Object.keys(sameNonForced).sort(), ['dataStamp', 'unchanged', 'updatedAtMs']);
+    assert.equal(sameNonForced.unchanged, true);
+    assert.equal(sameNonForced.dataStamp, first.dataStamp);
+    assert.equal(typeof sameNonForced.updatedAtMs, 'number');
+
+    await new Promise(resolve => setTimeout(resolve, 10));
+    const sameForced = await healthyBridge.dashboard('homelab', { force: true, ifStamp: first.dataStamp });
+    assert.deepEqual(Object.keys(sameForced).sort(), ['dataStamp', 'unchanged', 'updatedAtMs']);
+    assert.equal(sameForced.unchanged, true);
+    assert.equal(sameForced.dataStamp, first.dataStamp);
+    assert.ok(sameForced.updatedAtMs >= first.updatedAtMs);
+
+    seedConversationFixture(healthyAppDir, 'conv-2', 'Second dashboard request');
+    const updated = await healthyBridge.dashboard('homelab', { force: true, ifStamp: first.dataStamp });
+    assert.equal(updated.unchanged, undefined);
+    assert.equal(updated.totalRequests, 2);
+    assert.equal(updated.requests.length, 2);
+    assert.notEqual(updated.dataStamp, first.dataStamp);
+
+    const mismatched = await healthyBridge.dashboard('homelab', { force: false, ifStamp: 'stale-stamp' });
+    assert.equal(mismatched.unchanged, undefined);
+    assert.equal(mismatched.totalRequests, 2);
+    assert.equal(mismatched.dataStamp, updated.dataStamp);
+
+    const degradedInitial = await degradedBridge.dashboard('homelab', { force: true });
+    assert.equal(degradedInitial._degraded, true);
+    assert.equal(degradedInitial.dataStamp, '');
+    assert.equal(degradedInitial.unchanged, undefined);
+
+    const degradedEmptyStamp = await degradedBridge.dashboard('homelab', { force: true, ifStamp: '' });
+    assert.equal(degradedEmptyStamp._degraded, true);
+    assert.equal(degradedEmptyStamp.unchanged, undefined);
+
+    const degradedPrevStamp = await degradedBridge.dashboard('homelab', { force: true, ifStamp: updated.dataStamp });
+    assert.equal(degradedPrevStamp._degraded, true);
+    assert.equal(degradedPrevStamp.unchanged, undefined);
+
+    const degradedMatchingStamp = await degradedMatchedBridge.dashboard('homelab', { force: true, ifStamp: 'degraded-stamp' });
+    assert.equal(degradedMatchingStamp._degraded, true);
+    assert.equal(degradedMatchingStamp.dataStamp, 'degraded-stamp');
+    assert.equal(degradedMatchingStamp.unchanged, undefined);
+  } finally {
+    await Promise.all([healthyBridge.close(), degradedBridge.close(), degradedMatchedBridge.close()]);
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('remote worker compresses >64 KB compressible responses with gzip+base64, keeps small and incompressible payloads as result, and rejects invalid gz', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'agy-ssh-gz-'));
+  const userDataDir = join(dir, 'userdata');
+  const appDataDir = join(dir, 'app');
+  mkdirSync(userDataDir, { recursive: true });
+
+  const writeTranscript = (id, prompt, reply) => {
+    const logsDir = join(appDataDir, 'brain', id, '.system_generated', 'logs');
+    mkdirSync(logsDir, { recursive: true });
+    const steps = [
+      { step_index: 0, type: 'USER_INPUT', created_at: '2026-11-22T01:00:00Z', content: `<USER_REQUEST>${prompt}</USER_REQUEST>` },
+      { step_index: 1, type: 'PLANNER_RESPONSE', created_at: '2026-11-22T01:00:01Z', content: reply }
+    ];
+    writeFileSync(join(logsDir, 'transcript.jsonl'), steps.map(s => JSON.stringify(s)).join('\n') + '\n', 'utf8');
+  };
+
+  // Deterministic high-entropy printable ASCII (>64 KB) whose gzip+base64 exceeds raw JSON length.
+  const alphabet = '!#$%&()*+,-./0123456789:;=?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[]^_`abcdefghijklmnopqrstuvwxyz{|}~';
+  let seed = 0x12345678;
+  let incompText = '';
+  for (let i = 0; i < 85000; i++) {
+    seed ^= seed << 13;
+    seed ^= seed >>> 17;
+    seed ^= seed << 5;
+    incompText += alphabet[(seed >>> 0) % alphabet.length];
+  }
+
+  writeTranscript('conv-small', 'Small prompt', 'Small reply');
+  writeTranscript('conv-comp', 'Compressible prompt', 'Repeated compressible telemetry line 0123456789abcdef\n'.repeat(2000));
+  writeTranscript('conv-utf8', 'UTF8 prompt', '压'.repeat(25000));
+  writeTranscript('conv-incomp', 'Incompressible prompt', incompText);
+
+  const wireResponses = [];
+  const bridge = createWorkerHarnessBridge({
+    appDataDir,
+    userDataDir,
+    onWireMessage: msg => {
+      if (msg.type === 'res') wireResponses.push(msg);
+    }
+  });
+
+  try {
+    const small = await bridge.markdown('homelab', { conversationId: 'conv-small', title: 'Small' });
+    assert.deepEqual(small, formatConversationMarkdown('conv-small', { appDataDir, title: 'Small' }));
+    const smallWire = wireResponses.at(-1);
+    assert.equal('gz' in smallWire, false);
+    assert.equal('result' in smallWire, true);
+
+    const compExpected = formatConversationMarkdown('conv-comp', { appDataDir, title: 'Comp' });
+    const compRaw = JSON.stringify(compExpected);
+    assert.ok(Buffer.byteLength(compRaw, 'utf8') > 65536);
+    const comp = await bridge.markdown('homelab', { conversationId: 'conv-comp', title: 'Comp' });
+    assert.deepEqual(comp, compExpected);
+    const compWire = wireResponses.at(-1);
+    assert.equal(typeof compWire.gz, 'string');
+    assert.equal('result' in compWire, false);
+    assert.ok(compWire.gz.length < compRaw.length);
+
+    const utf8Expected = formatConversationMarkdown('conv-utf8', { appDataDir, title: 'UTF8' });
+    const utf8Raw = JSON.stringify(utf8Expected);
+    assert.ok(utf8Raw.length > 20000 && utf8Raw.length < 65536);
+    assert.ok(Buffer.byteLength(utf8Raw, 'utf8') > 65536);
+    const utf8 = await bridge.markdown('homelab', { conversationId: 'conv-utf8', title: 'UTF8' });
+    assert.deepEqual(utf8, utf8Expected);
+    const utf8Wire = wireResponses.at(-1);
+    assert.equal(typeof utf8Wire.gz, 'string');
+    assert.equal('result' in utf8Wire, false);
+
+    const incompExpected = formatConversationMarkdown('conv-incomp', { appDataDir, title: 'Incomp' });
+    const incompRaw = JSON.stringify(incompExpected);
+    assert.ok(Buffer.byteLength(incompRaw, 'utf8') > 65536);
+    const incomp = await bridge.markdown('homelab', { conversationId: 'conv-incomp', title: 'Incomp' });
+    assert.deepEqual(incomp, incompExpected);
+    const incompWire = wireResponses.at(-1);
+    assert.equal('gz' in incompWire, false);
+    assert.equal('result' in incompWire, true);
+  } finally {
+    await bridge.close();
+  }
+
+  let reqCount = 0;
+  const badJsonGz = gzipSync(Buffer.from('{broken-json', 'utf8')).toString('base64');
+  const invalidGzBridge = createRemoteTelemetryBridge({
+    userDataDir,
+    connectTimeoutMs: 5000,
+    requestTimeoutMs: 5000,
+    execFileProcess: (command, args, opts, callback) => callback(null, 'stricthostkeychecking true\n'),
+    spawnProcess: () => {
+      const child = new EventEmitter();
+      child.exitCode = null;
+      child.signalCode = null;
+      child.stdout = new EventEmitter();
+      child.stdout.setEncoding = () => {};
+      child.stderr = new EventEmitter();
+      child.stderr.setEncoding = () => {};
+      child.stdin = new EventEmitter();
+      child.stdin.write = chunk => {
+        const text = String(chunk);
+        if (text.includes('exec "$NODE"')) {
+          queueMicrotask(() => child.stdout.emit('data', '__AGY_PT__:{"type":"ready","node":"22.0.0","pid":1}\n'));
+          return;
+        }
+        for (const line of text.split('\n').filter(Boolean)) {
+          const req = JSON.parse(line);
+          reqCount++;
+          const n = reqCount;
+          queueMicrotask(() => {
+            if (n === 1) child.stdout.emit('data', `__AGY_PT__:${JSON.stringify({ type: 'res', id: req.id, gz: 'not-valid-gzip' })}\n`);
+            else if (n === 2) child.stdout.emit('data', `__AGY_PT__:${JSON.stringify({ type: 'res', id: req.id, gz: '' })}\n`);
+            else if (n === 3) child.stdout.emit('data', `__AGY_PT__:${JSON.stringify({ type: 'res', id: req.id, gz: badJsonGz })}\n`);
+            else child.stdout.emit('data', `__AGY_PT__:${JSON.stringify({ type: 'res', id: req.id, result: { ok: true, recovered: true } })}\n`);
+          });
+        }
+      };
+      child.stdin.end = () => {
+        child.exitCode = 0;
+        child.emit('exit', 0);
+        child.emit('close', 0);
+      };
+      child.kill = () => {
+        child.signalCode = 'SIGTERM';
+        child.emit('exit', null, 'SIGTERM');
+        child.emit('close', null, 'SIGTERM');
+      };
+      return child;
+    }
+  });
+
+  try {
+    await assert.rejects(() => invalidGzBridge.state('homelab', { conversationId: 'c1' }), /SSH 远端响应解压失败/);
+    await assert.rejects(() => invalidGzBridge.state('homelab', { conversationId: 'c2' }), /SSH 远端响应解压失败/);
+    await assert.rejects(() => invalidGzBridge.state('homelab', { conversationId: 'c3' }), /SSH 远端响应解压失败/);
+    const okRes = await invalidGzBridge.state('homelab', { conversationId: 'c4' });
+    assert.deepEqual(okRes, { ok: true, recovered: true });
+  } finally {
+    await invalidGzBridge.close();
+    rmSync(dir, { recursive: true, force: true });
   }
 });
