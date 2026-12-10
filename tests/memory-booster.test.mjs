@@ -909,3 +909,331 @@ test('memory pill marks its injected DOM root and avoids redundant DOM mutations
   guard.dispose();
   assert.equal(docEvents.has('visibilitychange'), false);
 });
+
+test('macOS calibration keeps the largest Electron process uncalibrated even when Go language_server has higher RSS', () => {
+  const makeTable = rendererMb => [
+    { pid: 100, ppid: 1, rssMb: 220, etime: '01:00', cmd: '/Applications/Antigravity.app/Contents/MacOS/Antigravity' },
+    { pid: 101, ppid: 100, rssMb: 1850, etime: '01:00', cmd: '/Applications/Antigravity.app/Contents/Resources/bin/language_server --standalone --override_ide_name antigravity --subclient_type hub' },
+    { pid: 102, ppid: 100, rssMb: rendererMb, etime: '01:00', cmd: '/Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper (Renderer).app/Contents/MacOS/Antigravity Helper (Renderer) --type=renderer' }
+  ];
+  const before = analyzeProcessTable(makeTable(600), { platform: 'darwin', selfPid: 999 });
+  const after = analyzeProcessTable(makeTable(500), { platform: 'darwin', selfPid: 999 });
+  assert.equal(+(after.totalMb - before.totalMb).toFixed(1), -100, 'primary Electron renderer drop must not be discounted by 0.68x');
+});
+
+test('default runSafeMemoryBoost skips SQLite WAL mutation (preserving databaseStamp) and guards active turns', async () => {
+  const { databaseStamp } = await import('../lib/database.mjs');
+  const dir = mkdtempSync(join(tmpdir(), 'agy-mem-nowal-'));
+  try {
+    const convDir = join(dir, 'conversations');
+    mkdirSync(convDir, { recursive: true });
+    const idleDbPath = join(convDir, 'idle-conv.db');
+    if (DatabaseSync) {
+      const dbKeep = new DatabaseSync(idleDbPath);
+      dbKeep.exec('PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0; CREATE TABLE t (x TEXT);');
+      for (let i = 0; i < 8; i++) {
+        dbKeep.prepare('INSERT INTO t VALUES (?)').run('z'.repeat(24000));
+      }
+      const oldTime = new Date(Date.now() - 20 * 60 * 1000);
+      utimesSync(idleDbPath, oldTime, oldTime);
+      utimesSync(`${idleDbPath}-wal`, oldTime, oldTime);
+      const stampBefore = databaseStamp(idleDbPath);
+      dbKeep.close();
+      // Re-open with persistent WAL to ensure WAL exists on disk
+      const dbHold = new DatabaseSync(idleDbPath);
+      dbHold.exec('PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0;');
+      dbHold.prepare('INSERT INTO t VALUES (?)').run('w'.repeat(24000));
+      utimesSync(idleDbPath, oldTime, oldTime);
+      utimesSync(`${idleDbPath}-wal`, oldTime, oldTime);
+      const liveStampBefore = databaseStamp(idleDbPath);
+      dbHold.close();
+
+      // Write synthetic stale WAL bytes to simulate an idle uncheckpointed WAL file without open locks
+      writeFileSync(`${idleDbPath}-wal`, Buffer.alloc(2 * 1024 * 1024, 1));
+      utimesSync(idleDbPath, oldTime, oldTime);
+      utimesSync(`${idleDbPath}-wal`, oldTime, oldTime);
+      const syntheticStamp = databaseStamp(idleDbPath);
+      assert.notEqual(syntheticStamp, stampBefore || '');
+      assert.ok(liveStampBefore);
+
+      let scans = 0;
+      let cachesDiscarded = 0;
+      const listProcesses = async () => {
+        scans++;
+        return [
+          { pid: 100, ppid: 1, rssMb: 240, etime: '01:00', cmd: '/Applications/Antigravity.app/Contents/MacOS/Antigravity' }
+        ];
+      };
+
+      const idleBoost = await runSafeMemoryBoost({
+        appDir: dir,
+        activeConversationId: 'active-conv',
+        platform: 'darwin',
+        selfPid: 100,
+        listProcesses,
+        onDiscardCaches: async () => { cachesDiscarded++; return { consoleCleared: 1, gcWindows: 1 }; },
+        settleMs: 0
+      });
+      assert.equal(idleBoost.checkpointedWalCount, 0);
+      assert.equal(databaseStamp(idleDbPath), syntheticStamp, 'default boost must not mutate .db/.db-wal stamps');
+      assert.equal(cachesDiscarded, 1);
+      assert.equal(scans, 2);
+
+      // Busy turn with 0 orphans skips GC and skips the second ps scan
+      scans = 0;
+      cachesDiscarded = 0;
+      const busyBoost = await runSafeMemoryBoost({
+        appDir: dir,
+        activeConversationId: 'active-conv',
+        platform: 'darwin',
+        selfPid: 100,
+        isBusy: true,
+        listProcesses,
+        onDiscardCaches: async () => { cachesDiscarded++; return { consoleCleared: 1, gcWindows: 1 }; },
+        settleMs: 50
+      });
+      assert.equal(busyBoost.skippedBusy, true);
+      assert.equal(cachesDiscarded, 0, 'busy turn must not force V8 GC');
+      assert.equal(scans, 1, 'busy turn with 0 orphans needs only 1 process scan');
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('memory-guard service enforces boost cooldown and pill displays transient feedback without global React emits', async () => {
+  const routes = new Map();
+  let disposeService;
+  let gcCalls = 0;
+  let consoleCalls = 0;
+  await registerMemoryGuard({
+    registerRpc(_mod, name, handler) { routes.set(name, handler); },
+    onUnload(_mod, fn) { disposeService = fn; }
+  }, {
+    pluginRoot: REPO_ROOT,
+    localLanguageServerBusy: async () => false,
+    discardConsoleEntries: async () => (++consoleCalls, 1),
+    collectGarbage: async () => (++gcCalls, 2)
+  });
+
+  try {
+    const boost = routes.get('memory.boost');
+    const first = await boost({ conversationId: 'c1' }, { sshKind: 'local' });
+    assert.equal(Boolean(first.cooldownSkipped), false);
+    assert.equal(gcCalls, 1);
+    assert.equal(consoleCalls, 1);
+
+    const second = await boost({ conversationId: 'c1' }, { sshKind: 'local' });
+    assert.equal(second.cooldownSkipped, true);
+    assert.equal(gcCalls, 1, 'repeat click within cooldown skips redundant GC');
+    assert.equal(consoleCalls, 1, 'repeat click within cooldown skips redundant console clear');
+  } finally {
+    disposeService?.();
+  }
+
+  // Verify pill feedback states & zero emit() when Memory panel is closed
+  const vm = await import('node:vm');
+  const { readFileSync } = await import('node:fs');
+  const orbSrc = readFileSync(join(REPO_ROOT, 'packages', 'memory-guard', 'memory-orb.js'), 'utf8');
+  const scheduledTimeouts = [];
+  function makeSimpleEl(tag) {
+    return {
+      tagName: tag.toUpperCase(),
+      dataset: {},
+      style: { display: '', background: '', setProperty() {}, removeProperty() {} },
+      children: [],
+      parentElement: null,
+      textContent: '',
+      title: '',
+      setAttribute() {},
+      getAttribute() { return null; },
+      hasAttribute() { return false; },
+      removeAttribute() {},
+      appendChild(c) { c.parentElement = this; this.children.push(c); return c; },
+      insertBefore(c) { c.parentElement = this; this.children.unshift(c); return c; },
+      addEventListener(t, fn) { if (t === 'click') this.onClick = fn; },
+      removeEventListener() {},
+      remove() {}
+    };
+  }
+  const strip = makeSimpleEl('div');
+  const doc = {
+    body: makeSimpleEl('body'),
+    head: makeSimpleEl('head'),
+    documentElement: makeSimpleEl('html'),
+    visibilityState: 'visible',
+    createElement: t => makeSimpleEl(t),
+    querySelector: sel => (sel === '.agy-composer-under-right' ? strip : null),
+    addEventListener() {},
+    removeEventListener() {}
+  };
+  const ctx = vm.createContext({
+    document: doc,
+    setTimeout(fn, ms) { const tok = { fn, ms }; scheduledTimeouts.push(tok); return tok; },
+    clearTimeout(tok) { const idx = scheduledTimeouts.indexOf(tok); if (idx >= 0) scheduledTimeouts.splice(idx, 1); },
+    setInterval: () => 1,
+    clearInterval() {}
+  });
+  ctx.globalThis = ctx;
+  vm.runInContext(orbSrc, ctx);
+
+  let emitCalls = 0;
+  let busy = false;
+  let mockBoostReply = {
+    ok: true,
+    sampledDeltaMb: -85,
+    killedOrphansCount: 0,
+    snapshot: { ok: true, totalMb: 3072, tone: 'warm', orphans: [], lsMb: 900, canRestartLs: true }
+  };
+  const guard = ctx.__agyCreateMemoryGuard({
+    document: doc,
+    options: () => ({ ...DEFAULT_SETTINGS, enabled: true, memoryOrb: true }),
+    hasModule: () => true,
+    currentId: () => 'c1',
+    isTurnBusy: () => busy,
+    isLanguageServerBusy: () => true,
+    emit: () => { emitCalls++; },
+    uiText: zh => zh,
+    request: async (_method, payload) => {
+      if (payload?.isBusy) {
+        return { ok: true, skippedBusy: true, sampledDeltaMb: 0, killedOrphansCount: 0, snapshot: mockBoostReply.snapshot };
+      }
+      return mockBoostReply;
+    }
+  });
+
+  guard.sync();
+  const pill = strip.children[0];
+  await pill.onClick();
+  assert.equal(emitCalls, 0, 'closed Memory panel must not trigger global React emit on pill click');
+  assert.equal(pill.children[1].textContent, '-85M');
+  assert.equal(scheduledTimeouts.length, 1);
+  scheduledTimeouts.shift().fn();
+  assert.equal(pill.children[1].textContent, '3.0G', 'pill reverts to live readout after feedback expires');
+
+  // Heavy language_server hint when browser heap is already clean
+  mockBoostReply = {
+    ok: true,
+    sampledDeltaMb: 4,
+    killedOrphansCount: 0,
+    snapshot: { ok: true, totalMb: 3072, tone: 'warm', orphans: [], lsMb: 2100, canRestartLs: true }
+  };
+  await pill.onClick();
+  assert.equal(pill.children[1].textContent, '已整理 / 右键回血');
+
+  // Active turn skips heavy GC and informs user
+  busy = true;
+  await pill.onClick();
+  assert.equal(pill.children[1].textContent, '回复中，空闲再清');
+
+  guard.dispose();
+  assert.equal(scheduledTimeouts.length, 0);
+});
+
+test('native-host collectGarbage covers Browser target and unattached webview targets and closes ephemeral sockets', async () => {
+  const { startNativeIntegration } = await import('../lib/native-host.mjs');
+  const dir = mkdtempSync(join(tmpdir(), 'agy-mem-cdp-'));
+  const portFile = join(dir, 'DevToolsActivePort');
+  writeFileSync(portFile, '12345\n/devtools/browser/fallback-root\n');
+
+  const originalFetch = globalThis.fetch;
+  const hubUrl = 'ws://127.0.0.1:12345/devtools/page/hub';
+  const browserUrl = 'ws://127.0.0.1:12345/devtools/browser/root';
+  const webviewUrl = 'ws://127.0.0.1:12345/devtools/page/subagent-browser';
+  const endpoints = new Map();
+  const hubListeners = new Set();
+  const replies = [];
+
+  globalThis.fetch = async url => {
+    if (String(url).endsWith('/json/version')) {
+      return { ok: true, json: async () => ({ webSocketDebuggerUrl: browserUrl }) };
+    }
+    return {
+      ok: true,
+      json: async () => [
+        { id: 'hub-1', type: 'page', title: 'Chat - Antigravity', url: 'https://127.0.0.1:5005/c/1', webSocketDebuggerUrl: hubUrl },
+        { id: 'tab-2', type: 'webview', title: 'Docs Preview', url: 'https://example.com', webSocketDebuggerUrl: webviewUrl }
+      ]
+    };
+  };
+
+  let stop;
+  try {
+    stop = startNativeIntegration({
+      portFile,
+      dataDir: join(dir, 'data'),
+      parseSessionData: () => ({}),
+      onStatus: () => {},
+      discover: async () => [],
+      connect: async endpoint => {
+        const rec = { calls: [], closed: false };
+        endpoints.set(endpoint, rec);
+        return {
+          endpoint,
+          onEvent: fn => { if (endpoint === hubUrl) hubListeners.add(fn); },
+          socket: { addEventListener() {}, close() { rec.closed = true; } },
+          async send(method, params) {
+            rec.calls.push({ method, params });
+            if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'main-frame' } } };
+            if (method === 'Page.addScriptToEvaluateOnNewDocument') return { identifier: 'script-1' };
+            if (method === 'Runtime.evaluate') {
+              const expr = String(params?.expression || '');
+              if (expr.includes('navigator.userAgent')) {
+                return { result: { value: { ua: 'Mozilla/5.0 Antigravity/2.39.0', isHub: true, sshKind: '', sshHost: '', title: 'Chat - Antigravity' } } };
+              }
+              if (expr.includes('languageServerBusy')) return { result: { value: false } };
+              if (expr === 'globalThis') return { result: { objectId: 'global-7' } };
+            }
+            if (method === 'Runtime.callFunctionOn') {
+              const args = Array.isArray(params?.arguments) ? params.arguments.map(a => a?.value) : [];
+              if (typeof args[0] === 'number' && typeof args[1] === 'string') {
+                replies.push({ rpcId: args[0], reply: JSON.parse(args[1]) });
+              }
+              return { result: { value: true } };
+            }
+            return {};
+          }
+        };
+      }
+    });
+    await stop.ready;
+
+    for (const fn of hubListeners) {
+      await fn({
+        method: 'Runtime.executionContextCreated',
+        params: { context: { id: 7, origin: 'https://127.0.0.1:5005', auxData: { isDefault: true, frameId: 'main-frame' } } }
+      });
+    }
+    for (const fn of hubListeners) {
+      await fn({
+        method: 'Runtime.bindingCalled',
+        params: {
+          name: '__agyPowertoolsHost',
+          executionContextId: 7,
+          payload: JSON.stringify({ __rpcId: 42, __rpcMethod: 'memory.boost', payload: { conversationId: '1', isBusy: false } })
+        }
+      });
+    }
+
+    const boostReply = replies.find(r => r.rpcId === 42)?.reply;
+    assert.equal(boostReply?.ok, true);
+    assert.equal(boostReply?.gcWindowCount, 2, 'both attached Hub and unattached webview are GC-cleaned');
+
+    const hubRec = endpoints.get(hubUrl);
+    const browserRec = endpoints.get(browserUrl);
+    const webviewRec = endpoints.get(webviewUrl);
+    assert.ok(hubRec?.calls.some(c => c.method === 'Memory.simulatePressureNotification' && c.params?.level === 'critical'));
+    assert.ok(hubRec?.calls.some(c => c.method === 'HeapProfiler.collectGarbage'));
+    assert.equal(hubRec?.closed, false, 'attached Hub client stays connected');
+
+    assert.ok(browserRec?.calls.some(c => c.method === 'Memory.simulatePressureNotification' && c.params?.level === 'critical'));
+    assert.equal(browserRec?.closed, true, 'ephemeral Browser-target socket closes immediately');
+
+    assert.ok(webviewRec?.calls.some(c => c.method === 'HeapProfiler.collectGarbage'));
+    assert.equal(webviewRec?.closed, true, 'ephemeral unattached webview socket closes immediately');
+  } finally {
+    await stop?.();
+    globalThis.fetch = originalFetch;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

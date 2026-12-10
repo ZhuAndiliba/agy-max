@@ -3,6 +3,8 @@
   const POLL_INDICATOR_MS = 60_000;
   const DEFAULT_HEALTHY_CAP_MB = 5500;
   const BOOST_NOISE_MB = 30;
+  const PILL_FEEDBACK_MS = 2_600;
+  const LS_HEAVY_HINT_MB = 1_400;
 
   function toneInfo(snapshot, uiText) {
     const totalMb = Number(snapshot?.totalMb) || 0;
@@ -63,10 +65,34 @@
     let pollInterval = 0;
     let visiblePanels = 0;
     let reconnectTimer = null;
+    let feedbackTimer = null;
+    let pillFeedback = '';
     let lastDockAccent = '';
 
     const setText = (el, val) => { if (el && el.textContent !== val) el.textContent = val; };
     const setDisplay = (el, val) => { if (el?.style && el.style.display !== val) el.style.display = val; };
+    const isActiveTurnBusy = () => Boolean(
+      typeof env.isTurnBusy === 'function' ? env.isTurnBusy() : env.isLanguageServerBusy?.() === true
+    );
+
+    function clearPillFeedback() {
+      if (feedbackTimer !== null) {
+        clearTimeout(feedbackTimer);
+        feedbackTimer = null;
+      }
+      pillFeedback = '';
+    }
+
+    function showPillFeedback(msg) {
+      clearPillFeedback();
+      if (!msg || !dockPillBtn) return;
+      pillFeedback = msg;
+      feedbackTimer = setTimeout(() => {
+        feedbackTimer = null;
+        pillFeedback = '';
+        if (!disposed) syncDom();
+      }, PILL_FEEDBACK_MS);
+    }
 
     let styleEl = null;
     let dockPillBtn = null;
@@ -82,7 +108,9 @@
 
     function notifyChange() {
       syncDom();
-      try { env.emit?.(); } catch {}
+      if (visiblePanels > 0) {
+        try { env.emit?.(); } catch {}
+      }
     }
 
     function ensureStyle() {
@@ -177,7 +205,7 @@
       }
       setText(dockLabelEl, boosting
         ? uiText('清理中...', 'Cleaning...')
-        : (snapshot ? formatMemShort(Number(snapshot.totalMb) || 0, opts.memoryOrbUnit || 'gb') : '--'));
+        : (pillFeedback || (snapshot ? formatMemShort(Number(snapshot.totalMb) || 0, opts.memoryOrbUnit || 'gb') : '--')));
       if (dockBadgeEl) {
         if (orphansCount > 0) {
           setText(dockBadgeEl, String(orphansCount));
@@ -216,10 +244,39 @@
       return p;
     }
 
-    function boostSummary(result, text) {
-      const parts = [];
+    function pillFeedbackText(result, snap, text) {
+      if (!result) return '';
       const delta = Number(result.sampledDeltaMb) || 0;
       const orphans = Number(result.killedOrphansCount) || 0;
+      if (result.skippedBusy) {
+        return orphans > 0
+          ? text(`已清 ${orphans} 残留`, `-${orphans} orphans`)
+          : text('回复中，空闲再清', 'Busy, clean idle');
+      }
+      const canDeepRestart = Boolean(snap?.canRestartLs && (Number(snap?.lsMb) || 0) >= LS_HEAVY_HINT_MB);
+      if (result.cooldownSkipped) {
+        return canDeepRestart
+          ? text('已很轻 / 右键回血', 'Clean / R-click LS')
+          : text('刚整理过', 'Just cleaned');
+      }
+      if (delta <= -BOOST_NOISE_MB) return `-${Math.round(Math.abs(delta))}M`;
+      if (orphans > 0) return text(`已清 ${orphans} 残留`, `Reaped ${orphans}`);
+      if (canDeepRestart) return text('已整理 / 右键回血', 'Clean / R-click LS');
+      return text('已整理', 'Cleaned');
+    }
+
+    function boostSummary(result, text, snap = null) {
+      const orphans = Number(result.killedOrphansCount) || 0;
+      if (result.skippedBusy) {
+        return orphans > 0
+          ? text(`AI 正在回复，已先清理 ${orphans} 个残留进程；其余缓存待空闲后再清`, `AI is replying; reaped ${orphans} orphans first, clean caches once idle`)
+          : text('当前有会话正在运行，为避免流式卡顿与无效采样，请等空闲后再执行清理', 'A session is active; wait until idle to avoid jank and mid-stream growth');
+      }
+      if (result.cooldownSkipped) {
+        return text('刚刚整理过内存，当前无需重复清理', 'Memory was just cleaned; no repeat cleanup needed yet');
+      }
+      const parts = [];
+      const delta = Number(result.sampledDeltaMb) || 0;
       const wals = Number(result.checkpointedWalCount) || 0;
       // Measured: memory drifts about ±20 MiB on its own within seconds, so smaller deltas are noise.
       if (delta <= -BOOST_NOISE_MB) parts.push(text(`采样占用下降 ${Math.abs(delta)} MiB，继续使用会逐渐回升`, `Sampled memory down ${Math.abs(delta)} MiB; it creeps back with use`));
@@ -230,26 +287,33 @@
         `归并 ${wals} 个闲置日志，回收磁盘 ${result.reclaimedWalDiskMb} MiB`,
         `Merged ${wals} idle WALs, recovered ${result.reclaimedWalDiskMb} MiB on disk`
       ));
+      if (delta > -BOOST_NOISE_MB && snap?.canRestartLs && (Number(snap?.lsMb) || 0) >= LS_HEAVY_HINT_MB) {
+        parts.push(text(`大头在语言管家 (${formatMemDetail(snap.lsMb)})，可执行右侧「深度回血」`, `Language Server holds ${formatMemDetail(snap.lsMb)}; use Restart Language Server`));
+      }
       return parts.join(text('，', ', '));
     }
 
     async function triggerBoost() {
       if (boosting || !isActive()) return null;
+      clearPillFeedback();
       boosting = true;
       lastError = '';
       notifyChange();
 
       try {
         const cid = env.currentId?.() || '';
-        const res = await env.request?.('memory.boost', { conversationId: cid }, 15000);
+        const isBusy = isActiveTurnBusy();
+        const res = await env.request?.('memory.boost', { conversationId: cid, isBusy }, 15000);
         if (res?.snapshot) snapshot = res.snapshot;
         lastBoostResult = res || null;
         boosting = false;
+        showPillFeedback(pillFeedbackText(res, snapshot, uiText));
         notifyChange();
         return res;
       } catch (err) {
         boosting = false;
         lastError = err?.message || uiText('内存清理失败', 'Memory boost failed');
+        showPillFeedback(uiText('清理失败', 'Failed'));
         notifyChange();
         return null;
       }
@@ -266,6 +330,7 @@
         const res = await env.request?.('memory.restartLs', { isBusy: busyNow }, 10000);
         const previousPid = res?.lsPid;
         clearTimeout(reconnectTimer);
+        clearPillFeedback();
         const deadline = Date.now() + 15_000;
         const checkReconnect = async () => {
           const fresh = await refreshSnapshot(true);
@@ -332,7 +397,7 @@
         toggle(
           'memoryOrb',
           text('输入框下方显示内存胶囊', 'Show memory pill under the composer'),
-          text('实时显示 Antigravity 内存占用和残留进程数，点击打开内存优化面板。', 'Shows live Antigravity memory and orphan count; click to open the Memory panel.')
+          text('实时显示 Antigravity 内存占用和残留进程数，左键清理内存，右键打开内存优化面板。', 'Shows live Antigravity memory and orphan count; click to free memory, right-click for the Memory panel.')
         ),
         options.memoryOrb !== false && h(UP, {
           key: 'memoryOrbUnit',
@@ -463,7 +528,7 @@
                   style: { fontSize: 12, color: 'var(--pt-success-text, #10b981)', fontWeight: 500 },
                   'data-testid': 'agy-memory-last-boost'
                 },
-                  boostSummary(lastBoostResult, text))),
+                  boostSummary(lastBoostResult, text, snap))),
               h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
                 h(Uy, {
                   variant: 'primary',
@@ -579,6 +644,7 @@
         pollTimer = null;
         pollInterval = 0;
         clearTimeout(reconnectTimer);
+        clearPillFeedback();
         doc?.removeEventListener?.('visibilitychange', ensurePolling);
         doc?.documentElement?.removeAttribute?.('data-agy-memory-eco');
         dockPillBtn?.remove?.();
