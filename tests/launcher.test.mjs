@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, utimesSync, symlinkSync, accessSync, constants } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, utimesSync, symlinkSync, accessSync, constants, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, posix } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
@@ -109,7 +109,7 @@ test('macOS configureLaunchers creates no duplicate Antigravity (Max).app icon a
 });
 
 test('Windows .lnk shortcuts targeting Antigravity.exe are updated and restored without touching unrelated shortcuts', { skip: process.platform !== 'win32' }, () => {
-  const root = mkdtempSync(join(tmpdir(), 'agy-launcher-win-'));
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'agy-launcher-win-')));
   try {
     const home = join(root, 'home'), dataDir = join(root, 'data');
     const desktop = join(home, 'Desktop');
