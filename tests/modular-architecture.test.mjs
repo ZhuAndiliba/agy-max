@@ -710,7 +710,7 @@ test('coreRange is enforced at install and load time', async () => {
 
     // These modules call core APIs first shipped in 1.4.7.
     const v146Core = makeRegistry(s, { version: '1.4.6' });
-    for (const id of ['chat-flow', 'memory-guard', 'optics', 'ssh-remote']) {
+    for (const id of ['chat-flow', 'optics', 'ssh-remote']) {
       await assert.rejects(() => v146Core.installModule(id, { preferSeed: true }), /核心版本 >=1\.4\.7/);
     }
     assert.equal(existsSync(join(s.dataDir, 'modules', 'optics')), false);
@@ -723,6 +723,11 @@ test('coreRange is enforced at install and load time', async () => {
       await assert.rejects(() => v149Core.installModule(id, { preferSeed: true }), /核心版本 >=1\.4\.10/);
     }
     await makeRegistry(s, { version: '1.4.10' }).installModule('workspace-nav', { preferSeed: true });
+
+    // memory-guard passes isBusy and onResourcesSampled to lib/memory-booster.mjs shipped in 1.5.0.
+    const v1410Core = makeRegistry(s, { version: '1.4.10' });
+    await assert.rejects(() => v1410Core.installModule('memory-guard', { preferSeed: true }), /核心版本 >=1\.5\.0/);
+    await makeRegistry(s, { version: '1.5.0' }).installModule('memory-guard', { preferSeed: true });
   } finally {
     s.clean();
   }
