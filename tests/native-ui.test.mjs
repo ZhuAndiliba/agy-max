@@ -1415,6 +1415,13 @@ test('composer under-card status strip mounts outside .surface-composer-card aft
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(compactCalls.filter(id => id === 'conv-auto-compact').length, 2);
 
+  // Bare numbers within the documented 1–2000k range are k; larger bare numbers are raw tokens (9999 is not 9999k).
+  for (const [raw, want] of [['2000', 2_000_000], ['9999', 9_999], ['128000', 128_000], ['200', 200_000]]) {
+    testIds.get('agy-auto-compact-input').onBlur({ currentTarget: { value: raw } });
+    await new Promise(r => setTimeout(r, 15));
+    assert.equal(p.context.__agyInitialSettings.autoCompactTokens, want, raw);
+  }
+
   p.context.__agyPowertools.dispose();
 });
 
