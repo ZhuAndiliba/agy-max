@@ -75,89 +75,30 @@ test('Linux desktop launcher override patches and restores cleanly in sandbox', 
   }
 });
 
-test('macOS launcher app uses the bundled agy-max icon by default', () => {
-  const root = mkdtempSync(join(tmpdir(), 'agy-launcher-mac-icon-'));
+test('macOS configureLaunchers creates no duplicate Antigravity (Max).app icon and cleans up legacy wrapper apps safely', () => {
+  const root = mkdtempSync(join(tmpdir(), 'agy-launcher-mac-pure-'));
   try {
     const home = join(root, 'home'), dataDir = join(root, 'data');
-    const res = configureLaunchers({ home, dataDir, platform: 'darwin', sandbox: true });
-    const iconPath = join(home, 'Applications', 'Antigravity (Max).app', 'Contents', 'Resources', 'icon.icns');
-    assert.equal(res.iconConfigured, true);
-    assert.deepEqual(readFileSync(iconPath), readFileSync(new URL('../assets/launcher.icns', import.meta.url)));
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
-
-test('macOS launcher app copies source icon when available, clears stale icon when absent, and removes on restore', () => {
-  const root = mkdtempSync(join(tmpdir(), 'agy-launcher-mac-'));
-  try {
-    const home = join(root, 'home'), dataDir = join(root, 'data');
-    const res = configureLaunchers({ home, dataDir, platform: 'darwin', sandbox: true, macIconPath: '' });
     const appDir = join(home, 'Applications', 'Antigravity (Max).app');
-    const plistPath = join(appDir, 'Contents', 'Info.plist');
-    const iconPath = join(appDir, 'Contents', 'Resources', 'icon.icns');
-    assert.equal(res.updated[0], appDir);
-    assert.equal(res.macApp, appDir);
-    assert.equal(res.iconConfigured, false);
-    assert.equal(existsSync(iconPath), false);
-    assert.equal(readFileSync(plistPath, 'utf8').includes('CFBundleIconFile'), false);
-    assert.ok(readFileSync(join(appDir, 'Contents', 'MacOS', 'launcher'), 'utf8').includes('--remote-debugging-port=0'));
+    const stockApp = join(home, 'Applications', 'Antigravity.app');
+    mkdirSync(join(stockApp, 'Contents', 'MacOS'), { recursive: true });
 
-    const sourceApp = join(home, 'Applications', 'Antigravity.app');
-    mkdirSync(join(sourceApp, 'Contents', 'Resources'), { recursive: true });
-    writeFileSync(join(sourceApp, 'Contents', 'Info.plist'), '<plist><dict><key>CFBundleIconFile</key><string>CustomIcon</string></dict></plist>', 'utf8');
-    writeFileSync(join(sourceApp, 'Contents', 'Resources', 'CustomIcon.icns'), 'FAKE_ICNS', 'utf8');
-
-    const withIcon = configureLaunchers({ home, dataDir, platform: 'darwin', sandbox: true, macIconPath: '' });
-    assert.equal(withIcon.iconConfigured, true);
-    assert.equal(withIcon.macApp, appDir);
-    assert.equal(readFileSync(iconPath, 'utf8'), 'FAKE_ICNS');
-    assert.ok(readFileSync(plistPath, 'utf8').includes('<key>CFBundleIconFile</key><string>icon.icns</string>'));
-    assert.ok(readFileSync(join(appDir, 'Contents', 'MacOS', 'launcher'), 'utf8').includes(sourceApp.replace(/(["\\$`])/g, '\\$1')));
-
-    rmSync(sourceApp, { recursive: true, force: true });
-    const withoutIcon = configureLaunchers({ home, dataDir, platform: 'darwin', sandbox: true, macIconPath: '' });
-    assert.equal(withoutIcon.iconConfigured, false);
-    assert.equal(existsSync(iconPath), false);
-    assert.equal(readFileSync(plistPath, 'utf8').includes('CFBundleIconFile'), false);
-
-    restoreLaunchers({ home, dataDir, platform: 'darwin', sandbox: true });
+    const fresh = configureLaunchers({ home, dataDir, platform: 'darwin', sandbox: true });
+    assert.deepEqual(fresh, { updated: [], macApp: null, iconConfigured: false });
     assert.equal(existsSync(appDir), false);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
+    assert.equal(existsSync(stockApp), true);
 
-test('macOS launcher waits for a quitting Antigravity to exit before opening, but not for a running one', { skip: process.platform !== 'darwin' }, async () => {
-  const root = mkdtempSync(join(tmpdir(), 'agy-launcher-quit-'));
-  // Invoke via `/bin/sh` rather than exec'ing inside a `.app` bundle directly so macOS LaunchServices doesn't index temp test bundles.
-  const runLauncher = (launcher, env) => {
-    accessSync(launcher, constants.X_OK);
-    return new Promise(done => spawn('/bin/sh', [launcher], { env, stdio: 'ignore' }).on('exit', done));
-  };
-  try {
-    // Avoid a `.app` directory with a copied Mach-O binary so macOS Gatekeeper/LaunchServices won't flag a fake "Antigravity.app" as damaged.
-    const home = join(root, 'home'), sourceApp = join(root, 'Apps', 'Antigravity-fixture'), stubDir = join(root, 'stub');
-    const fakeMain = join(sourceApp, 'Contents', 'MacOS', 'Antigravity');
-    const mainLog = join(home, 'Library', 'Logs', 'Antigravity', 'main.log');
-    const openLog = join(root, 'open.log');
-    mkdirSync(dirname(fakeMain), { recursive: true });
-    mkdirSync(dirname(mainLog), { recursive: true });
-    mkdirSync(stubDir, { recursive: true });
-    symlinkSync('/bin/sleep', fakeMain);
-    writeFileSync(join(stubDir, 'open'), '#!/bin/sh\n{ if kill -0 "$FAKE_PID" 2>/dev/null; then echo alive; else echo gone; fi; echo "$@"; } > "$OPEN_LOG"\n', { mode: 0o755 });
-    configureLaunchers({ home, dataDir: join(root, 'data'), platform: 'darwin', sandbox: true, macSourceApp: sourceApp });
-    const launcher = join(home, 'Applications', 'Antigravity (Max).app', 'Contents', 'MacOS', 'launcher');
+    // Legacy installation with ~/Applications/Antigravity (Max).app and launcher-state.json is cleaned up on upgrade
+    mkdirSync(join(appDir, 'Contents', 'MacOS'), { recursive: true });
+    writeFileSync(join(appDir, 'Contents', 'MacOS', 'launcher'), '#!/bin/sh\n');
+    mkdirSync(dataDir, { recursive: true });
+    writeFileSync(join(dataDir, 'launcher-state.json'), JSON.stringify({ shortcuts: [], desktopEntries: [], macApps: [appDir] }));
 
-    for (const [lastLine, expected] of [['Shutting down language server…', 'gone'], ['Starting app (v2) with dynamic port…', 'alive']]) {
-      writeFileSync(mainLog, `[t] [info]  Starting app (v1) with dynamic port…\n[t] [info]  ${lastLine}\n`);
-      const fake = spawn(fakeMain, ['30'], { stdio: 'ignore' });
-      const killer = setTimeout(() => fake.kill(), expected === 'gone' ? 600 : 10000);
-      await runLauncher(launcher, { ...process.env, HOME: home, PATH: `${stubDir}:${process.env.PATH}`, FAKE_PID: String(fake.pid), OPEN_LOG: openLog });
-      clearTimeout(killer);
-      fake.kill();
-      assert.deepEqual(readFileSync(openLog, 'utf8').trim().split('\n'), [expected, `-a ${sourceApp} --args --remote-debugging-port=0`]);
-    }
+    const upgraded = configureLaunchers({ home, dataDir, platform: 'darwin', sandbox: true });
+    assert.deepEqual(upgraded, { updated: [], macApp: null, iconConfigured: false });
+    assert.equal(existsSync(appDir), false, 'legacy second icon bundle must be removed automatically');
+    assert.equal(existsSync(stockApp), true, 'stock Antigravity.app must remain untouched');
+    assert.equal(existsSync(join(dataDir, 'launcher-state.json')), false);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -403,6 +344,37 @@ test('postUpdateMode supports silent suppression, zero-popup auto relaunch, and 
     assert.doesNotThrow(() => dialog.emit('error', new Error('spawn powershell.exe ENOENT')));
     dialog.emit('exit', 10);
     assert.equal(relaunchCalls, 2, 'a dialog that never opened must not relaunch');
+
+    // 5. defaultMode: 'silent' (sidecar default) suppresses OS popups when launcher-config.json omits postUpdateMode,
+    // and inspectHost prevents popping up or relaunching after Antigravity has already exited.
+    rmSync(join(dataDir, 'launcher-config.json'));
+    const defaultSilent = maybePromptPostUpdateRelaunch({
+      dataDir,
+      installDir,
+      platform: 'win32',
+      home: root,
+      defaultMode: 'silent',
+      now: Date.now() + 300 * 60 * 1000,
+      env: { ANTIGRAVITY_LS_ADDRESS: '127.0.0.1:5005', ANTIGRAVITY_AGENTAPI_EXE: lsExe },
+      spawnProcess() { spawnCalls++; return { on() {}, kill() {}, unref() {} }; }
+    });
+    assert.equal(defaultSilent.prompted, false);
+    assert.equal(defaultSilent.reason, 'suppressed-by-config');
+
+    writeFileSync(join(dataDir, 'launcher-config.json'), JSON.stringify({ postUpdateMode: 'prompt' }));
+    const exitedHost = maybePromptPostUpdateRelaunch({
+      dataDir,
+      installDir,
+      platform: 'win32',
+      home: root,
+      defaultMode: 'silent',
+      inspectHost: () => null,
+      now: Date.now() + 320 * 60 * 1000,
+      env: { ANTIGRAVITY_LS_ADDRESS: '127.0.0.1:5006', ANTIGRAVITY_AGENTAPI_EXE: lsExe },
+      spawnProcess() { spawnCalls++; return { on() {}, kill() {}, unref() {} }; }
+    });
+    assert.equal(exitedHost.prompted, false);
+    assert.equal(exitedHost.reason, 'host-not-running');
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -512,9 +484,10 @@ test('Sidecar Aux Pane Web UI serves post-update prompt copy, enforces token aut
     assert.ok(html.includes('复制启动命令'));
     assert.ok(html.includes('检查插件更新'));
     assert.ok(html.includes('复制诊断信息'));
-    assert.ok(html.includes('id="mac-dock-hint"'));
-    assert.ok(html.includes("data.platform === 'darwin'"));
-    assert.ok(html.includes('拖入 Dock 栏替换原 Antigravity 图标'));
+    assert.ok(html.includes('id="toggle-enabled-btn"'));
+    assert.ok(html.includes('开启总开关'));
+    assert.equal(html.includes('id="mac-dock-hint"'), false);
+    assert.equal(html.includes('拖入 Dock 栏替换原 Antigravity 图标'), false);
     assert.ok(html.includes('[hidden] { display: none !important; }'));
     assert.equal(html.includes('\u00b7'), false);
     const inlineScript = html.match(/<script>\s*([\s\S]*?)<\/script>/)?.[1];
@@ -1382,10 +1355,9 @@ test('macOS bundle discovery skips nested Antigravity Helper.app and Antigravity
     assert.notEqual(fromWrapper, join(home, 'Applications', 'Antigravity (Max).app'));
     assert.equal(fromWrapper, existsSync('/Applications/Antigravity.app') ? '/Applications/Antigravity.app' : outerApp);
 
-    configureLaunchers({ home, dataDir, platform: 'darwin', sandbox: true, execPath: helperExe });
-    const launcherScript = readFileSync(maxLauncherExe, 'utf8');
-    assert.ok(launcherScript.includes(outerApp.replace(/(["\\$`])/g, '\\$1')));
-    assert.equal(launcherScript.includes('Antigravity Helper.app'), false);
+    configureLaunchers({ home, dataDir, platform: 'darwin', sandbox: true });
+    assert.equal(existsSync(join(home, 'Applications', 'Antigravity (Max).app')), false);
+    assert.equal(existsSync(outerApp), true);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

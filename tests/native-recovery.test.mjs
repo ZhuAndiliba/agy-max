@@ -418,7 +418,7 @@ test('native build hash includes helpers and bindings while ignoring window data
       return String(file).endsWith(changedFile) ? data + '\n// changed fixture' : data;
     };
     syncBuiltinESMExports();
-    for (changedFile of ['native-bindings.js', 'zh-tw.mjs', 'prism-workbench.js']) {
+    for (changedFile of ['native-bindings.js', 'zh-tw.mjs', 'prism-workbench.js', 'logo.svg']) {
       assert.notEqual(hash(origin), initial, changedFile);
     }
   } finally {

@@ -152,7 +152,7 @@ sh ./install.sh
 powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
-覆盖安装会保留已有设置，不会强制关闭客户端。完成当前任务后重启 Antigravity，打开右侧辅助侧栏，在 **插件** 里选择 **Antigravity Max** 即可使用。首次安装默认启用 6 个模块，主题和代理可到 **设置** 页模块列表按需安装。macOS 会自动在 `~/Applications/Antigravity (Max).app` 生成带原版图标的启动器，拖入 Dock 替代原图标即可。
+覆盖安装会保留已有设置，不会强制关闭客户端。完成当前任务后重启 Antigravity，打开右侧辅助侧栏，在 **插件** 里选择 **Antigravity Max** 即可使用。首次安装默认启用 6 个模块，主题和代理可到 **设置** 页模块列表按需安装。
 
 ### 更新与卸载
 

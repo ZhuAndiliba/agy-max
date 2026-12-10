@@ -10,7 +10,7 @@ import {collectPackage,writePackage,encodePackage,decodePackage,validatePackage,
 import {installationPaths,installPlugin,uninstallPlugin,atomicJson,assertOwnedPath,acquireLockFile,releaseLockFile,removePathSafe,copyTreeSafe,parseLifecycleArgs,planLifecycle} from '../lib/lifecycle.mjs';
 import {createSettingsStore} from '../lib/settings.mjs';
 import {runUpdateJob,updateStatus,startUpdate,mergeLoopbackNoProxy,fetchVerifiedUpdatePackage} from '../lib/update-manager.mjs';
-import {serveRuntime,stopRuntimes,waitForRuntime,runtimeRecords} from '../lib/runtime-control.mjs';
+import {serveRuntime,stopRuntimes,waitForRuntime,runtimeRecords,startParentWatchdog} from '../lib/runtime-control.mjs';
 
 const original=collectPackage(resolve('.')),stop=async()=>{};
 function variant(version){const copy=structuredClone(original);copy.version=version;for(const file of copy.files){
@@ -246,6 +246,38 @@ test('a separate update helper survives replacing its installed origin and confi
     }});
     await childPromise;assert.equal(updateStatus(s.home).status,'completed');assert.equal(JSON.parse(readFileSync(join(s.paths.installed,'plugin.json'))).version,newer.version);assert.ok(newClose);assert.equal(readdirSync(join(s.paths.data,'jobs')).length,0);
   }finally{clearInterval(timer);await oldClose?.();await newClose?.();s.clean();}
+});
+
+test('parent watchdog stops orphaned sidecar on parent exit and update worker skips 25s runtime wait if host exited',async()=>{
+  let orphaned=0,alive=true,curPpid=4242;
+  const stopWatch=startParentWatchdog({parentPid:4242,getCurrentPpid:()=>curPpid,isAlive:()=>alive,intervalMs:15,onOrphan:()=>{orphaned++;}});
+  await new Promise(r=>setTimeout(r,40));
+  assert.equal(orphaned,0);
+  alive=false;
+  await new Promise(r=>setTimeout(r,40));
+  assert.equal(orphaned,1);
+  stopWatch();
+
+  let reparented=0;
+  const stopReparent=startParentWatchdog({parentPid:4242,getCurrentPpid:()=>curPpid,isAlive:()=>true,intervalMs:15,onOrphan:()=>{reparented++;}});
+  curPpid=1;
+  await new Promise(r=>setTimeout(r,40));
+  assert.equal(reparented,1);
+  stopReparent();
+
+  const s=sandbox();
+  try{
+    await installPlugin({bundle:older,home:s.home,stop});
+    const bytes=encodePackage(newer),name=releaseName(newer.version);
+    const job=join(s.paths.data,'jobs','exited-host');
+    mkdirSync(job,{recursive:true});
+    await runUpdateJob(
+      {format:1,home:s.home,version:newer.version,asset:{name,url:`https://github.com/test/project/releases/download/v${newer.version}/${name}`,sha256:sha256(bytes)},job,hostPid:999999},
+      {isHostAlive:()=>false,fetcher:async()=>new Response(bytes)}
+    );
+    assert.equal(updateStatus(s.home).status,'completed');
+    assert.equal(JSON.parse(readFileSync(join(s.paths.installed,'plugin.json'))).version,newer.version);
+  }finally{s.clean();}
 });
 
 test('packaged README files strip remote badge images for Antigravity plugin overview',()=>{

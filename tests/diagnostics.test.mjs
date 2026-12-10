@@ -4,7 +4,7 @@ import {mkdirSync,mkdtempSync,rmSync,utimesSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {dirname,join} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
-import {checkClientVersion,etimeSeconds,findCommand,inspectMcp,listHiddenConversations} from '../lib/diagnostics.mjs';
+import {checkClientVersion,etimeSeconds,findCommand,inspectMcp,isNewerClientVersion,listHiddenConversations} from '../lib/diagnostics.mjs';
 
 function fixture(t){
   const root=mkdtempSync(join(tmpdir(),'agy-diag-'));
@@ -82,6 +82,14 @@ test('client version guard snapshots the index daily and reports what changed ac
   assert.equal(up.snapshots.length,2);
   const later=checkClientVersion({appDir,dataDir,version:'2.39.0',now:t0+8000e3});
   assert.equal(later.upgraded,null);assert.equal(later.lastUpgrade.to,'2.39.0');
+  // Switching back to an older/stable build and returning to 2.39.0 must never ping-pong upgrade notifications
+  const olderBuild=checkClientVersion({appDir,dataDir,version:'2.38.0',now:t0+9000e3});
+  assert.equal(olderBuild.upgraded,null);
+  assert.equal(olderBuild.version,'2.39.0');
+  const backToNewer=checkClientVersion({appDir,dataDir,version:'2.39.0',now:t0+10000e3});
+  assert.equal(backToNewer.upgraded,null);
+  assert.equal(isNewerClientVersion('2.40.0','2.40.0-beta.1'),true);
+  assert.equal(isNewerClientVersion('2.40.0-beta.1','2.40.0'),false);
   for(let d=1;d<=4;d++)checkClientVersion({appDir,dataDir,version:'2.39.0',now:t0+d*86400e3+8000e3});
   assert.equal(checkClientVersion({appDir,dataDir,version:'2.39.0',now:t0+5*86400e3}).snapshots.length,3,'keeps the newest three');
 });

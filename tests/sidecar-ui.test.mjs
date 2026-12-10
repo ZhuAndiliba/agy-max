@@ -182,6 +182,7 @@ test('Sidecar Web UI enforces Host, Origin/Sec-Fetch-Site checks, and fails clos
     assert.equal((await rawHttpRequest({ port: port2, path: '/api/status' })).status, 401);
     assert.equal((await rawHttpRequest({ port: port2, path: '/api/update/status' })).status, 401);
     assert.equal((await rawHttpRequest({ port: port2, method: 'POST', path: '/api/relaunch' })).status, 401);
+    assert.equal((await rawHttpRequest({ port: port2, method: 'POST', path: '/api/toggle', body: '{"enabled":true}' })).status, 401);
     assert.equal((await rawHttpRequest({ port: port2, method: 'POST', path: '/api/update/check' })).status, 401);
     assert.equal((await rawHttpRequest({ port: port2, method: 'POST', path: '/api/update/install', body: '{}' })).status, 401);
     assert.equal(emptyRelaunches, 0);
@@ -507,4 +508,47 @@ test('Sidecar compatibility fallback preserves update-check result instead of ov
   await flush();
   assert.equal(elements.get('update-feedback').textContent, '');
   assert.equal(elements.get('update-feedback').hidden, true);
+});
+
+test('Sidecar Aux Pane exposes master switch to re-enable Antigravity Max from stock Antigravity without a second launcher icon', async () => {
+  const port = await allocatePort();
+  let currentEnabled = false;
+  let relaunched = 0;
+  const close = await startSidecarWebUi({
+    port,
+    token: 'tok-toggle',
+    version: '1.4.9',
+    getStatus: async () => ({ healthy: false, portReachable: false, enabled: currentEnabled, language: 'zh-CN', platform: 'darwin' }),
+    onToggle: async ({ enabled }) => {
+      currentEnabled = Boolean(enabled);
+      if (currentEnabled) { relaunched++; return { enabled: true, relaunching: true }; }
+      return { enabled: false, relaunching: false };
+    }
+  });
+  try {
+    const page = await rawHttpRequest({ port, path: '/?token=tok-toggle' });
+    assert.equal(page.status, 200);
+    assert.equal(page.body.includes('mac-dock-hint'), false, 'must not render legacy second-icon Dock hint');
+    assert.ok(page.body.includes('id="toggle-enabled-btn"'));
+
+    const toggled = await rawHttpRequest({
+      port,
+      method: 'POST',
+      path: '/api/toggle',
+      headers: {
+        Host: `127.0.0.1:${port}`,
+        Origin: `http://127.0.0.1:${port}`,
+        'Sec-Fetch-Site': 'same-origin',
+        'Content-Type': 'application/json',
+        'x-sidecar-token': 'tok-toggle'
+      },
+      body: JSON.stringify({ enabled: true })
+    });
+    assert.equal(toggled.status, 200);
+    assert.deepEqual(JSON.parse(toggled.body), { ok: true, enabled: true, relaunching: true });
+    assert.equal(currentEnabled, true);
+    assert.equal(relaunched, 1);
+  } finally {
+    await close();
+  }
 });

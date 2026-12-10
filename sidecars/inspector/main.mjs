@@ -3,11 +3,13 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getAppDataDir, listRecentConversations, resolveConversationId, parseSessionData, exportTranscript } from '../../lib/session-parser.mjs';
 import { startNativeIntegration } from '../../lib/native-host.mjs';
-import { serveRuntime } from '../../lib/runtime-control.mjs';
+import { serveRuntime, startParentWatchdog } from '../../lib/runtime-control.mjs';
 import { installationPaths } from '../../lib/lifecycle.mjs';
-import { createSettingsStore } from '../../lib/settings.mjs';
+import { createSettingsStore, DEFAULT_SETTINGS } from '../../lib/settings.mjs';
+import { syncBundledAgyFast } from '../../lib/agy-fast-bundle.mjs';
+import { createModuleRegistry } from '../../packages/core/module-registry.mjs';
 import { clearAutoRelaunchAttempt, configureLaunchers, hasCustomLauncher, isRemoteSshEnvironment, manualLaunchCommand, maybePromptPostUpdateRelaunch, scheduleRelaunchWithDebugPort } from '../../lib/launcher.mjs';
-import { markColdStartConnected, maybeReopenColdStart } from '../../lib/cold-start-reopen.mjs';
+import { inspectRunningColdStartHost, markColdStartConnected, maybeReopenColdStart } from '../../lib/cold-start-reopen.mjs';
 import { startSidecarWebUi } from '../../lib/sidecar-ui.mjs';
 import { DEFAULT_PROXY_BYPASS } from '../../lib/proxy.mjs';
 import { checkForUpdates } from '../../lib/updates.mjs';
@@ -81,7 +83,9 @@ if (isMain()) {
           dataDir: paths.data,
           installDir: paths.installed,
           language: current.language || 'zh-CN',
-          home: paths.home
+          home: paths.home,
+          defaultMode: 'silent',
+          inspectHost: inspectRunningColdStartHost
         });
         if (typeof promptRes?.cancel === 'function') {
           dismissPostUpdatePrompt();
@@ -105,11 +109,34 @@ if (isMain()) {
         enabled: current.enabled !== false,
         language: current.language || 'zh-CN',
         platform: process.platform,
-        macLauncherApp: process.platform === 'darwin' ? join(paths.home, 'Applications', 'Antigravity (Max).app') : '',
         mode: remoteSsh ? 'ssh-remote' : 'local',
         manualCommand: remoteSsh ? '' : manualLaunchCommand({ home: paths.home }),
         update: updateStatus(paths.home)
       };
+    },
+    onToggle: async ({ enabled } = {}) => {
+      const next = settings.set({ enabled: Boolean(enabled) });
+      try {
+        const registry = createModuleRegistry({
+          home: paths.home,
+          pluginRoot: paths.installed,
+          installedPluginDir: paths.installed,
+          dataDir: paths.data,
+          settingsStore: settings,
+          defaultSettings: DEFAULT_SETTINGS,
+          version,
+          syncIntegrations: true
+        });
+        registry.syncIntegrations();
+        syncBundledAgyFast({ home: paths.home, enabled: Boolean(next.enabled && next.agyFast && registry.isActive('workspace-nav')) });
+      } catch {}
+      void stop.check?.();
+      const health = await stop.health();
+      if (next.enabled && !remoteSsh && !health.portReachable) {
+        const launched = scheduleRelaunchWithDebugPort({ dataDir: paths.data, home: paths.home });
+        return { enabled: true, relaunching: Boolean(launched?.scheduled !== false) };
+      }
+      return { enabled: Boolean(next.enabled), relaunching: false };
     },
     onRelaunch: () => remoteSsh ? { scheduled: false, reason: 'ssh-remote' } : scheduleRelaunchWithDebugPort({ dataDir: paths.data, home: paths.home }),
     onCheckUpdate: () => checkForUpdates({ currentVersion: version, home: paths.home }),
@@ -120,8 +147,10 @@ if (isMain()) {
     return async () => {};
   });
   let stopping;
+  let stopWatchdog = () => {};
   function shutdown(options) {
     shuttingDown = true;
+    stopWatchdog();
     dismissPostUpdatePrompt();
     stopping ??= Promise.resolve().then(async () => {
       try { await stop(options); } finally { await closeWebUi(); }
@@ -142,12 +171,15 @@ if (isMain()) {
     throw error;
   }
 
-  for (const event of ['SIGINT', 'SIGTERM']) {
-    process.on(event, () => {
-      void shutdown().finally(closeRuntime).then(() => process.exit(0), error => {
-        console.error('Sidecar shutdown failed:', error);
-        process.exit(1);
-      });
+  const exitCleanly = () => {
+    void shutdown().finally(closeRuntime).then(() => process.exit(0), error => {
+      console.error('Sidecar shutdown failed:', error);
+      process.exit(1);
     });
+  };
+  stopWatchdog = startParentWatchdog({ onOrphan: exitCleanly });
+
+  for (const event of ['SIGINT', 'SIGTERM']) {
+    process.on(event, exitCleanly);
   }
 }

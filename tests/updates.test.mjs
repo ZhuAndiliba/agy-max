@@ -27,6 +27,14 @@ test('update check queries only published releases and reports unavailable versi
   for(const [code,status] of [[404,'no-release'],[429,'rate-limited'],[403,'rate-limited']])assert.equal((await checkForUpdates({...options,fetcher:async()=>new Response('',{status:code})})).status,status);
   assert.equal((await checkForUpdates({...options,fetcher:async()=>new Response(JSON.stringify({tag_name:'v2.11.0'}))})).status,'current');
   assert.equal((await checkForUpdates({...options,fetcher:async()=>new Response(JSON.stringify({tag_name:'v2.12.0',prerelease:true}))})).status,'unsupported-release');
+  // A beta/rc tag accidentally published without GitHub's prerelease flag falls back to the stable feed so users are not nagged
+  const accidentalBeta=await checkForUpdates({
+    ...options,
+    fetcher:async url=>url.endsWith('/releases/latest')
+      ?new Response(JSON.stringify({tag_name:'v2.13.0-beta.1',prerelease:false}))
+      :new Response('<feed><entry><link rel="alternate" type="text/html" href="https://github.com/owner/repo/releases/tag/v2.13.0-beta.1"/></entry><entry><link rel="alternate" type="text/html" href="https://github.com/owner/repo/releases/tag/v2.11.0"/></entry></feed>')
+  });
+  assert.equal(accidentalBeta.status,'current');
   await assert.rejects(()=>checkForUpdates({...options,fetcher:async()=>{throw Error('offline');}}),/offline/);
   await assert.rejects(()=>checkForUpdates({...options,fetcher:async()=>new Response('{bad json')}));
 });
