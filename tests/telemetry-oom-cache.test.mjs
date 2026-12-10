@@ -673,3 +673,56 @@ test('native-panels preserves cached Progress/Overview/EventTable stats on _degr
   assert.ok(findByTestId(warmTable, 'agy-degraded-banner'));
   assert.ok(collectText(warmTable).includes('gemini-4-argon'));
 });
+
+test('usage heatmap shows an instant hover readout with tokens, requests and cost instead of a native title (#128)', () => {
+  const states = [];
+  let idx = 0;
+  const R = {
+    Fragment: 'fragment',
+    createElement: (type, props, ...children) => ({ type, props: props || {}, children }),
+    useMemo: fn => fn(),
+    useEffect() {},
+    useState: init => {
+      const i = idx++;
+      if (!(i in states)) states[i] = typeof init === 'function' ? init() : init;
+      return [states[i], next => { states[i] = typeof next === 'function' ? next(states[i]) : next; }];
+    }
+  };
+  const context = vm.createContext({ React: R, dq: 'icon', Uy: 'button', UP: 'item', VP: 'section', document: { createElement: () => ({ dataset: {}, remove() {} }), head: { append() {} } } });
+  vm.runInContext(nativePanelsSource, context);
+  const panels = context.__agyPanels({ t: v => v, options: () => ({ language: 'en' }), capabilities: () => ({ models: [] }), subscribe: () => () => {}, revision: () => 0 });
+  const find = (node, id) => {
+    if (!node || typeof node !== 'object') return null;
+    if (node.props?.['data-testid'] === id) return node;
+    for (const c of [].concat(node.children || [])) { const hit = find(c, id); if (hit) return hit; }
+    return null;
+  };
+  const start = Date.UTC(2026, 11, 9), end = start + 864e5;
+  const requests = [
+    { timestampMs: start + 60_000, inputTokens: 1000, outputTokens: 500, costUsd: 0.25 },
+    { timestampMs: start + 90_000, inputTokens: 2000, cacheReadTokens: 500, costUsd: 0.5 }
+  ];
+  const render = () => { idx = 0; return panels.Heatmap({ requests, range: { start, end } }); };
+
+  let tree = render();
+  const grid = find(tree, 'agy-usage-heatmap');
+  assert.equal(grid.children.length, 371);
+  const first = grid.children[0];
+  assert.equal(first.props.title, undefined, 'no slow native tooltip');
+  assert.match(first.props['aria-label'], /: 4K$/);
+  assert.equal(first.props['data-i'], 0);
+  assert.match(String(find(tree, 'agy-heatmap-readout').children[0]), /^Hover a cell/);
+
+  grid.props.onMouseOver({ target: { dataset: { i: '0' } } });
+  tree = render();
+  assert.match(String(find(tree, 'agy-heatmap-readout').children[0]), / · 4K Token · 2 requests · \$0\.75$/);
+
+  // The 4px gaps between cells belong to the grid itself: keep the last reading instead of flickering.
+  find(tree, 'agy-usage-heatmap').props.onMouseOver({ target: { dataset: {} } });
+  tree = render();
+  assert.match(String(find(tree, 'agy-heatmap-readout').children[0]), /2 requests/);
+
+  find(tree, 'agy-usage-heatmap').props.onMouseLeave();
+  tree = render();
+  assert.match(String(find(tree, 'agy-heatmap-readout').children[0]), /^Hover a cell/);
+});
