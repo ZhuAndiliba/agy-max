@@ -136,9 +136,9 @@ export const MODULE_CATALOG = Object.freeze([
     category: 'optional-pack',
     displayName: Object.freeze({ 'zh-CN': '免 TUN 独立代理', 'zh-TW': '免 TUN 獨立代理', en: 'Standalone Proxy (No-TUN)' }),
     description: Object.freeze({
-      'zh-CN': '为客户端单独注入 HTTP/SOCKS5 代理与连通性探测，支持禁用 Go HTTP/2 缓解 EOF 断连。',
-      'zh-TW': '為客戶端單獨注入 HTTP/SOCKS5 代理與連通性探測，支援停用 Go HTTP/2 緩解 EOF 斷連。',
-      en: 'Per-app HTTP/SOCKS5 proxy injection, connectivity probe, and HTTP/1.1 fallback to mitigate idle EOF drops.'
+      'zh-CN': 'Antigravity 2.39+ 在 macOS/Windows 已自动读取系统代理；仅需单独指定代理、使用 Linux/旧版，或用连通性探测与 HTTP/1.1 防 EOF 断连时安装。',
+      'zh-TW': 'Antigravity 2.39+ 在 macOS/Windows 已自動讀取系統代理；僅需單獨指定代理、使用 Linux/舊版，或用連通性探測與 HTTP/1.1 防 EOF 斷連時安裝。',
+      en: 'Antigravity 2.39+ reads the macOS/Windows system proxy automatically. Install only for a per-app proxy, Linux/older versions, connectivity checks, or HTTP/1.1 anti-EOF fallback.'
     }),
     settingsKeys: Object.freeze(['proxyEnabled', 'proxyUrl', 'proxyBypass', 'proxyForceHttp1']),
     clientHelpers: Object.freeze([]),

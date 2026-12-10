@@ -1,7 +1,7 @@
 {
   "id": "memory-guard",
-  "version": "1.4.10",
-  "coreRange": ">=1.4.7",
+  "version": "1.5.0",
+  "coreRange": ">=1.5.0",
   "defaultInstalled": true,
   "displayName": {
     "zh-CN": "内存加速与守护",

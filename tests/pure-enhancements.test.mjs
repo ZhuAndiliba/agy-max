@@ -325,12 +325,21 @@ test('cold-start-reopen enforces 12s window, argument safety, -psn stripping, an
   const psWithFile = '  4322 Wed Dec  2 03:00:05 2026 /Applications/Antigravity.app/Contents/MacOS/Antigravity /Users/dev/project';
   assert.equal(parseDarwinPsOutput(psWithFile, bundles).hasArguments, true);
 
-  const winHost = parseWin32CimJson(JSON.stringify({
-    ProcessId: 888,
-    ExecutablePath: 'C:\\Apps\\Antigravity\\Antigravity.exe',
-    CommandLine: '"C:\\Apps\\Antigravity\\Antigravity.exe"',
-    StartedAtMs: 1_000_000
-  }), 'C:\\Apps\\Antigravity\\Antigravity.exe');
+  const winHost = parseWin32CimJson(JSON.stringify([
+    {
+      ProcessId: 887,
+      ExecutablePath: 'C:\\Apps\\Antigravity\\Antigravity.exe',
+      CommandLine: '"C:\\Apps\\Antigravity\\Antigravity.exe" "C:\\Users\\dev\\.gemini\\config\\plugins\\agy-max\\lib\\prelaunch-unwrap.mjs"',
+      StartedAtMs: 999_900
+    },
+    {
+      ProcessId: 888,
+      ExecutablePath: 'C:\\Apps\\Antigravity\\Antigravity.exe',
+      CommandLine: '"C:\\Apps\\Antigravity\\Antigravity.exe"',
+      StartedAtMs: 1_000_000
+    }
+  ]), 'C:\\Apps\\Antigravity\\Antigravity.exe');
+  assert.equal(winHost.pid, 888, 'short-lived prelaunch-unwrap helper must not be mistaken for the GUI host');
   assert.equal(winHost.hasArguments, false);
   assert.equal(winHost.debug, false);
 

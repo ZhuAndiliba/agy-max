@@ -277,7 +277,7 @@ export const SITE_CONTENT = {
       copyCmdLabel: '复制命令',
       links: [
         { label: '前往 GitHub Releases 下载 ZIP', href: RELEASES_URL },
-        { label: 'v1.4.10 完整发布说明', href: `${REPO_URL}/blob/main/docs/releases/v1.4.10.md` },
+        { label: 'v1.5.0 完整发布说明', href: `${REPO_URL}/blob/main/docs/releases/v1.5.0.md` },
         { label: '阅读 Agent 安装规范', href: INSTALL_GUIDE_URL },
         { label: '查看 Prism 兼容说明', href: PRISM_DOC_URL }
       ]
@@ -288,8 +288,19 @@ export const SITE_CONTENT = {
       allReleasesLabel: '在 GitHub 查看全部版本',
       entries: [
         {
-          version: 'v1.4.10',
+          version: 'v1.5.0',
           tag: '最新',
+          title: '2.39+ 零重载冷启动、SSH 分项热更新与远端看板缓存加速',
+          highlights: [
+            '消除 Antigravity 2.39+ 启动后的二次整页重载：插件重开与 Windows 桌面/开始菜单/任务栏 .lnk 快捷方式双击冷启动均在首个窗口加载 /main.js 前完成浏览器级 CDP 内存解封（#127）；Windows 快捷方式保留原图标并写回 AppUserModelID 避免任务栏出现双图标，卸载完整还原。',
+            '顶栏 SSH 标签与升级卡片区分「Max 可升级」与「服务可升级」，仅远端 Max 落后时可免重启远端服务一键热更新，支持手动检查远端版本并在 GitHub 不可达时回退直推本机安装包。',
+            'SSH 远端看板 RPC 新增 ifStamp 指纹短路缓存、按主机独立缓存、gzip 压缩传输与额度观测去重（#133，感谢 @ZhuAndiliba），显著降低高延迟服务器打开看板的等待时间与带宽占用。',
+            '内存一键加速消除打开闲置 WAL 带来的自增开销并覆盖全目标 GC（#135）；概览 53 周热力图支持无延迟即时悬浮读数（#128）；诊断页 MCP 开关改为只重启单个服务（3~7 秒，#130）并保留停用的 MCP。'
+          ]
+        },
+        {
+          version: 'v1.4.10',
+          tag: '',
           title: '卡住提示、诊断页、低额度提醒与 Windows WSL 连接',
           highlights: [
             '任务运行中长时间没有新步骤时输入框下方亮起提示并可复制诊断；Max 新增「诊断」页签：会话找回、MCP 状态（每个服务可直接启用或停用）与客户端升级守护。',
@@ -723,7 +734,7 @@ export const SITE_CONTENT = {
       copyCmdLabel: 'Copy command',
       links: [
         { label: 'Download ZIP on GitHub Releases', href: RELEASES_URL },
-        { label: 'Full v1.4.10 release notes', href: `${REPO_URL}/blob/main/docs/releases/v1.4.10.md#english` },
+        { label: 'Full v1.5.0 release notes', href: `${REPO_URL}/blob/main/docs/releases/v1.5.0.md#english` },
         { label: 'Read Agent installation guide', href: INSTALL_GUIDE_URL },
         { label: 'View Prism compatibility notes', href: PRISM_DOC_URL }
       ]
@@ -734,8 +745,19 @@ export const SITE_CONTENT = {
       allReleasesLabel: 'View all releases on GitHub',
       entries: [
         {
-          version: 'v1.4.10',
+          version: 'v1.5.0',
           tag: 'Latest',
+          title: 'Zero-reload 2.39+ cold starts, granular SSH upgrades, and remote dashboard caching',
+          highlights: [
+            'Eliminated the extra full-page reload on Antigravity 2.39+ startup across plugin relaunches and Windows Desktop / Start Menu / Taskbar .lnk shortcut cold starts by unwrapping /main.js over browser CDP before first execution (#127), stamping AppUserModelID so taskbar pins never duplicate.',
+            'Top-bar SSH badges and upgrade cards distinguish Max-only updates from server updates, updating remote Max in place without restarting the remote service, with manual version checks and local-bundle fallback when GitHub is unreachable.',
+            'Remote SSH dashboard RPCs add ifStamp short-circuit caching, per-host caches, gzip compression, and deduplicated quota observations (#133, thanks @ZhuAndiliba) for snappy high-latency dashboards.',
+            'Memory boost drops self-inflicted WAL RSS overhead and broadens GC across all targets (#135); Overview heatmap cells show instant hover readouts (#128); Diagnostics MCP switches restart only the toggled server in 3–7 s (#130).'
+          ]
+        },
+        {
+          version: 'v1.4.10',
+          tag: '',
           title: 'Stall hint, Diagnostics tab, low-quota alerts, and Windows WSL hosts',
           highlights: [
             'A composer hint lights up when a running task stops making progress, with copyable diagnostics; the new Max Diagnostics tab adds conversation recovery, MCP status with a per-server on/off switch, and a client update guard.',

@@ -1,17 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, utimesSync, symlinkSync, accessSync, constants } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, utimesSync, symlinkSync, accessSync, constants, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, posix } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { createServer } from 'node:net';
 import { EventEmitter } from 'node:events';
 import { pathToFileURL } from 'node:url';
+import vm from 'node:vm';
 import {
   injectDebugArg,
   removeDebugArg,
   patchDesktopEntry,
   unpatchDesktopEntry,
+  buildWindowsPrelaunchArgs,
+  renderWindowsPrelaunchScript,
+  readWindowsAppUserModelId,
   configureLaunchers,
   restoreLaunchers,
   resolveAntigravityExecutable,
@@ -105,11 +109,13 @@ test('macOS configureLaunchers creates no duplicate Antigravity (Max).app icon a
 });
 
 test('Windows .lnk shortcuts targeting Antigravity.exe are updated and restored without touching unrelated shortcuts', { skip: process.platform !== 'win32' }, () => {
-  const root = mkdtempSync(join(tmpdir(), 'agy-launcher-win-'));
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'agy-launcher-win-')));
   try {
     const home = join(root, 'home'), dataDir = join(root, 'data');
     const desktop = join(home, 'Desktop');
     mkdirSync(desktop, { recursive: true });
+    mkdirSync(join(root, 'resources', 'app'), { recursive: true });
+    writeFileSync(join(root, 'resources', 'app', 'product.json'), JSON.stringify({ win32AppUserModelId: 'com.google.antigravity' }));
     const fakeAgy = join(root, 'Antigravity.exe'), fakeOther = join(root, 'Other.exe');
     writeFileSync(fakeAgy, ''); writeFileSync(fakeOther, '');
     const agyLnk = join(desktop, 'Antigravity.lnk'), otherLnk = join(desktop, 'Other.lnk');
@@ -120,18 +126,27 @@ test('Windows .lnk shortcuts targeting Antigravity.exe are updated and restored 
 
     const configured = configureLaunchers({ home, dataDir, platform: 'win32', sandbox: true });
     assert.deepEqual(configured.updated, [agyLnk]);
-    const readArgs = lnk => spawnSync('powershell.exe', [
-      '-NoProfile', '-NonInteractive', '-Command', `(New-Object -ComObject WScript.Shell).CreateShortcut($env:L).Arguments`
-    ], { env: { ...process.env, L: lnk }, encoding: 'utf8', windowsHide: true }).stdout.trim();
-    assert.equal(readArgs(agyLnk), '--wsl-distro=Ubuntu --remote-debugging-port=0');
-    assert.equal(readArgs(otherLnk), '');
+    const prelaunchJs = join(dataDir, 'win-prelaunch.js');
+    assert.equal(existsSync(prelaunchJs), true);
+    const readLnk = lnk => JSON.parse(spawnSync('powershell.exe', [
+      '-NoProfile', '-NonInteractive', '-Command',
+      `$s = (New-Object -ComObject WScript.Shell).CreateShortcut($env:L); ConvertTo-Json -Compress @{ target = [string]$s.TargetPath; args = [string]$s.Arguments; icon = [string]$s.IconLocation }`
+    ], { env: { ...process.env, L: lnk }, encoding: 'utf8', windowsHide: true }).stdout.trim());
+    const agyAfter = readLnk(agyLnk);
+    assert.match(agyAfter.target, /\\wscript\.exe$/i);
+    assert.equal(agyAfter.args, buildWindowsPrelaunchArgs(prelaunchJs, fakeAgy, '--wsl-distro=Ubuntu --remote-debugging-port=0'));
+    assert.equal(agyAfter.icon, `${fakeAgy},0`);
+    assert.equal(readLnk(otherLnk).args, '');
 
     const second = configureLaunchers({ home, dataDir, platform: 'win32', sandbox: true });
     assert.deepEqual(second.updated, []);
 
     const restored = restoreLaunchers({ home, dataDir, platform: 'win32', sandbox: true });
     assert.deepEqual(restored.restored, [agyLnk]);
-    assert.equal(readArgs(agyLnk), '--wsl-distro=Ubuntu');
+    const agyRestored = readLnk(agyLnk);
+    assert.equal(agyRestored.target.toLowerCase(), fakeAgy.toLowerCase());
+    assert.equal(agyRestored.args, '--wsl-distro=Ubuntu');
+    assert.equal(existsSync(prelaunchJs), false);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -1528,6 +1543,269 @@ test('relaunch starts the pre-attach unwrap helper right before Antigravity and 
       spawnProcess(cmd, args, opts) { custom.push({ cmd, args, opts }); return { unref() {} }; }
     });
     assert.equal(custom[0].opts.env.AGY_PREATTACH_SCRIPT, undefined);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('Windows shortcut cold-start prelauncher unwraps 2.39+ without duplicate taskbar icons and upgrades existing shortcuts (#127)', () => {
+  const root = mkdtempSync(join(tmpdir(), 'agy-win-prelaunch-'));
+  try {
+    // 1. Extract win32AppUserModelId from both unpacked product.json and binary Electron app.asar
+    const unpackedApp = join(root, 'app-unpacked');
+    mkdirSync(join(unpackedApp, 'resources', 'app'), { recursive: true });
+    const unpackedExe = join(unpackedApp, 'Antigravity.exe');
+    writeFileSync(unpackedExe, '');
+    writeFileSync(join(unpackedApp, 'resources', 'app', 'product.json'), JSON.stringify({ win32AppUserModelId: 'com.google.antigravity' }));
+    assert.equal(readWindowsAppUserModelId(unpackedExe), 'com.google.antigravity');
+
+    const asarApp = join(root, 'app-asar');
+    mkdirSync(join(asarApp, 'resources'), { recursive: true });
+    const asarExe = join(asarApp, 'Antigravity.exe');
+    writeFileSync(asarExe, '');
+    const prodBytes = Buffer.from(JSON.stringify({ win32AppUserModelId: 'Google.Antigravity.239' }), 'utf8');
+    const treeJson = Buffer.from(JSON.stringify({ files: { 'product.json': { size: prodBytes.length, offset: '0' } } }), 'utf8');
+    const pad = (4 - (treeJson.length % 4)) % 4;
+    const headerSize = 8 + treeJson.length + pad;
+    const asarHeader = Buffer.alloc(8 + headerSize);
+    asarHeader.writeUInt32LE(4, 0);
+    asarHeader.writeUInt32LE(headerSize, 4);
+    asarHeader.writeUInt32LE(headerSize - 4, 8);
+    asarHeader.writeUInt32LE(treeJson.length, 12);
+    treeJson.copy(asarHeader, 16);
+    writeFileSync(join(asarApp, 'resources', 'app.asar'), Buffer.concat([asarHeader, prodBytes]));
+    assert.equal(readWindowsAppUserModelId(asarExe), 'Google.Antigravity.239');
+
+    // 2. configureLaunchers upgrades plain, manual-debug (#127), legacy v1.4.10, and pinned TaskBar shortcuts
+    const home = join(root, 'home'), dataDir = join(root, 'data');
+    const desktop = join(home, 'Desktop');
+    const startMenu = join(home, 'AppData', 'Roaming', 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Antigravity');
+    const taskbar = join(home, 'AppData', 'Roaming', 'Microsoft', 'Internet Explorer', 'Quick Launch', 'User Pinned', 'TaskBar');
+    mkdirSync(desktop, { recursive: true });
+    mkdirSync(startMenu, { recursive: true });
+    mkdirSync(taskbar, { recursive: true });
+    mkdirSync(dataDir, { recursive: true });
+
+    const lnkManualDebug = join(desktop, 'Antigravity.lnk');
+    const lnkLegacy = join(startMenu, 'Antigravity.lnk');
+    const lnkTaskbar = join(taskbar, 'Antigravity.lnk');
+    const lnkNoAumidTaskbar = join(taskbar, 'PlainAgy.lnk');
+    const plainExe = join(root, 'plain', 'Antigravity.exe');
+    mkdirSync(dirname(plainExe), { recursive: true });
+    writeFileSync(plainExe, '');
+    for (const p of [lnkManualDebug, lnkLegacy, lnkTaskbar, lnkNoAumidTaskbar]) writeFileSync(p, '');
+
+    // Pre-populate legacy v1.4.10 launcher-state.json for lnkLegacy (had beforeArgs='--wsl-distro=Ubuntu', afterArgs with debug port)
+    writeFileSync(join(dataDir, 'launcher-state.json'), JSON.stringify({
+      shortcuts: [{
+        path: lnkLegacy,
+        target: asarExe,
+        beforeArgs: '--wsl-distro=Ubuntu',
+        afterArgs: '--wsl-distro=Ubuntu --remote-debugging-port=0'
+      }],
+      desktopEntries: [],
+      macApps: []
+    }));
+
+    const wscriptExe = 'C:\\Windows\\System32\\wscript.exe';
+    const diskShortcuts = new Map([
+      [lnkManualDebug, { target: asarExe, args: '--remote-debugging-port=0', icon: ',0', workDir: '', aumid: '' }],
+      [lnkLegacy, { target: asarExe, args: '--wsl-distro=Ubuntu --remote-debugging-port=0', icon: ',0', workDir: '', aumid: '' }],
+      [lnkTaskbar, { target: asarExe, args: '', icon: ',0', workDir: '', aumid: '' }],
+      [lnkNoAumidTaskbar, { target: plainExe, args: '', icon: ',0', workDir: '', aumid: '' }]
+    ]);
+
+    const mockPs = (script, psEnv) => {
+      const records = JSON.parse(psEnv.AGY_LNK_LIST);
+      if (script.includes('wscript = $wscript')) {
+        const items = [];
+        for (const p of records) {
+          const cur = diskShortcuts.get(p);
+          if (!cur) continue;
+          const isAgy = /antigravity\.exe$/i.test(cur.target);
+          const isManaged = /wscript\.exe$/i.test(cur.target) && psEnv.AGY_PRELAUNCH_JS && cur.args.includes(psEnv.AGY_PRELAUNCH_JS);
+          if (isAgy || isManaged) items.push({ path: p, target: cur.target, beforeArgs: cur.args, icon: cur.icon, workDir: cur.workDir, aumid: cur.aumid });
+        }
+        return JSON.stringify({ wscript: wscriptExe, canAumid: true, items });
+      }
+      if (script.includes('$item.expectTarget')) {
+        const changed = [];
+        for (const rec of records) {
+          const cur = diskShortcuts.get(rec.path);
+          if (!cur) continue;
+          if (cur.target !== (rec.expectTarget || rec.target) || cur.args !== (rec.expectArgs ?? rec.beforeArgs)) continue;
+          cur.target = rec.afterTarget || rec.target;
+          cur.args = rec.afterArgs;
+          if (rec.afterIcon) cur.icon = rec.afterIcon;
+          if (rec.afterWorkDir) cur.workDir = rec.afterWorkDir;
+          if (rec.afterAumid) cur.aumid = rec.afterAumid;
+          changed.push(rec.path);
+        }
+        return JSON.stringify(changed);
+      }
+      const restored = [];
+      for (const rec of records) {
+        const cur = diskShortcuts.get(rec.path);
+        if (!cur) continue;
+        if (cur.target !== (rec.afterTarget || rec.target) || cur.args !== rec.afterArgs) continue;
+        cur.target = rec.target;
+        cur.args = rec.beforeArgs;
+        if ('beforeIcon' in rec) cur.icon = rec.beforeIcon || ',0';
+        if ('beforeWorkDir' in rec) cur.workDir = rec.beforeWorkDir;
+        if ('beforeAumid' in rec && rec.beforeAumid !== rec.afterAumid) cur.aumid = rec.beforeAumid;
+        restored.push(rec.path);
+      }
+      return JSON.stringify(restored);
+    };
+
+    const prelaunchFile = join(dataDir, 'win-prelaunch.js');
+    const first = configureLaunchers({ home, dataDir, platform: 'win32', sandbox: true, runPowerShell: mockPs });
+    assert.equal(first.updated.length, 4);
+    assert.equal(existsSync(prelaunchFile), true);
+
+    // Manual --remote-debugging-port=0 shortcut is upgraded to wscript prelauncher (#127)
+    assert.equal(diskShortcuts.get(lnkManualDebug).target, wscriptExe);
+    assert.equal(diskShortcuts.get(lnkManualDebug).args, buildWindowsPrelaunchArgs(prelaunchFile, asarExe, '--remote-debugging-port=0'));
+    assert.equal(diskShortcuts.get(lnkManualDebug).icon, `${asarExe},0`);
+    assert.equal(diskShortcuts.get(lnkManualDebug).aumid, 'Google.Antigravity.239');
+
+    // Legacy v1.4.10 shortcut is upgraded to wscript prelauncher while preserving original beforeArgs
+    assert.equal(diskShortcuts.get(lnkLegacy).target, wscriptExe);
+    assert.equal(diskShortcuts.get(lnkLegacy).args, buildWindowsPrelaunchArgs(prelaunchFile, asarExe, '--wsl-distro=Ubuntu --remote-debugging-port=0'));
+
+    // TaskBar shortcut WITH resolved AUMID uses wscript + stamped AUMID (merges into 1 taskbar icon); WITHOUT AUMID keeps Antigravity.exe
+    assert.equal(diskShortcuts.get(lnkTaskbar).target, wscriptExe);
+    assert.equal(diskShortcuts.get(lnkTaskbar).aumid, 'Google.Antigravity.239');
+    assert.equal(diskShortcuts.get(lnkNoAumidTaskbar).target, plainExe);
+    assert.equal(diskShortcuts.get(lnkNoAumidTaskbar).args, '--remote-debugging-port=0');
+
+    // Idempotent second run changes nothing
+    const second = configureLaunchers({ home, dataDir, platform: 'win32', sandbox: true, runPowerShell: mockPs });
+    assert.deepEqual(second.updated, []);
+
+    // Tampered non-Antigravity target in launcher-state.json is refused by restoreLaunchers
+    const savedState = JSON.parse(readFileSync(join(dataDir, 'launcher-state.json'), 'utf8'));
+    const evilLnk = join(desktop, 'Evil.lnk');
+    writeFileSync(evilLnk, '');
+    writeFileSync(join(dataDir, 'launcher-state.json'), JSON.stringify({
+      ...savedState,
+      shortcuts: [...savedState.shortcuts, {
+        path: evilLnk,
+        target: 'C:\\Windows\\System32\\cmd.exe',
+        beforeArgs: '/c calc',
+        afterTarget: wscriptExe,
+        afterArgs: buildWindowsPrelaunchArgs(prelaunchFile, 'C:\\Windows\\System32\\cmd.exe', '/c calc --remote-debugging-port=0')
+      }]
+    }));
+    const rest = restoreLaunchers({ home, dataDir, platform: 'win32', sandbox: true, runPowerShell: mockPs });
+    assert.equal(rest.restored.includes(evilLnk), false);
+    assert.equal(rest.restored.length, 4);
+    assert.equal(diskShortcuts.get(lnkManualDebug).target, asarExe);
+    assert.equal(diskShortcuts.get(lnkManualDebug).args, '--remote-debugging-port=0');
+    assert.equal(diskShortcuts.get(lnkLegacy).target, asarExe);
+    assert.equal(diskShortcuts.get(lnkLegacy).args, '--wsl-distro=Ubuntu');
+    assert.equal(diskShortcuts.get(lnkTaskbar).target, asarExe);
+    assert.equal(diskShortcuts.get(lnkTaskbar).args, '');
+    assert.equal(diskShortcuts.get(lnkTaskbar).aumid, '');
+    assert.equal(existsSync(prelaunchFile), false);
+
+    // 3. Execute generated WSH JScript in node:vm: pure ASCII, isolates ELECTRON_RUN_AS_NODE=1 to helper only, respects enabled=false
+    const jscript = renderWindowsPrelaunchScript({ fallbackUnwrap: 'C:\\Users\\王柄楠 Dev\\unwrap\\prelaunch-unwrap.mjs' });
+    assert.equal(/^[\x00-\x7f]*$/.test(jscript), true, 'generated WSH JScript must be pure 7-bit ASCII for all Windows codepages');
+
+    const runWsh = ({ argv, existingFiles, settingsRaw = null, initialEnv = {} }) => {
+      const runs = [];
+      let slept = 0;
+      const files = new Set(existingFiles);
+      const settingsPath = 'C:\\Users\\Alice\\.gemini\\antigravity\\plugin_data\\agy-max\\settings.json';
+      if (settingsRaw !== null) files.add(settingsPath);
+      const procEnv = new Map(Object.entries({ APPDATA: 'C:\\Users\\Alice\\AppData\\Roaming', ...initialEnv }));
+      const envObj = Object.assign(key => procEnv.get(key) || '', {
+        __set(key, val) { procEnv.set(key, String(val)); },
+        Remove(key) { procEnv.delete(key); }
+      });
+      const argsFn = Object.defineProperty(i => argv[i], 'length', { value: argv.length });
+      const ctx = vm.createContext({
+        String, RegExp,
+        WScript: {
+          Arguments: argsFn,
+          ScriptFullName: 'C:\\Users\\Alice\\.gemini\\antigravity\\plugin_data\\agy-max\\win-prelaunch.js',
+          Sleep(ms) { slept += ms; },
+          Quit(code) { throw new Error(`Quit:${code}`); }
+        },
+        ActiveXObject: function(progId) {
+          if (progId === 'Scripting.FileSystemObject') {
+            return {
+              GetParentFolderName: p => p.replace(/\\[^\\]+$/, ''),
+              BuildPath: (a, b) => `${a.replace(/\\+$/, '')}\\${b}`,
+              GetAbsolutePathName: p => {
+                const parts = p.split('\\');
+                const out = [];
+                for (const seg of parts) {
+                  if (seg === '..') out.pop();
+                  else if (seg && seg !== '.') out.push(seg);
+                }
+                return out.join('\\');
+              },
+              FileExists: p => files.has(p),
+              OpenTextFile: () => ({ AtEndOfStream: !settingsRaw, ReadAll: () => settingsRaw || '', Close() {} })
+            };
+          }
+          if (progId === 'WScript.Shell') {
+            return {
+              Environment: () => envObj,
+              Run(cmd, style, wait) {
+                runs.push({ cmd, style, wait, env: Object.fromEntries(procEnv) });
+              }
+            };
+          }
+          throw new Error(`Unexpected ActiveXObject: ${progId}`);
+        }
+      });
+      // WSH JScript COM default-property put `env("K") = "V"` maps to `env.__set("K", "V")` under V8.
+      const v8Source = jscript.replace(/\benv\(([^)]+)\)\s*=\s*([^;]+);/g, 'env.__set($1, $2);');
+      new vm.Script(v8Source).runInContext(ctx);
+      return { runs, slept, finalEnv: Object.fromEntries(procEnv) };
+    };
+
+    const exePath = 'C:\\Program Files\\Antigravity\\Antigravity.exe';
+    const installedUnwrap = 'C:\\Users\\Alice\\.gemini\\config\\plugins\\agy-max\\lib\\prelaunch-unwrap.mjs';
+    const fallbackUnwrap = 'C:\\Users\\王柄楠 Dev\\unwrap\\prelaunch-unwrap.mjs';
+
+    // Normal cold start: spawns hidden ELECTRON_RUN_AS_NODE=1 helper first, clears ELECTRON_RUN_AS_NODE, then opens GUI app
+    const normalRun = runWsh({
+      argv: [exePath, '--user-data-dir=D:\\My Agy', '--remote-debugging-port=0', 'D:\\Work Dir'],
+      existingFiles: [exePath, installedUnwrap],
+      initialEnv: { ELECTRON_RUN_AS_NODE: '1' }
+    });
+    assert.equal(normalRun.runs.length, 2);
+    assert.equal(normalRun.slept, 150);
+    assert.equal(normalRun.runs[0].style, 0);
+    assert.equal(normalRun.runs[0].cmd, `"${exePath}" ${installedUnwrap}`);
+    assert.equal(normalRun.runs[0].env.ELECTRON_RUN_AS_NODE, '1');
+    assert.equal(normalRun.runs[0].env.NODE_USE_ENV_PROXY, '0');
+    assert.equal(normalRun.runs[0].env.AGY_PREATTACH_PORT_FILE, 'D:\\My Agy\\DevToolsActivePort');
+    assert.equal(normalRun.runs[1].style, 1);
+    assert.equal(normalRun.runs[1].cmd, `"${exePath}" "--user-data-dir=D:\\My Agy" --remote-debugging-port=0 "D:\\Work Dir"`);
+    assert.equal(normalRun.runs[1].env.ELECTRON_RUN_AS_NODE, undefined, 'GUI Antigravity.exe must never inherit ELECTRON_RUN_AS_NODE');
+
+    // Fallback unwrap path with Unicode username works when installed path is absent; disabled master switch skips helper
+    const fallbackRun = runWsh({
+      argv: [exePath],
+      existingFiles: [exePath, fallbackUnwrap]
+    });
+    assert.equal(fallbackRun.runs.length, 2);
+    assert.equal(fallbackRun.runs[0].cmd, `"${exePath}" "${fallbackUnwrap}"`);
+    assert.equal(fallbackRun.runs[1].cmd, `"${exePath}" --remote-debugging-port=0`);
+
+    const disabledRun = runWsh({
+      argv: [exePath, '--remote-debugging-port=0'],
+      existingFiles: [exePath, installedUnwrap],
+      settingsRaw: '{"enabled": false}'
+    });
+    assert.equal(disabledRun.runs.length, 1);
+    assert.equal(disabledRun.runs[0].style, 1);
+    assert.equal(disabledRun.runs[0].cmd, `"${exePath}" --remote-debugging-port=0`);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

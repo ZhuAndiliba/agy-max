@@ -75,7 +75,12 @@ async function remoteRuntime(mode, expectedVersion, payloadB64) {
       fs.mkdirSync(path.dirname(out), { recursive: true });
       fs.writeFileSync(out, bytes, { flag: 'wx', mode: 0o600 });
     }
-    execFileSync(process.execPath, [path.join(stage, 'scripts/install.mjs'), '--json'], { timeout: 75000, stdio: ['ignore', 'pipe', 'pipe'] });
+    try {
+      execFileSync(process.execPath, [path.join(stage, 'scripts/install.mjs'), '--json'], { timeout: 75000, stdio: ['ignore', 'pipe', 'pipe'] });
+    } catch (error) {
+      const stderr = String(error?.stderr || '').trim();
+      throw Error(stderr || String(error?.message || error));
+    }
     const result = await readStatus();
     if (result.version !== expectedVersion || !result.enabled) throw Error('Could not verify the installed Antigravity Max version');
     console.log('AGY_MAX_REMOTE=' + JSON.stringify(result));
@@ -213,7 +218,7 @@ export function createRemoteMaxInstaller({
         if (down) throw down;
       }
       const lines = String(error.stderr || '').trim().split('\n');
-      const stderr = lines.find(line => /permission denied|host key|node: not found|安装失败|checksum/i.test(line));
+      const stderr = lines.find(line => /permission denied|host key|node: not found|安装失败|插件暂时无法停止|checksum|校验/i.test(line));
       throw Object.assign(Error(stderr || (error.killed ? '等待远端 Antigravity Max 安装结果超时' : '无法通过 SSH 同步 Antigravity Max，请检查免交互登录及远端 Node.js 22.13+')),
         { detail: error.killed ? 'SSH 超时' : lines.at(-1) || '' });
     }
@@ -244,7 +249,15 @@ export function createRemoteMaxInstaller({
       const current = await run(host, 'status', null, payload);
       if (!upgrade && current.version) return current;
       const local = installedBundle();
-      const published = upgrade ? await latestBundle(local.version) : null;
+      let published = null;
+      if (upgrade) {
+        try { published = await latestBundle(local.version); }
+        catch (error) {
+          // If GitHub is slow/unreachable while this desktop already has a newer (or missing/disabled) copy, push local.
+          const localCovers = !current.version || !current.enabled || compareVersions(local.version, current.version) > 0;
+          if (!localCovers) throw error;
+        }
+      }
       const selected = published || local;
       if (current.version && compareVersions(current.version, selected.version) > 0) {
         if (current.enabled) return current;
@@ -268,6 +281,7 @@ export function createRemoteMaxInstaller({
     finally { if (pending.get(host) === task) pending.delete(host); }
   }
   syncRemoteMax.prepare = prepare;
+  syncRemoteMax.status = host => run(host, 'status');
   syncRemoteMax.probe = host => run(host, 'probe', null, { port: 0 }, SERVER_PROBE_SCRIPT);
   return syncRemoteMax;
 }

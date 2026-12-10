@@ -365,3 +365,152 @@ test('SSH upgrade syncs Max, respects native cancellation, and reconnects after 
     f.clean();
   }
 });
+
+test('SSH upgrade supports max-only and server-only scopes, refreshes versions after cancel, and checkVersion probes live state', async () => {
+  const f = makeTempFixture();
+  try {
+    const events = [];
+    const local = { targetId: 'local-win', sshKind: 'local', sshHost: '' };
+    const remote = { targetId: 'remote-win', sshKind: 'ssh', sshHost: 'test-host' };
+    const tabsStore = createSshTabsStore({ filePath: f.tabsFile });
+    tabsStore.upsert('test-host', { configFile: '/test/ssh.config' });
+    let attached = remote;
+    let approved = false;
+    let remoteStatus = { version: '1.4.7', enabled: true, serverVersions: ['2.39.0'] };
+    let statusCalls = 0;
+    const hubWindows = {
+      list: () => [local, ...(attached ? [attached] : [])],
+      async cdpSend(_id, method) {
+        if (method === 'Browser.getWindowForTarget') return { windowId: 1, bounds: { left: 20, top: 20, width: 900, height: 700 } };
+      },
+      async evalIn(id, call) {
+        if (call.includes('__agySshTabsRefresh')) events.push(`refresh:${id}`);
+        if (call.includes('__agySshTabsUpgradeResult')) events.push(`notice:${id}:${call}`);
+        if (call.includes('state.currentHost')) return 'test-host';
+        if (call.includes('getState')) return { connectedHosts: attached ? [attached.sshHost] : [] };
+        if (call.includes('stopServer')) {
+          events.push('stop');
+          if (approved) attached = null;
+        } else if (call.includes('sshRemote.connect(')) {
+          events.push('connect');
+          attached = { ...remote, targetId: 'reopened-win' };
+          return { ok: true };
+        }
+      }
+    };
+    const relay = createWindowRelay({
+      hubWindows,
+      tabsStore,
+      validateDestination: validateSshDestination,
+      onProgress: (host, stage) => events.push(`${stage}:${host}`),
+      checkRemoteStatus: async () => {
+        statusCalls++;
+        return remoteStatus;
+      },
+      syncRemote: async (_host, options = {}) => {
+        events.push(options.upgrade ? 'sync-upgrade' : 'sync-init');
+        if (options.upgrade) remoteStatus = { ...remoteStatus, version: '1.4.10', enabled: true };
+        return remoteStatus;
+      }
+    });
+
+    await relay.provision('test-host', 'remote-win');
+    assert.equal(relay.snapshot('').tabs[0].maxVersion, '1.4.7');
+    assert.equal(relay.snapshot('').tabs[0].serverVersion, '2.39.0');
+
+    // 1. max-only upgrade syncs Max, updates cached version immediately, broadcasts refresh, and NEVER stops the remote server.
+    events.length = 0;
+    const maxRes = await relay.upgrade('test-host', 'local-win', { scope: 'max' });
+    assert.deepEqual(maxRes, { ok: true, scope: 'max', version: '1.4.10' });
+    assert.equal(relay.snapshot('').tabs[0].maxVersion, '1.4.10');
+    assert.equal(events.includes('stop'), false);
+    assert.equal(events.includes('connect'), false);
+    assert.ok(events.includes('sync-upgrade'));
+    assert.ok(events.some(e => e.startsWith('refresh:')));
+
+    // 2. server-only upgrade skips syncRemote and only stops + reconnects the remote server.
+    approved = true;
+    events.length = 0;
+    const srvRes = await relay.upgrade('test-host', 'local-win', { scope: 'server' });
+    assert.deepEqual(srvRes, { ok: true, scope: 'server', version: '1.4.10' });
+    assert.equal(events.includes('sync-upgrade'), false);
+    assert.ok(events.includes('stop'));
+    assert.ok(events.includes('connect'));
+    assert.ok(events.some(e => e.includes('"scope":"server"')));
+
+    // 3. all upgrade still updates maxVersion & broadcasts refresh even if the user cancels the server restart dialog.
+    approved = false;
+    remoteStatus = { version: '1.4.7', enabled: true, serverVersions: ['2.38.0'] };
+    await relay.checkVersion('test-host', { force: true });
+    assert.equal(relay.snapshot('').tabs[0].maxVersion, '1.4.7');
+    assert.equal(relay.snapshot('').tabs[0].serverVersion, '2.38.0');
+    events.length = 0;
+    assert.deepEqual(await relay.upgrade('test-host', 'local-win', { scope: 'all' }), { ok: true, cancelled: true });
+    assert.equal(relay.snapshot('').tabs[0].maxVersion, '1.4.10');
+    assert.ok(events.some(e => e.startsWith('refresh:')));
+
+    // 4. checkVersion detects external updates on the remote server and respects cooldown unless forced.
+    remoteStatus = { version: '1.4.11', enabled: true, serverVersions: ['2.39.0'] };
+    const beforeCalls = statusCalls;
+    await relay.checkVersion('test-host', { force: false });
+    assert.equal(statusCalls, beforeCalls, 'non-forced check within 30s cooldown does not re-probe SSH');
+    const forced = await relay.checkVersion('test-host', { force: true });
+    assert.equal(statusCalls, beforeCalls + 1);
+    assert.equal(forced.maxVersion, '1.4.11');
+    assert.equal(forced.serverVersion, '2.39.0');
+    assert.equal(relay.snapshot('').tabs[0].maxVersion, '1.4.11');
+    assert.equal(relay.snapshot('').tabs[0].serverVersion, '2.39.0');
+  } finally {
+    f.clean();
+  }
+});
+
+test('remote Max upgrade falls back to local bundle when GitHub check fails and exposes read-only status()', async () => {
+  let version = '1.4.7';
+  let enabled = true;
+  const writes = [];
+  const modes = [];
+  const local = { version: '1.4.10', bytes: Buffer.from('local-1.4.10') };
+  const install = createRemoteMaxInstaller({
+    targetOf: () => ({ host: 'user@host', port: '' }),
+    configOf: () => ({ configFile: '' }),
+    installedBundle: () => local,
+    latestBundle: async () => { throw Error('更新服务暂时不可用'); },
+    compareVersions,
+    execute(_exe, args) {
+      if (args.at(-1).startsWith('sh -s --')) {
+        const out = Promise.resolve({ stdout: 'AGY_MAX_PREP={"node":"system"}\n' });
+        out.child = { stdin: { on() {}, end() {} } };
+        return out;
+      }
+      const parts = args.at(-1).split(' ');
+      const mode = parts[parts.length - 3];
+      modes.push(mode);
+      const input = Promise.withResolvers();
+      const proc = input.promise.then(() => ({ stdout: 'AGY_MAX_REMOTE=' + JSON.stringify({ version, enabled, serverVersions: ['2.39.0'] }) + '\n' }));
+      proc.child = {
+        stdin: {
+          on() {},
+          end(bytes) {
+            if (bytes) { writes.push(bytes); version = '1.4.10'; enabled = true; }
+            input.resolve();
+          }
+        }
+      };
+      return proc;
+    }
+  });
+
+  // Read-only status() skips prepare/install completely.
+  const st = await install.status('tencent-vps');
+  assert.deepEqual(st, { version: '1.4.7', enabled: true, serverVersions: ['2.39.0'] });
+  assert.deepEqual(modes, ['status']);
+
+  // GitHub check fails, but local 1.4.10 > remote 1.4.7, so upgrade falls back to pushing local bundle.
+  const upgraded = await install('tencent-vps', { upgrade: true });
+  assert.equal(upgraded.version, '1.4.10');
+  assert.deepEqual(writes, [local.bytes]);
+
+  // Once remote already matches local 1.4.10 and is enabled, a failing GitHub check surfaces its error.
+  await assert.rejects(() => install('tencent-vps', { upgrade: true }), /更新服务暂时不可用/);
+});

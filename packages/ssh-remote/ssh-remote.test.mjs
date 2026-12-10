@@ -136,3 +136,178 @@ test('sshSkills.sync starts in the background immediately, exposes active job in
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('native-ssh-tabs distinguishes Max-only, server-only, both, and up-to-date states in badge and upgrade card', async () => {
+  const vm = await import('node:vm');
+  const source = readFileSync(join(import.meta.dirname, 'native-ssh-tabs.js'), 'utf8');
+
+  function mountWithTab(tab) {
+    let rendered = null;
+    const requests = [];
+    const notices = [];
+    const effects = [];
+    const hookState = new Map();
+    const R = {
+      Fragment: Symbol.for('react.fragment'),
+      createElement(type, props, ...children) { return { type, props: props || {}, children: children.flat() }; },
+      useState(init) {
+        const key = hookState.get('__cur__') + ':' + hookState.get('__idx__');
+        hookState.set('__idx__', hookState.get('__idx__') + 1);
+        if (!hookState.has(key)) hookState.set(key, typeof init === 'function' ? init() : init);
+        return [hookState.get(key), next => hookState.set(key, typeof next === 'function' ? next(hookState.get(key)) : next)];
+      },
+      useEffect(fn) { effects.push(fn); },
+      useRef: v => ({ current: v }),
+      useMemo: fn => fn(),
+      useCallback: fn => fn
+    };
+    const renderNode = (node, path = 'r') => {
+      if (node == null || typeof node === 'boolean') return null;
+      if (typeof node === 'string' || typeof node === 'number') return String(node);
+      if (Array.isArray(node)) return node.map((c, i) => renderNode(c, `${path}.${i}`)).filter(x => x !== null);
+      if (typeof node.type === 'function') {
+        hookState.set('__cur__', `${path}:${node.type.name}`);
+        hookState.set('__idx__', 0);
+        return renderNode(node.type({ ...(node.props || {}), children: node.children }), `${path}>${node.type.name}`);
+      }
+      return { tag: node.type, props: node.props || {}, children: renderNode(node.children, path) };
+    };
+    const findAll = (tree, pred, out = []) => {
+      if (!tree || typeof tree === 'string') return out;
+      if (Array.isArray(tree)) { for (const c of tree) findAll(c, pred, out); return out; }
+      if (pred(tree)) out.push(tree);
+      findAll(tree.children, pred, out);
+      return out;
+    };
+    const textOf = tree => {
+      if (!tree) return '';
+      if (typeof tree === 'string') return tree;
+      if (Array.isArray(tree)) return tree.map(textOf).join('');
+      return textOf(tree.children);
+    };
+
+    const listeners = new Map();
+    const doc = {
+      title: 'Antigravity',
+      head: { appendChild() {} },
+      body: { appendChild() {} },
+      documentElement: { attrs: new Set(), hasAttribute(k) { return this.attrs.has(k); }, setAttribute(k) { this.attrs.add(k); }, removeAttribute(k) { this.attrs.delete(k); } },
+      createElement: () => ({ isConnected: true, setAttribute() {}, remove() {} }),
+      querySelector: () => null
+    };
+    let rootElement = null;
+    const ctx = vm.createContext({
+      React: R,
+      ReactDOM: {
+        createRoot: () => ({ render(el) { rootElement = el; rendered = renderNode(el); }, unmount() {} }),
+        createPortal: el => el
+      },
+      document: doc,
+      window: { innerWidth: 1280, innerHeight: 800, addEventListener(k, fn) { listeners.set(k, fn); }, removeEventListener() {} },
+      navigator: { userAgent: 'Antigravity/2.39.0' },
+      __agyNativeAdapter: { version: '1.4.10' },
+      setTimeout, clearTimeout, Promise, Map, Set, Object, Array, Number, String, Boolean, Math, Date, Error, JSON
+    });
+    vm.runInContext(source, ctx);
+
+    const mod = ctx.__agyCreateSshProjects({
+      isMac: true,
+      uiText: zh => zh,
+      options: () => ({ sshServerTabs: true }),
+      notify: msg => notices.push(msg),
+      request: async (method, params) => {
+        requests.push({ method, params });
+        if (method === 'sshTabs.list') return { ok: true, currentHost: '', localOpen: true, localEmail: '', tabs: [tab], availableHosts: [] };
+        if (method === 'sshTabs.checkVersion') return { ok: true, host: tab.host, serverVersion: tab.serverVersion, maxVersion: tab.maxVersion, maxEnabled: tab.maxEnabled !== false };
+        if (method === 'sshTabs.upgrade') return { ok: true, scope: params.scope, version: '1.4.10' };
+        return { ok: true };
+      }
+    });
+    const rerender = () => { rendered = renderNode(rootElement); return rendered; };
+    return { mod, rerender, findAll, textOf, requests, notices, effects };
+  }
+
+  // 1. Max-only outdated (server 2.39.0 == 2.39.0, Max 1.4.7 -> 1.4.10)
+  {
+    const m = mountWithTab({ host: 'tencent-vps', open: true, serverVersion: '2.39.0', maxVersion: '1.4.7', maxEnabled: true });
+    m.mod.sync({ enabled: true });
+    await m.mod.refresh();
+    const tree = m.rerender();
+    const badge = m.findAll(tree, n => n.props?.['data-testid'] === 'agy-ssh-tab-badge')[0];
+    assert.ok(badge);
+    assert.equal(m.textOf(badge), 'Max 可升级');
+    assert.equal(badge.props['data-scope'], 'max');
+
+    const clickEv = () => ({ preventDefault() {}, stopPropagation() {}, currentTarget: { closest: () => null, getBoundingClientRect: () => ({ left: 100, bottom: 36 }) } });
+    // Open card by clicking badge
+    badge.props.onClick(clickEv());
+    const cardTree = m.rerender();
+    const card = m.findAll(cardTree, n => n.props?.['data-testid'] === 'agy-ssh-host-card')[0];
+    assert.ok(card);
+    const cardText = m.textOf(card);
+    assert.match(cardText, /tencent-vps 的 Antigravity Max 可升级/);
+    assert.match(cardText, /2\.39\.0（已一致）/);
+    assert.match(cardText, /1\.4\.7 → 1\.4\.10/);
+    assert.match(cardText, /不会重启远端服务/);
+    assert.doesNotMatch(cardText, /升级到 2\.39\.0/);
+    const primaryBtn = m.findAll(card, n => n.tag === 'button' && n.props?.className === 'agy-ssh-pop-btn')[0];
+    assert.equal(m.textOf(primaryBtn), '升级 Max 到 1.4.10');
+
+    // Run effect -> triggers live sshTabs.checkVersion({ host, force: true })
+    for (const fn of m.effects.splice(0)) fn();
+    await new Promise(r => setTimeout(r, 0));
+    assert.ok(m.requests.some(r => r.method === 'sshTabs.checkVersion' && r.params.host === 'tencent-vps' && r.params.force === true));
+
+    // Clicking primary sends scope: 'max' and emits a Max-specific success toast
+    primaryBtn.props.onClick();
+    await new Promise(r => setTimeout(r, 0));
+    assert.ok(m.requests.some(r => r.method === 'sshTabs.upgrade' && r.params.scope === 'max'));
+    assert.ok(m.notices.some(n => n.title.includes('Antigravity Max') && n.message.includes('未重启')));
+    m.mod.dispose();
+  }
+
+  // 2. Server-only outdated (server 2.38.0 -> 2.39.0, Max 1.4.10 == 1.4.10)
+  {
+    const m = mountWithTab({ host: 'gpu-box', open: true, serverVersion: '2.38.0', maxVersion: '1.4.10', maxEnabled: true });
+    m.mod.sync({ enabled: true });
+    await m.mod.refresh();
+    const tree = m.rerender();
+    const badge = m.findAll(tree, n => n.props?.['data-testid'] === 'agy-ssh-tab-badge')[0];
+    assert.equal(m.textOf(badge), '服务可升级');
+    badge.props.onClick({ preventDefault() {}, stopPropagation() {}, currentTarget: { closest: () => null, getBoundingClientRect: () => ({ left: 100, bottom: 36 }) } });
+    const card = m.findAll(m.rerender(), n => n.props?.['data-testid'] === 'agy-ssh-host-card')[0];
+    assert.match(m.textOf(card), /gpu-box 的 Antigravity 服务可升级/);
+    assert.match(m.textOf(card), /1\.4\.10（已一致）/);
+    const primaryBtn = m.findAll(card, n => n.tag === 'button' && n.props?.className === 'agy-ssh-pop-btn')[0];
+    assert.equal(m.textOf(primaryBtn), '升级 Antigravity 到 2.39.0');
+    primaryBtn.props.onClick();
+    await new Promise(r => setTimeout(r, 0));
+    assert.ok(m.requests.some(r => r.method === 'sshTabs.upgrade' && r.params.scope === 'server'));
+    m.mod.dispose();
+  }
+
+  // 3. Both outdated -> offers both "仅升级 Max" and "全部升级"
+  {
+    const m = mountWithTab({ host: 'old-box', open: true, serverVersion: '2.38.0', maxVersion: '1.4.7', maxEnabled: true });
+    m.mod.sync({ enabled: true });
+    await m.mod.refresh();
+    const tree = m.rerender();
+    const badge = m.findAll(tree, n => n.props?.['data-testid'] === 'agy-ssh-tab-badge')[0];
+    assert.equal(m.textOf(badge), '可升级');
+    badge.props.onClick({ preventDefault() {}, stopPropagation() {}, currentTarget: { closest: () => null, getBoundingClientRect: () => ({ left: 100, bottom: 36 }) } });
+    const card = m.findAll(m.rerender(), n => n.props?.['data-testid'] === 'agy-ssh-host-card')[0];
+    const buttons = m.findAll(card, n => n.tag === 'button').map(b => m.textOf(b));
+    assert.deepEqual(buttons, ['稍后', '仅升级 Max', '全部升级']);
+    m.mod.dispose();
+  }
+
+  // 4. Both up to date -> no badge shown
+  {
+    const m = mountWithTab({ host: 'fresh-box', open: true, serverVersion: '2.39.0', maxVersion: '1.4.10', maxEnabled: true });
+    m.mod.sync({ enabled: true });
+    await m.mod.refresh();
+    const tree = m.rerender();
+    assert.equal(m.findAll(tree, n => n.props?.['data-testid'] === 'agy-ssh-tab-badge').length, 0);
+    m.mod.dispose();
+  }
+});
