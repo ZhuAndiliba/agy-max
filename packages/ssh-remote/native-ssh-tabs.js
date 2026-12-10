@@ -39,14 +39,20 @@
       }
       return false;
     };
+    const upgradePlan = tab => {
+      const localMax = maxVersion();
+      const serverNeeds = Boolean(tab?.serverVersion && appVersion && olderThan(tab.serverVersion, appVersion));
+      const maxDisabled = Boolean(tab?.maxVersion && tab?.maxEnabled === false);
+      const maxNeeds = Boolean(maxDisabled || (tab?.maxVersion && localMax && olderThan(tab.maxVersion, localMax)));
+      const scope = serverNeeds && maxNeeds ? 'all' : serverNeeds ? 'server' : maxNeeds ? 'max' : 'none';
+      return { serverNeeds, maxNeeds, maxDisabled, scope, localMax };
+    };
     const maskEmail = email => String(email || '').replace(/^(.{1,3})[^@]*(@.*)$/, '$1•••$2');
     // Account first: models follow the signed-in account, so it explains more than an old server.
     const tabIssue = tab => {
       if (!tab.open) return '';
       if (tab.email && data.localEmail && tab.email !== data.localEmail && !tab.ignoreAccount) return 'account';
-      if (tab.serverVersion && appVersion && olderThan(tab.serverVersion, appVersion)) return 'upgrade';
-      // An older Max on the server lacks newer prompt rules and hooks, so it no longer matches the local setup.
-      if (tab.maxVersion && maxVersion() && olderThan(tab.maxVersion, maxVersion())) return 'upgrade';
+      if (upgradePlan(tab).scope !== 'none') return 'upgrade';
       return '';
     };
 
@@ -231,7 +237,8 @@
         .agy-ssh-gpu span { font-size: 11px; color: var(--muted-foreground); }
         .agy-ssh-check { display: flex; align-items: center; gap: 8px; font-size: 12px; cursor: pointer; }
         .agy-ssh-code { padding: 6px 8px; border-radius: 6px; background: var(--secondary); font-family: ui-monospace, Menlo, monospace; font-size: 11.5px; user-select: text; }
-        .agy-ssh-card-kv { display: grid; grid-template-columns: 52px 1fr; gap: 4px 8px; color: var(--muted-foreground); }
+        .agy-ssh-card-kv { display: grid; grid-template-columns: minmax(52px, max-content) 1fr; gap: 4px 12px; color: var(--muted-foreground); }
+        .agy-ssh-card-kv > span { white-space: nowrap; }
         .agy-ssh-card-kv b { color: var(--foreground); font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
         .agy-ssh-card-note { color: var(--muted-foreground); font-size: 11.5px; line-height: 1.5; }
         .agy-ssh-tab:disabled { opacity: 0.65; cursor: default; }
@@ -1452,7 +1459,13 @@
             type: 'button',
             className: 'agy-ssh-ctx-item',
             onClick: () => { card = { host: tab.host, kind: 'upgrade', rect: { left: menu.x, bottom: menu.y } }; onClose(); }
-          }, uiText('升级远端…', 'Upgrade remote…')),
+          }, (() => {
+            const s = upgradePlan(tab).scope;
+            if (s === 'max') return uiText('升级远端 Max…', 'Update remote Max…');
+            if (s === 'server') return uiText('升级远端 Antigravity…', 'Upgrade remote Antigravity…');
+            if (s === 'all') return uiText('升级远端服务与 Max…', 'Upgrade remote server & Max…');
+            return uiText('检查远端版本…', 'Check remote versions…');
+          })()),
           // A server window may only open the dialog for itself (it moves to the local window to do so).
           (!(data.currentHost || currentSshHostFromWindow()) || tab.host === (data.currentHost || currentSshHostFromWindow())) && h('button', {
             type: 'button',
@@ -1613,19 +1626,35 @@
                 title: uiText('Colab 剩余额度，点开看详情或关机', 'Colab compute units left; click for details or stop'),
                 onClick: ev => openCard(ev, tab.host, 'colab')
               }, `${formatCu(data.colabUsage.balance)} CU`),
-              issue && h('button', {
-                type: 'button',
-                className: 'agy-ssh-badge',
-                'data-kind': issue,
-                'data-testid': 'agy-ssh-tab-badge',
-                title: issue === 'account'
+              issue && (() => {
+                const plan = issue === 'upgrade' ? upgradePlan(tab) : null;
+                const badgeText = issue === 'account'
+                  ? uiText('账号不同', 'Account')
+                  : plan.scope === 'max'
+                    ? uiText('Max 可升级', 'Max update')
+                    : plan.scope === 'server'
+                      ? uiText('服务可升级', 'Server update')
+                      : uiText('可升级', 'Update');
+                const badgeTitle = issue === 'account'
                   ? uiText('远端登录的 Google 账号和本机不同', 'The server is signed in to another Google account')
-                  : uiText('远端的 Antigravity 服务或 Max 比本机旧', 'The server runs an older Antigravity or Max'),
-                onClick: ev => openCard(ev, tab.host, issue)
-              },
-                svg(issue === 'account' ? ICON.alert : ICON.up, 10, 2.6),
-                issue === 'account' ? uiText('账号不同', 'Account') : uiText('可升级', 'Update')
-              ),
+                  : plan.scope === 'max'
+                    ? uiText(`远端 Antigravity Max (${tab.maxVersion}) 比本机 (${plan.localMax}) 旧，可单独更新且不重启远端服务`, `Remote Antigravity Max (${tab.maxVersion}) is behind local (${plan.localMax}); update without restarting the server`)
+                    : plan.scope === 'server'
+                      ? uiText(`远端 Antigravity 服务 (${tab.serverVersion}) 比本机 (${appVersion}) 旧`, `Remote Antigravity service (${tab.serverVersion}) is behind local (${appVersion})`)
+                      : uiText('远端的 Antigravity 服务和 Max 均比本机旧', 'Both remote Antigravity service and Max are behind local');
+                return h('button', {
+                  type: 'button',
+                  className: 'agy-ssh-badge',
+                  'data-kind': issue,
+                  'data-scope': plan ? plan.scope : undefined,
+                  'data-testid': 'agy-ssh-tab-badge',
+                  title: badgeTitle,
+                  onClick: ev => openCard(ev, tab.host, issue)
+                },
+                  svg(issue === 'account' ? ICON.alert : ICON.up, 10, 2.6),
+                  badgeText
+                );
+              })(),
               tab.open && h('button', {
                 type: 'button',
                 className: 'agy-ssh-tab-close',
@@ -1721,6 +1750,7 @@
     // Card behind a tab's badge (and the context menu's "Upgrade remote…").
     function HostCard({ info }) {
       const [working, setWorking] = R.useState(false);
+      const [checkingVersion, setCheckingVersion] = R.useState(false);
       const [error, setError] = R.useState('');
       const [gpu, setGpu] = R.useState(info.gpu || 'T4');
       const { uiText } = env;
@@ -1730,6 +1760,29 @@
       const canAct = !curHost || curHost === info.host;
       const isAccount = info.kind === 'account';
       const close = () => { card = null; emit(); };
+      const refreshRemoteVersion = async () => {
+        if (!tab.open || !canAct) return;
+        setCheckingVersion(true);
+        setError('');
+        try {
+          await env.request('sshTabs.checkVersion', { host: info.host, force: true }, 15000);
+          await refreshData();
+        } catch (err) {
+          setError(err?.message || String(err));
+        } finally {
+          setCheckingVersion(false);
+        }
+      };
+      R.useEffect(() => {
+        if (info.kind !== 'upgrade' || !tab.open || !canAct) return;
+        let cancelled = false;
+        setCheckingVersion(true);
+        void env.request('sshTabs.checkVersion', { host: info.host, force: true }, 15000)
+          .then(() => refreshData())
+          .catch(() => {})
+          .finally(() => { if (!cancelled) setCheckingVersion(false); });
+        return () => { cancelled = true; };
+      }, [info.kind, info.host, tab.open, canAct]);
       if (info.kind === 'boot') {
         const title = uiText(`启动 ${info.host}`, `Start ${info.host}`);
         return h(R.Fragment, null,
@@ -1884,43 +1937,129 @@
             : [uiText('开机并连接', 'Start and connect'), () => { close(); void handleSwitch(info.host, tab.configFile); }],
         secondary: [uiText('关闭', 'Close'), close]
       };
-      const view = colabView || {
-        title: isAccount
-          ? uiText(`${info.host} 登录的是另一个账号`, `${info.host} is signed in to another account`)
-          : uiText(`${info.host} 和本机版本不一致`, `${info.host} is behind this desktop`),
-        rows: isAccount
-          ? [[uiText('本机', 'Local'), maskEmail(data.localEmail) || '—'], [uiText('远端', 'Server'), maskEmail(tab.email) || '—']]
-          : [[uiText('服务', 'Server'), `${tab.serverVersion || '—'} → ${appVersion || '—'}`], ['Max', `${tab.maxVersion || '—'} → ${maxVersion() || '—'}`]],
-        note: isAccount
-          ? uiText('远端能用哪些模型由它登录的账号决定。点「在远端切换账号」会在那台服务器的窗口里打开 Google 登录，选本机这个账号即可；登录凭据不会被复制到服务器。',
-            'The models a server offers follow its signed-in account. "Sign in on server" opens Google sign-in in that server\'s window; pick your local account. Credentials are never copied to the server.')
-          : uiText('旧版本可能认不全新模型，也缺少本机已开启的规则。升级会先同步 Antigravity Max，再在系统弹窗确认重启远端服务；这台服务器上正在跑的任务会停止，完成后自动重新连上。只想同步 Max 的话，在系统弹窗里取消重启即可。',
-            'Older servers may miss new models and the rules enabled here. Upgrading syncs Antigravity Max, then asks to restart the server; running remote tasks stop and the window reconnects. Cancel the restart to sync Max only.'),
+      const plan = upgradePlan(tab);
+      const runUpgrade = scope => {
+        // No card while it runs: its mask would block the window for minutes. The strip shows the steps.
+        close();
+        void env.request('sshTabs.upgrade', { host: info.host, scope }, 480000)
+          .then(result => {
+            if (!result?.ok) throw new Error(result?.error || uiText('操作未完成', 'The action did not finish'));
+            if (scope === 'max') {
+              const ver = result.version || plan.localMax || '';
+              env.notify?.({
+                title: uiText(`已升级 ${info.host} 的 Antigravity Max`, `Updated Antigravity Max on ${info.host}`),
+                message: ver
+                  ? uiText(`Antigravity Max ${ver}（远端服务未重启，正在跑的任务不受影响）`, `Antigravity Max ${ver} (remote service kept running)`)
+                  : uiText('远端 Antigravity Max 已同步完成', 'Remote Antigravity Max synced')
+              });
+              void refreshData();
+            } else if (result.cancelled && scope === 'all') {
+              env.notify?.({
+                title: uiText(`已同步 ${info.host} 的 Antigravity Max`, `Synced Antigravity Max on ${info.host}`),
+                message: uiText('已取消重启远端 Antigravity 服务，服务版本暂未变更', 'Skipped restarting the remote Antigravity service')
+              });
+              void refreshData();
+            }
+          })
+          .catch(err => {
+            const failTitle = scope === 'max'
+              ? uiText('远端 Antigravity Max 升级未完成', 'Remote Antigravity Max update did not finish')
+              : scope === 'server'
+                ? uiText('远端 Antigravity 服务升级未完成', 'Remote Antigravity service upgrade did not finish')
+                : uiText('远端升级未完成', 'Remote upgrade did not finish');
+            env.notify?.({ title: failTitle, message: err?.message || String(err) });
+            void refreshData();
+          });
+      };
+      const serverRowText = !tab.serverVersion
+        ? '—'
+        : plan.serverNeeds
+          ? `${tab.serverVersion} → ${appVersion || '—'}`
+          : uiText(`${tab.serverVersion}（已一致）`, `${tab.serverVersion} (up to date)`);
+      const maxRowText = !tab.maxVersion
+        ? '—'
+        : plan.maxNeeds
+          ? `${tab.maxVersion}${plan.maxDisabled ? uiText('（未启用）', ' (disabled)') : ''} → ${plan.localMax || tab.maxVersion}`
+          : uiText(`${tab.maxVersion}（已一致）`, `${tab.maxVersion} (up to date)`);
+      const upgradeView = (() => {
+        const rows = [[uiText('Antigravity 服务', 'Antigravity'), serverRowText], ['Antigravity Max', maxRowText]];
+        if (plan.scope === 'max') {
+          return {
+            title: uiText(`${info.host} 的 Antigravity Max 可升级`, `Antigravity Max update on ${info.host}`),
+            rows,
+            note: uiText(
+              '远端 Antigravity 服务版本已一致，只需更新 Antigravity Max 插件即可补齐本机新功能与规则。升级 Max 不会重启远端服务，也不会中断正在跑的任务。',
+              'The remote Antigravity service is already up to date. Updating Antigravity Max syncs the latest features and rules without restarting the server or interrupting running tasks.'
+            ),
+            primary: !canAct
+              ? [uiText('切换过去', 'Switch there'), () => { close(); void handleSwitch(info.host, tab.configFile); }]
+              : [plan.localMax ? uiText(`升级 Max 到 ${plan.localMax}`, `Update Max to ${plan.localMax}`) : uiText('升级 Max', 'Update Max'), () => runUpgrade('max')],
+            secondary: [uiText('稍后', 'Later'), close]
+          };
+        }
+        if (plan.scope === 'server') {
+          return {
+            title: uiText(`${info.host} 的 Antigravity 服务可升级`, `Antigravity server update on ${info.host}`),
+            rows,
+            note: uiText(
+              '远端 Antigravity Max 已是最新，旧版 Antigravity 服务可能认不全最新模型。升级会在系统弹窗确认重启远端服务；这台服务器上正在跑的任务会停止，完成后自动重新连上。',
+              'Antigravity Max is already up to date. An older Antigravity service may miss new models. Upgrading asks to restart the remote service; running tasks stop and the window reconnects automatically.'
+            ),
+            primary: !canAct
+              ? [uiText('切换过去', 'Switch there'), () => { close(); void handleSwitch(info.host, tab.configFile); }]
+              : [appVersion ? uiText(`升级 Antigravity 到 ${appVersion}`, `Upgrade Antigravity to ${appVersion}`) : uiText('升级 Antigravity 服务', 'Upgrade Antigravity'), () => runUpgrade('server')],
+            secondary: [uiText('稍后', 'Later'), close]
+          };
+        }
+        if (plan.scope === 'all') {
+          return {
+            title: uiText(`${info.host} 的服务和 Max 均可升级`, `Server & Max updates on ${info.host}`),
+            rows,
+            note: uiText(
+              '远端 Antigravity 服务和 Max 均低于本机版本。「全部升级」会先同步 Max，再在系统弹窗确认重启远端服务（正在跑的任务会停止，完成后自动重连）；不想中断任务可先点「仅升级 Max」。',
+              'Both the remote Antigravity service and Max are behind local. "Upgrade all" updates Max first and then asks to restart the service (stopping running tasks). Pick "Update Max only" to keep tasks running.'
+            ),
+            primary: !canAct
+              ? [uiText('切换过去', 'Switch there'), () => { close(); void handleSwitch(info.host, tab.configFile); }]
+              : [uiText('全部升级', 'Upgrade all'), () => runUpgrade('all')],
+            extra: canAct ? [uiText('仅升级 Max', 'Update Max only'), () => runUpgrade('max')] : null,
+            secondary: [uiText('稍后', 'Later'), close]
+          };
+        }
+        return {
+          title: uiText(`${info.host} 版本已是最新`, `${info.host} is up to date`),
+          rows,
+          note: uiText(
+            '远端 Antigravity 服务与 Antigravity Max 均已不低于本机版本，无需升级。如果刚在服务器上手动改过，可点「重新检查」核对，或按需重新同步 Max。',
+            'Both the remote Antigravity service and Antigravity Max are already up to date. Click "Re-check" after manual changes, or re-sync Max if needed.'
+          ),
+          primary: [uiText('知道了', 'Done'), close],
+          extra: canAct ? [uiText('重新同步 Max', 'Re-sync Max'), () => runUpgrade('max')] : null,
+          secondary: canAct
+            ? [checkingVersion ? uiText('检查中…', 'Checking…') : uiText('重新检查', 'Re-check'), () => void refreshRemoteVersion(), checkingVersion]
+            : [uiText('关闭', 'Close'), close]
+        };
+      })();
+      const view = colabView || (isAccount ? {
+        title: uiText(`${info.host} 登录的是另一个账号`, `${info.host} is signed in to another account`),
+        rows: [[uiText('本机', 'Local'), maskEmail(data.localEmail) || '—'], [uiText('远端', 'Server'), maskEmail(tab.email) || '—']],
+        note: uiText('远端能用哪些模型由它登录的账号决定。点「在远端切换账号」会在那台服务器的窗口里打开 Google 登录，选本机这个账号即可；登录凭据不会被复制到服务器。',
+          'The models a server offers follow its signed-in account. "Sign in on server" opens Google sign-in in that server\'s window; pick your local account. Credentials are never copied to the server.'),
         primary: !canAct
           ? [uiText('切换过去', 'Switch there'), () => { close(); void handleSwitch(info.host, tab.configFile); }]
-          : isAccount
-            ? [uiText('在远端切换账号', 'Sign in on server'), async () => {
-              if (await act('sshTabs.relogin', { host: info.host }, 15000)) {
-                env.notify?.({
-                  title: uiText('已打开 Google 登录', 'Google sign-in opened'),
-                  message: data.localEmail
-                    ? uiText(`请在浏览器里选择 ${maskEmail(data.localEmail)}`, `Pick ${maskEmail(data.localEmail)} in the browser`)
-                    : uiText('请在浏览器里选择本机使用的账号', 'Pick the account you use locally')
-                });
-              }
-            }]
-            : [appVersion ? uiText(`升级到 ${appVersion}`, `Upgrade to ${appVersion}`) : uiText('升级', 'Upgrade'), () => {
-              // No card while it runs: its mask would block the window for minutes. The strip shows the steps.
-              close();
-              void env.request('sshTabs.upgrade', { host: info.host }, 480000)
-                .then(result => { if (!result?.ok) throw new Error(result?.error || uiText('操作未完成', 'The action did not finish')); })
-                .catch(err => env.notify?.({ title: uiText('远端安装或升级未完成', 'Remote installation or upgrade did not finish'), message: err?.message || String(err) }));
-            }],
-        secondary: isAccount
-          ? [uiText('忽略这台', 'Ignore'), () => void act('sshTabs.ignoreAccount', { host: info.host, ignore: true }, 10000)]
-          : [uiText('稍后', 'Later'), close]
-      };
-      const { title, rows, note, primary, secondary } = view;
+          : [uiText('在远端切换账号', 'Sign in on server'), async () => {
+            if (await act('sshTabs.relogin', { host: info.host }, 15000)) {
+              env.notify?.({
+                title: uiText('已打开 Google 登录', 'Google sign-in opened'),
+                message: data.localEmail
+                  ? uiText(`请在浏览器里选择 ${maskEmail(data.localEmail)}`, `Pick ${maskEmail(data.localEmail)} in the browser`)
+                  : uiText('请在浏览器里选择本机使用的账号', 'Pick the account you use locally')
+              });
+            }
+          }],
+        secondary: [uiText('忽略这台', 'Ignore'), () => void act('sshTabs.ignoreAccount', { host: info.host, ignore: true }, 10000)]
+      } : upgradeView);
+      const { title, rows, note, primary, secondary, extra } = view;
       const top = Math.min((win?.innerHeight || 800) - 260, (info.rect?.bottom || STRIP_H) + 8);
       const left = Math.min(Math.max(12, (info.rect?.left || 12) - 8), Math.max(12, (win?.innerWidth || 1280) - 356));
       return h(R.Fragment, null,
@@ -1936,11 +2075,16 @@
         },
           h('strong', { style: { fontSize: 13 } }, title),
           h('div', { className: 'agy-ssh-card-kv' }, rows.flatMap(([label, value]) => [h('span', { key: `${label}k` }, label), h('b', { key: `${label}v` }, value)])),
+          info.kind === 'upgrade' && checkingVersion && h('div', { className: 'agy-ssh-card-note', style: { display: 'flex', alignItems: 'center', gap: 6 } },
+            h('span', { className: 'agy-ssh-tab-spinner' }),
+            uiText('正在核对远端实时版本…', 'Checking live remote versions…')
+          ),
           h('div', { className: 'agy-ssh-card-note' }, note),
           !canAct && h('div', { className: 'agy-ssh-card-note' }, uiText('请在本机窗口或这台服务器自己的窗口里操作。', 'Act from the local window or this server\'s own window.')),
           error && h('div', { role: 'alert', style: { color: 'var(--error, #ef4444)', fontSize: 11.5 } }, error),
-          h('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: 6 } },
-            h('button', { type: 'button', className: 'agy-ssh-tab', disabled: working, onClick: secondary[1] }, secondary[0]),
+          h('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: 6, flexWrap: 'wrap' } },
+            h('button', { type: 'button', className: 'agy-ssh-tab', disabled: working || Boolean(secondary[2]), onClick: secondary[1] }, secondary[0]),
+            extra && h('button', { type: 'button', className: 'agy-ssh-btn-ghost', disabled: working, onClick: extra[1] }, extra[0]),
             h('button', {
               type: 'button',
               className: 'agy-ssh-pop-btn',
@@ -2457,7 +2601,18 @@
       }
     }
 
-    const onWindowFocus = () => { if (enabled) ensureOverlay(); void refreshData(); };
+    const onWindowFocus = () => {
+      if (enabled) ensureOverlay();
+      void refreshData().then(latest => {
+        if (disposed || !enabled) return;
+        const curHost = latest?.currentHost || currentSshHostFromWindow();
+        for (const tab of latest?.tabs || []) {
+          if (!tab.open || tabIssue(tab) !== 'upgrade') continue;
+          if (curHost && curHost !== tab.host) continue;
+          void env.request('sshTabs.checkVersion', { host: tab.host }, 15000).catch(() => {});
+        }
+      });
+    };
     win?.addEventListener('focus', onWindowFocus);
     globalThis.__agySshTabsRefresh = () => { void refreshData(); };
     globalThis.__agyColabExpired = items => {
@@ -2516,12 +2671,39 @@
       emit();
     };
     globalThis.__agySshTabsProgress = update => setProgress(String(update?.host || ''), String(update?.stage || ''));
-    globalThis.__agySshTabsUpgradeResult = result => env.notify?.({
-      title: result.error
-        ? env.uiText('远端安装或升级未完成', 'Remote installation or upgrade did not finish')
-        : env.uiText('远端已重新连接', 'Reconnected to the SSH server'),
-      message: result.error || `Antigravity Max ${result.version}`
-    });
+    globalThis.__agySshTabsUpgradeResult = result => {
+      const scope = result?.scope || 'all';
+      if (result?.error) {
+        const title = scope === 'max'
+          ? env.uiText('远端 Antigravity Max 升级未完成', 'Remote Antigravity Max update did not finish')
+          : scope === 'server'
+            ? env.uiText('远端 Antigravity 服务升级未完成', 'Remote Antigravity service upgrade did not finish')
+            : env.uiText('远端安装或升级未完成', 'Remote installation or upgrade did not finish');
+        env.notify?.({ title, message: result.error });
+        return;
+      }
+      if (scope === 'max') {
+        env.notify?.({
+          title: env.uiText('远端 Antigravity Max 已更新', 'Remote Antigravity Max updated'),
+          message: result?.version
+            ? env.uiText(`Antigravity Max ${result.version}（远端服务未重启）`, `Antigravity Max ${result.version} (remote service kept running)`)
+            : env.uiText('Antigravity Max 已更新', 'Antigravity Max updated')
+        });
+        return;
+      }
+      if (scope === 'server') {
+        env.notify?.({
+          title: env.uiText('远端 Antigravity 服务已升级并重连', 'Remote Antigravity service reconnected'),
+          message: appVersion ? `Antigravity ${appVersion}` : env.uiText('远端服务已重新连接', 'Reconnected to the remote service')
+        });
+        return;
+      }
+      const parts = [appVersion ? `Antigravity ${appVersion}` : '', result?.version ? `Max ${result.version}` : ''].filter(Boolean);
+      env.notify?.({
+        title: env.uiText('远端服务与 Max 已升级并重连', 'Remote service & Max updated'),
+        message: parts.join(' / ') || env.uiText('已重新连接远端服务器', 'Reconnected to the SSH server')
+      });
+    };
 
     function sync(nextOpts = {}) {
       if (disposed) return;

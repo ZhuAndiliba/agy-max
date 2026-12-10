@@ -119,6 +119,7 @@ export async function registerModule(bus, ctx) {
     home: ctx.home,
     userDataDir,
     syncRemote,
+    checkRemoteStatus: host => installRemoteMax.status(host),
     prepareRemote,
     restartStaleServer: host => installRemoteMax.prepare(host, 'restart'),
     colab,
@@ -185,7 +186,7 @@ export async function registerModule(bus, ctx) {
       provisioned.add(targetId);
       void relay.provision(sshHost, targetId).catch(error => {
         const message = String(error?.message || error).split('\n')[0];
-        void ctx.hubWindows.evalIn(targetId, `globalThis.__agySshTabsUpgradeResult?.(${JSON.stringify({ error: message })})`).catch(() => {});
+        void ctx.hubWindows.evalIn(targetId, `globalThis.__agySshTabsUpgradeResult?.(${JSON.stringify({ scope: 'max', error: message })})`).catch(() => {});
       }).finally(() => offerSkills(sshHost, targetId).catch(() => {}));
     }
   });
@@ -217,9 +218,11 @@ export async function registerModule(bus, ctx) {
     if (request.method === 'sshTabs.pin') {
       return relay.pinTab(request.host || '', request.pinned !== false);
     }
-    if (request.method === 'sshTabs.upgrade' || request.method === 'sshTabs.relogin') {
+    if (request.method === 'sshTabs.upgrade' || request.method === 'sshTabs.relogin' || request.method === 'sshTabs.checkVersion') {
       if (rpcCtx.sshKind === 'ssh' && (!callerHost || callerHost !== request.host)) throw Error('只能从本机窗口或该服务器自己的窗口操作');
-      return request.method === 'sshTabs.upgrade' ? relay.upgrade(request.host, sourceTargetId) : relay.relogin(request.host);
+      if (request.method === 'sshTabs.upgrade') return relay.upgrade(request.host, sourceTargetId, { scope: request.scope });
+      if (request.method === 'sshTabs.checkVersion') return relay.checkVersion(request.host, { force: request.force === true });
+      return relay.relogin(request.host);
     }
     if (request.method === 'sshTabs.ignoreAccount') {
       return relay.ignoreAccount(request.host || '', request.ignore !== false);

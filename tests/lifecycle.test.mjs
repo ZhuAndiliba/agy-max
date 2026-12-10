@@ -520,3 +520,52 @@ test('non-ASCII Chinese home directory completes install, update handoff, copyTr
     removePathSafe(root);
   }
 });
+
+test('stopRuntimes ignores dead PIDs, handles mid-request ECONNRESET when the sidecar exits, and rejects stubborn live runtimes', async () => {
+  const s = sandbox();
+  let foreignServer, resetServer, stubbornServer;
+  try {
+    const directory = join(s.paths.data, 'runtime');
+    mkdirSync(directory, { recursive: true });
+    const listen = server => new Promise((res, rej) => {
+      server.listen(0, '127.0.0.1', () => res(server.address().port));
+      server.once('error', rej);
+    });
+
+    // 1. Dead PID with a recycled port owned by an unrelated server (404) is cleaned up without contacting it.
+    let foreignHits = 0;
+    foreignServer = createServer((_req, res) => { foreignHits++; res.writeHead(404).end(); });
+    const foreignPort = await listen(foreignServer);
+    const deadFile = join(directory, '999991-deadbeef-dead-beef-dead-beefdeadbee1.json');
+    writeFileSync(deadFile, JSON.stringify({ id: 'agy-max', version: older.version, port: foreignPort, token: 'a'.repeat(48) }));
+    await stopRuntimes(directory, { exitTimeoutMs: 400, isAlive: () => false });
+    assert.equal(foreignHits, 0);
+    assert.equal(existsSync(deadFile), false);
+
+    // 2. Sidecar killed by language_server mid-request (ECONNRESET) succeeds once its PID exits.
+    let resetAlive = true;
+    resetServer = createServer((req, res) => {
+      resetAlive = false;
+      req.socket.destroy();
+      res.destroy();
+    });
+    const resetPort = await listen(resetServer);
+    const resetFile = join(directory, '999992-deadbeef-dead-beef-dead-beefdeadbee2.json');
+    writeFileSync(resetFile, JSON.stringify({ id: 'agy-max', version: older.version, port: resetPort, token: 'b'.repeat(48) }));
+    await stopRuntimes(directory, { exitTimeoutMs: 400, isAlive: () => resetAlive });
+    assert.equal(existsSync(resetFile), false);
+
+    // 3. A live sidecar that returns 500 and stays alive still fails stopRuntimes.
+    stubbornServer = createServer((_req, res) => { res.writeHead(500).end(); });
+    const stubbornPort = await listen(stubbornServer);
+    const stubbornFile = join(directory, '999993-deadbeef-dead-beef-dead-beefdeadbee3.json');
+    writeFileSync(stubbornFile, JSON.stringify({ id: 'agy-max', version: older.version, port: stubbornPort, token: 'c'.repeat(48) }));
+    await assert.rejects(() => stopRuntimes(directory, { exitTimeoutMs: 200, isAlive: () => true }), /插件暂时无法停止/);
+    assert.equal(existsSync(stubbornFile), true);
+  } finally {
+    await new Promise(r => foreignServer ? foreignServer.close(r) : r());
+    await new Promise(r => resetServer ? resetServer.close(r) : r());
+    await new Promise(r => stubbornServer ? stubbornServer.close(r) : r());
+    s.clean();
+  }
+});
