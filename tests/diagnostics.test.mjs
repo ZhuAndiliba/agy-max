@@ -157,6 +157,13 @@ test('setMcpServerEnabled toggles global and plugin MCP configs atomically while
     rmSync(join(configDir,'plugins','agy-fast','mcp_config.json'));
     symlinkSync(join(configDir,'mcp_config.json'),join(configDir,'plugins','agy-fast','mcp_config.json'));
     assert.throws(()=>setMcpServerEnabled({configDir,appDir,plugin:'agy-fast',name:'fetch',enabled:false}),/符号链接/);
+    // A plugin folder that is itself a symlink (agy-fast dev symlink mode) is allowed; the linked file is edited.
+    const devCheckout=mkdtempSync(join(tmpdir(),'agy-fast-dev-'));
+    t.after(()=>rmSync(devCheckout,{recursive:true,force:true}));
+    writeFileSync(join(devCheckout,'mcp_config.json'),JSON.stringify({mcpServers:{fast:{command:'node'}}}));
+    symlinkSync(devCheckout,join(configDir,'plugins','linked-dev'));
+    setMcpServerEnabled({configDir,appDir,plugin:'linked-dev',name:'fast',enabled:false});
+    assert.equal(JSON.parse(readFileSync(join(devCheckout,'mcp_config.json'),'utf8')).mcpServers.fast.disabled,true);
   }
 });
 
@@ -250,13 +257,17 @@ test('workspace-nav diagnostics.toggleMcp updates config, triggers live refresh,
   assert.equal(exaSwitch.props.checked,true);
   assert.equal(plugSwitch.props.checked,true);
 
-  // Turn off plugin MCP server
+  // Turn off plugin MCP server; while it refreshes, the other rows stay usable
   plugSwitch.props.onCheckedChange(false);
+  tree=render();
+  assert.equal(find(tree,'agy-mcp-toggle-gemini-api_gemini-api-docs').props.disabled,true);
+  assert.equal(find(tree,'agy-mcp-toggle-exa').props.disabled,false);
   await flush();
   tree=render();
   assert.equal(find(tree,'agy-mcp-toggle-gemini-api_gemini-api-docs').props.checked,false);
   assert.equal(JSON.parse(readFileSync(join(configDir,'plugins','gemini-api','mcp_config.json'),'utf8')).mcpServers['gemini-api-docs'].disabled,true);
-  assert.ok(evalCalls.some(c=>c.expression.includes('syncMcpServers?.(true)')),'triggers live MCP reload in window');
+  assert.ok(evalCalls.some(c=>c.expression.includes('syncMcpServers?.(true, "gemini-api_gemini-api-docs")')),'reloads only the toggled plugin server');
+  assert.ok(!evalCalls.some(c=>/syncMcpServers\?\.\(true, ""\)/.test(c.expression)),'never asks for a full MCP reload');
 
   // Turn plugin MCP server back on
   find(tree,'agy-mcp-toggle-gemini-api_gemini-api-docs').props.onCheckedChange(true);
