@@ -2,8 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdirSync,mkdtempSync,readFileSync,rmSync,symlinkSync,utimesSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
-import {dirname,join,resolve} from 'node:path';
+import {dirname,join} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
+import {fileURLToPath} from 'node:url';
 import vm from 'node:vm';
 import {checkClientVersion,etimeSeconds,findCommand,inspectMcp,isNewerClientVersion,listHiddenConversations,setMcpServerEnabled} from '../lib/diagnostics.mjs';
 import {createHookBus} from '../packages/core/hook-bus.mjs';
@@ -176,7 +177,7 @@ test('workspace-nav diagnostics.toggleMcp updates config, triggers live refresh,
   ]);
   const bus=createHookBus();
   await registerWorkspaceNav(bus,{
-    pluginRoot:resolve(dirname(new URL(import.meta.url).pathname),'..'),
+    pluginRoot:fileURLToPath(new URL('..',import.meta.url)),
     dataDir,appDir,
     settings:{get:()=>({enabled:true,sessionSearch:true})},
     remote:{},
