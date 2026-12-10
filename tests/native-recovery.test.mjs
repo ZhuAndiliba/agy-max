@@ -570,7 +570,7 @@ test('CDP discovery and real WebSocket upgrades bypass NODE_USE_ENV_PROXY and HT
   }
 });
 
-function startUnwrapWindow(dir, { failReloads = 0 } = {}) {
+function startUnwrapWindow(dir, { failReloads = 0, ssh = false, wrappedReloads = 0 } = {}) {
   const portFile = join(dir, 'port');
   writeFileSync(portFile, '12345\n');
   const target = {
@@ -591,6 +591,12 @@ function startUnwrapWindow(dir, { failReloads = 0 } = {}) {
         if (method === 'Page.reload') {
           page.reloads.push(params);
           if (page.reloads.length <= failReloads) throw new Error('Page.reload timed out');
+          if (page.reloads.length <= failReloads + wrappedReloads) {
+            // The reload served a bundle the patcher never saw: still wrapped.
+            page.compatErr = 'Antigravity compatibility: HC (missing); IC (missing)';
+            page.bootPending = false;
+            return {};
+          }
           // Simulate unwrapped reload still missing a hypothetical future symbol so we verify no infinite reload loop
           page.unwrapped = true;
           page.bootPending = false;
@@ -603,7 +609,7 @@ function startUnwrapWindow(dir, { failReloads = 0 } = {}) {
             return { result: { value: { version: '1.4.7', healthy: false, mounted: 0, compatibilityError: page.compatErr, bootPending: page.bootPending, clientVersion: '2.39.0' } } };
           }
           if (expr.includes('navigator.userAgent')) {
-            return { result: { value: { ua: 'Mozilla/5.0 Antigravity/2.39.0', isHub: true, sshKind: '', sshHost: '', title: 'Antigravity' } } };
+            return { result: { value: { ua: 'Mozilla/5.0 Antigravity/2.39.0', isHub: true, sshKind: ssh ? 'ssh' : '', sshHost: ssh ? 'box' : '', title: 'Antigravity' } } };
           }
           if (expr.includes('__agyWorkbenchUnwrapped')) {
             if (page.compatErr.startsWith('Antigravity compatibility:') && !page.unwrapped) {
@@ -641,6 +647,26 @@ test('2.39+ IIFE-isolated window reloads once with ignoreCache to unwrap /main.j
     assert.equal(started.page.reloads.length, 1, 'must never reload a second time for the same window and origin');
     const health = await stop.health();
     assert.equal(health.compatibilityError, 'Antigravity compatibility: FutureWidget (missing)');
+  } finally {
+    await stop?.();
+    globalThis.fetch = originalFetch;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('an SSH window revalidates its cached bundle first and bypasses the cache only if it stays wrapped', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'agy-239-unwrap-ssh-'));
+  const originalFetch = globalThis.fetch;
+  let stop;
+  try {
+    const started = startUnwrapWindow(dir, { ssh: true, wrappedReloads: 1 });
+    stop = started.stop;
+    await stop.ready;
+    assert.deepEqual(started.page.reloads, [{ ignoreCache: false }]);
+    await stop.check();
+    assert.deepEqual(started.page.reloads, [{ ignoreCache: false }, { ignoreCache: true }]);
+    await stop.check();
+    assert.equal(started.page.reloads.length, 2, 'never more than two reloads for one SSH window');
   } finally {
     await stop?.();
     globalThis.fetch = originalFetch;

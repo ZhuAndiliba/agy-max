@@ -916,8 +916,8 @@
                   'data-state': item.open ? 'open' : failedHost === item.host ? 'failed' : 'closed'
                 }),
                 item.colab && colabMark(13),
-                h('span', { style: { fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, item.host),
-                item.detail && h('span', { style: { color: 'var(--muted-foreground)', fontSize: 11, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, item.detail)
+                h('span', { style: { fontWeight: 500, flexShrink: 0, maxWidth: '62%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }, title: item.host }, item.host),
+                item.detail && h('span', { style: { minWidth: 0, color: 'var(--muted-foreground)', fontSize: 11, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }, title: item.detail }, item.detail)
               ),
               h('span', { className: 'agy-ssh-chip', 'data-open': item.open ? '' : undefined },
                 item.open ? uiText('已打开', 'Open')
@@ -2065,7 +2065,13 @@
       const load = async () => {
         try {
           const res = await env.request('sshServers.list', {}, 15000);
-          if (live.current.mounted) { setRows(res.servers || []); setLoadError(''); }
+          if (!live.current.mounted) return;
+          const list = res.servers || [];
+          setRows(list); setLoadError('');
+          live.current.rows = list;
+          // Opening the panel should not show a 40-minute-old state: re-check rows older than 5 minutes.
+          const stale = list.filter(row => !row.hidden && !row.manualOnly && !(Date.now() - (row.check?.at || 0) < 300000)).map(row => row.host);
+          void checkMany(stale, { quiet: true });
         } catch (err) { if (live.current.mounted) setLoadError(err?.message || String(err)); }
       };
       const patchRow = (host, patch) => setRows(prev => prev?.map(row => row.host === host ? { ...row, ...patch } : row));
