@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, utimesSync, symlinkSync, accessSync, constants } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, posix } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { createServer } from 'node:net';
 import { EventEmitter } from 'node:events';
@@ -1498,7 +1498,7 @@ test('relaunch starts the pre-attach unwrap helper right before Antigravity and 
     assert.equal(env.AGY_PREATTACH_NODE, '/x/Antigravity Helper');
     assert.match(env.AGY_PREATTACH_SCRIPT, /prelaunch-unwrap\.mjs$/);
     assert.ok(existsSync(env.AGY_PREATTACH_SCRIPT));
-    assert.equal(env.AGY_PREATTACH_PORT_FILE, join(root, 'Library', 'Application Support', 'Antigravity', 'DevToolsActivePort'));
+    assert.equal(env.AGY_PREATTACH_PORT_FILE, posix.join(root, 'Library', 'Application Support', 'Antigravity', 'DevToolsActivePort'));
     const iHelper = sh.indexOf('ELECTRON_RUN_AS_NODE=1 NODE_USE_ENV_PROXY=0 "$AGY_PREATTACH_NODE" "$AGY_PREATTACH_SCRIPT"');
     const iOpen = sh.indexOf('/usr/bin/open -n -a "$target"');
     assert.ok(iHelper > sh.indexOf('target="$AGY_RELAUNCH_TARGET"') && iOpen > iHelper, 'helper starts after the old app drained, before the new one opens');
