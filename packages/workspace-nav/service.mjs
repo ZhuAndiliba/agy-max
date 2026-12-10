@@ -211,14 +211,14 @@ export async function registerModule(bus, ctx) {
     return { sessions: listHiddenConversations(ctx.appDir, knownIds) };
   });
 
-  const syncWindowMcp = async (rpcCtx, refresh = false) => {
+  const syncWindowMcp = async (rpcCtx, refresh = false, serverName = '') => {
     const windows = ctx.hubWindows?.list?.() || [];
     const targetId = rpcCtx?.clientId || windows.find(w => !w.sshHost && w.sshKind !== 'ssh')?.targetId || '';
     if (!targetId || typeof ctx.hubWindows?.evalIn !== 'function') return null;
     try {
       const res = await ctx.hubWindows.evalIn(
         targetId,
-        `globalThis.__agyNativeAdapter?.syncMcpServers?.(${Boolean(refresh)})`,
+        `globalThis.__agyNativeAdapter?.syncMcpServers?.(${Boolean(refresh)}, ${JSON.stringify(String(serverName))})`,
         { awaitPromise: true, timeout: refresh ? 22000 : 6000 }
       );
       return Array.isArray(res) ? res : null;
@@ -243,7 +243,8 @@ export async function registerModule(bus, ctx) {
     const name = typeof request.name === 'string' ? request.name.trim() : '';
     const scope = typeof request.scope === 'string' ? request.scope.trim() : '';
     setMcpServerEnabled({ configDir, appDir: ctx.appDir, plugin, name, scope, enabled: request.enabled });
-    const liveStates = await syncWindowMcp(rpcCtx, true);
+    // The client names plugin servers <plugin>_<name>, as in its tool cache.
+    const liveStates = await syncWindowMcp(rpcCtx, true, plugin ? `${plugin}_${name}` : name);
     let processes = await listSystemProcesses().catch(() => []);
     let snapshot = inspectMcp({ configDir, appDir: ctx.appDir, processes, liveStates });
     if (request.enabled === false && liveStates) {

@@ -1911,10 +1911,10 @@ test('Antigravity 2.39 compatibility: cloudCodeService quota boolean signature, 
 });
 
 test('syncMcpServers optionally invokes refreshMcpServers and normalizes numeric and string server states', async () => {
-  let refreshes = 0;
+  const refreshArgs = [];
   const svc = {
     forkConversation() {},
-    async refreshMcpServers(arg) { assert.deepEqual(JSON.parse(JSON.stringify(arg)), {}); refreshes++; },
+    async refreshMcpServers(arg) { refreshArgs.push(JSON.parse(JSON.stringify(arg))); },
     async getMcpServerStates() {
       return {
         states: [
@@ -1936,7 +1936,7 @@ test('syncMcpServers optionally invokes refreshMcpServers and normalizes numeric
   const adapter = context.__agyNativeAdapter;
 
   const readOnly = JSON.parse(JSON.stringify(await adapter.syncMcpServers(false)));
-  assert.equal(refreshes, 0);
+  assert.equal(refreshArgs.length, 0);
   assert.deepEqual(readOnly, [
     { serverName: 'fetch', disabled: false, ready: true, failed: false, error: '', toolCount: 2 },
     { serverName: 'agy-fast_fast', disabled: true, ready: false, failed: false, error: '', toolCount: 0 },
@@ -1944,7 +1944,9 @@ test('syncMcpServers optionally invokes refreshMcpServers and normalizes numeric
   ]);
 
   const reloaded = await adapter.syncMcpServers(true);
-  assert.equal(refreshes, 1);
   assert.equal(reloaded.length, 3);
+  // Naming a server restarts only that one, the way the client's own MCP page does; no name keeps the full refresh.
+  await adapter.syncMcpServers(true, 'gemini-api_gemini-api-docs');
+  assert.deepEqual(refreshArgs, [{}, { serverName: 'gemini-api_gemini-api-docs', shallow: false }]);
   adapter.dispose();
 });
