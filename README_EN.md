@@ -112,7 +112,7 @@ Six modules are installed by default. The two optional modules are Themes and St
 ### Optional modules (not installed by default)
 
 - **Themes: curated palettes &amp; custom HD wallpaper**: Four light/dark adaptive themes (`Aurora Glass`, `Vesper Gold`, `Kanagawa Wave`, `Everforest Mist`) with ambient horizon lighting, frosted message bubbles, recessed code blocks, and a glowing composer, plus local HD image upload (PNG / JPG / WebP) with automatic palette extraction, visibility, and backdrop blur sliders (see [docs/PRISM_COMPATIBILITY.md](docs/PRISM_COMPATIBILITY.md)).
-- **Standalone Proxy (No-TUN)**: Per-app HTTP/SOCKS5 proxy injection without a global TUN, with connectivity testing and optional `GODEBUG=http2client=0` to ease idle disconnects.
+- **Standalone Proxy (No-TUN)**: Antigravity 2.39+ already reads the macOS/Windows system proxy automatically. Install on demand only for a per-app HTTP/SOCKS5 proxy without enabling the system proxy, Linux/older versions, connectivity testing, or optional `GODEBUG=http2client=0` to ease idle EOF disconnects.
 
 ---
 

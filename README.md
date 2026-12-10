@@ -112,7 +112,7 @@ Colab SSH 主机：把 Colab 当作临时 GPU 主机，使用 Google Drive 保�
 ### 可选模块（默认不安装）
 
 - **主题：高定主题与自定义高清壁纸**：内置极光琉璃、黑金暮影、神奈川浪、苍松雾林 4 套深浅双模高定主题（含顶栏双色漫射天光、磨砂提问气泡、内凹代码块与微光悬浮输入框），并支持本地上传高清图片（PNG / JPG / WebP）离线保存、自动吸取画面光影主色，以及自由调节壁纸显影度与背景柔焦度（详见 [docs/PRISM_COMPATIBILITY.md](docs/PRISM_COMPATIBILITY.md)）。
-- **免 TUN 独立代理**：无需全局 TUN 即可单独为 Antigravity 注入 HTTP/SOCKS5 代理，内置连通性测试，并可选开启 `GODEBUG=http2client=0` 缓解空闲断连。
+- **免 TUN 独立代理**：Antigravity 2.39+ 在 macOS/Windows 已自动读取系统代理；仅在不想开系统代理、使用 Linux/旧版，或需要连通性测试与 `GODEBUG=http2client=0` 缓解空闲 EOF 断连时按需安装，单独为 Antigravity 注入 HTTP/SOCKS5 代理。
 
 ---
 
