@@ -257,7 +257,7 @@ export const SITE_CONTENT = {
           status: '主力实测',
           statusTone: 'tested',
           cmd: 'sh ./install.sh',
-          note: '自动在 ~/Applications/Antigravity (Max).app 生成带原版图标的启动器。'
+          note: '装好后直接从原版 Antigravity 打开即可，不再额外生成启动器图标。'
         },
         {
           name: 'Windows PowerShell',
@@ -277,7 +277,7 @@ export const SITE_CONTENT = {
       copyCmdLabel: '复制命令',
       links: [
         { label: '前往 GitHub Releases 下载 ZIP', href: RELEASES_URL },
-        { label: 'v1.4.9 完整发布说明', href: `${REPO_URL}/blob/main/docs/releases/v1.4.9.md` },
+        { label: 'v1.4.10 完整发布说明', href: `${REPO_URL}/blob/main/docs/releases/v1.4.10.md` },
         { label: '阅读 Agent 安装规范', href: INSTALL_GUIDE_URL },
         { label: '查看 Prism 兼容说明', href: PRISM_DOC_URL }
       ]
@@ -288,8 +288,19 @@ export const SITE_CONTENT = {
       allReleasesLabel: '在 GitHub 查看全部版本',
       entries: [
         {
-          version: 'v1.4.9',
+          version: 'v1.4.10',
           tag: '最新',
+          title: '卡住提示、诊断页、低额度提醒与 Windows WSL 连接',
+          highlights: [
+            '任务运行中长时间没有新步骤时输入框下方亮起提示并可复制诊断；Max 新增「诊断」页签：会话找回、MCP 状态（每个服务可直接启用或停用）与客户端升级守护。',
+            '新增低额度提醒、概览「按项目花费」、报错中文解释和默认关闭的自动压缩阈值（上下文达到设定长度后在回复结束时自动执行原生 /compact）；修复 2.39 上插件提示全部不弹出。',
+            'Windows 自动列出本机 WSL 发行版并按需配置不常驻的 SSH 通道（#122）；Skill 同步改为后台运行并显示实时进度；macOS 不再生成多余的 Max 启动器图标，后台进程随客户端退出。',
+            '回复建议按钮点后保留并插入到光标处（#121）、浅色侧栏跟随原生主题（#120）、概览首屏秒开（#124）、窄窗口设置抽屉不再挡住窗口按钮（#123）；内置 agy-fast 升级到 v0.3.5 并保留你停用的 MCP。'
+          ]
+        },
+        {
+          version: 'v1.4.9',
+          tag: '',
           title: 'Antigravity 2.39.0 额度与面板深度兼容、校准加固及持续同步承诺',
           highlights: [
             '找回 Antigravity 2.39.0 消失的实时额度：完整对接迁移至 core.cloudCodeService 的布尔签名额度接口，概览顶部额度条、输入框额度环、Studio 额度页与周限额美金推算全部恢复实时同步，并向下兼容 2.35.1 至 2.38.0。',
@@ -692,7 +703,7 @@ export const SITE_CONTENT = {
           status: 'Primary tested',
           statusTone: 'tested',
           cmd: 'sh ./install.sh',
-          note: 'Generates ~/Applications/Antigravity (Max).app with the native icon for your Dock.'
+          note: 'Open stock Antigravity afterwards; no extra launcher icon is created.'
         },
         {
           name: 'Windows PowerShell',
@@ -712,7 +723,7 @@ export const SITE_CONTENT = {
       copyCmdLabel: 'Copy command',
       links: [
         { label: 'Download ZIP on GitHub Releases', href: RELEASES_URL },
-        { label: 'Full v1.4.9 release notes', href: `${REPO_URL}/blob/main/docs/releases/v1.4.9.md#english` },
+        { label: 'Full v1.4.10 release notes', href: `${REPO_URL}/blob/main/docs/releases/v1.4.10.md#english` },
         { label: 'Read Agent installation guide', href: INSTALL_GUIDE_URL },
         { label: 'View Prism compatibility notes', href: PRISM_DOC_URL }
       ]
@@ -723,8 +734,19 @@ export const SITE_CONTENT = {
       allReleasesLabel: 'View all releases on GitHub',
       entries: [
         {
-          version: 'v1.4.9',
+          version: 'v1.4.10',
           tag: 'Latest',
+          title: 'Stall hint, Diagnostics tab, low-quota alerts, and Windows WSL hosts',
+          highlights: [
+            'A composer hint lights up when a running task stops making progress, with copyable diagnostics; the new Max Diagnostics tab adds conversation recovery, MCP status with a per-server on/off switch, and a client update guard.',
+            'Added low-quota alerts, Overview spend by project, plain-language error explanations, and an opt-in auto-compact threshold that runs native /compact after the reply once context reaches your size; plugin toasts work again on 2.39.',
+            'Windows lists local WSL distros and sets up an on-demand, daemon-free SSH bridge (#122); skill sync runs in the background with live progress; macOS no longer installs a duplicate Max launcher, and the background inspector exits with the client.',
+            'Reply chips stay after a pick and insert at the caret (#121), the light sidebar follows the native theme (#120), Overview opens instantly (#124), and the narrow settings drawer no longer covers window buttons (#123); bundled agy-fast v0.3.5 keeps the MCP servers you disabled.'
+          ]
+        },
+        {
+          version: 'v1.4.9',
+          tag: '',
           title: 'Deep Antigravity 2.39.0 quota & panel compatibility, calibration hardening, and upstream sync commitment',
           highlights: [
             'Restored live quota on Antigravity 2.39.0 by wiring core.cloudCodeService.retrieveUserQuotaSummary with its boolean signature while preserving 2.35.1 – 2.38.0 fallbacks, bringing back Overview quota bars, composer rings, Home Studio quota, and weekly USD estimates.',

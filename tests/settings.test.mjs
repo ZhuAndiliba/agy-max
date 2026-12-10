@@ -139,6 +139,10 @@ test('settings persist, merge safely, and reject unknown options without changin
     store.set({language:'en',contextLimit:1000000});assert.equal(store.get().contextLimit,1000000);assert.equal(store.get().language,'en');
     store.set({contextLimit:256000});assert.equal(store.get().contextLimit,256000);
     store.set({contextLimit:0});assert.equal(store.get().contextLimit,0);
+    assert.equal(DEFAULT_SETTINGS.autoCompactTokens, 0);
+    store.set({ autoCompactTokens: 200000 }); assert.equal(store.get().autoCompactTokens, 200000);
+    store.set({ autoCompactTokens: 1000 }); assert.equal(store.get().autoCompactTokens, 1000);
+    store.set({ autoCompactTokens: 0 }); assert.equal(store.get().autoCompactTokens, 0);
     assert.equal(store.get().pinOverview, false);
     assert.equal(store.get().composerIndicatorTone, 'semantic');
     assert.equal(store.get().composerIndicatorCompact, false);
@@ -159,7 +163,7 @@ test('settings persist, merge safely, and reject unknown options without changin
     assert.equal(store.get().composerQuotaWindow, 'weekly');
     store.set(DEFAULT_SETTINGS);
     const before = readFileSync(join(directory, 'settings.json'), 'utf8');
-    for (const value of [{ compact: 'false' }, { userBubbleTint: 'yes' }, { userBubblePreset: 'neon' }, { userBubbleColor: 'red' }, { userBubbleColor: '#123;color:red' }, { composerIndicatorTone: 'rainbow' }, { composerQuotaWindow: '1d' }, { betaComposerPredict: true }, { betaAiModel: 'prov_1::gpt-4o-mini' }, { composerQuotaHalo: true }, { composerQuotaHaloWindow: 'auto' }, { unknown: true }, { toString: false }, {language:'invalid'}, {overviewRange:'custom'}, {overviewRange:'invalid'}, {accountViewMode:'grid'}, {accountQuotaWindow:'1h'}, {proxyUrl:'ftp://127.0.0.1:21'}, {proxyUrl:'http://127.0.0.1:7897;calc'}, {proxyBypass:'localhost"bad'}, {contextLimit:999999}, []]) assert.throws(() => store.set(value), /设置/);
+    for (const value of [{ compact: 'false' }, { userBubbleTint: 'yes' }, { userBubblePreset: 'neon' }, { userBubbleColor: 'red' }, { userBubbleColor: '#123;color:red' }, { composerIndicatorTone: 'rainbow' }, { composerQuotaWindow: '1d' }, { betaComposerPredict: true }, { betaAiModel: 'prov_1::gpt-4o-mini' }, { composerQuotaHalo: true }, { composerQuotaHaloWindow: 'auto' }, { unknown: true }, { toString: false }, {language:'invalid'}, {overviewRange:'custom'}, {overviewRange:'invalid'}, {accountViewMode:'grid'}, {accountQuotaWindow:'1h'}, {proxyUrl:'ftp://127.0.0.1:21'}, {proxyUrl:'http://127.0.0.1:7897;calc'}, {proxyBypass:'localhost"bad'}, {contextLimit:999999}, {autoCompactTokens:-1}, {autoCompactTokens:999}, {autoCompactTokens:2000001}, {autoCompactTokens:'200k'}, []]) assert.throws(() => store.set(value), /设置/);
     assert.equal(readFileSync(join(directory, 'settings.json'), 'utf8'), before);
     store.set(DEFAULT_SETTINGS); assert.deepEqual(store.get(), DEFAULT_SETTINGS);
   } finally { rmSync(directory, { recursive: true, force: true }); }

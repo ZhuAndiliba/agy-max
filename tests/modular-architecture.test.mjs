@@ -706,19 +706,23 @@ test('coreRange is enforced at install and load time', async () => {
     await assert.rejects(() => oldCore.installModule('i18n', { preferSeed: true }), /核心版本 >=1\.4\.0/);
 
     const v145Core = makeRegistry(s, { version: '1.4.5' });
-    await assert.rejects(() => v145Core.installModule('telemetry', { preferSeed: true }), /核心版本 >=1\.4\.8/);
+    await assert.rejects(() => v145Core.installModule('telemetry', { preferSeed: true }), /核心版本 >=1\.4\.10/);
 
     // These modules call core APIs first shipped in 1.4.7.
     const v146Core = makeRegistry(s, { version: '1.4.6' });
-    for (const id of ['chat-flow', 'memory-guard', 'optics', 'ssh-remote', 'workspace-nav']) {
+    for (const id of ['chat-flow', 'memory-guard', 'optics', 'ssh-remote']) {
       await assert.rejects(() => v146Core.installModule(id, { preferSeed: true }), /核心版本 >=1\.4\.7/);
     }
     assert.equal(existsSync(join(s.dataDir, 'modules', 'optics')), false);
     await v146Core.installModule('i18n', { preferSeed: true });
 
-    // telemetry imports lib/safety-log.mjs first shipped in 1.4.8.
-    const v147Core = makeRegistry(s, { version: '1.4.7' });
-    await assert.rejects(() => v147Core.installModule('telemetry', { preferSeed: true }), /核心版本 >=1\.4\.8/);
+    // telemetry stores settings keys and workspace-nav imports lib/diagnostics.mjs, both first shipped in 1.4.10;
+    // 1.4.9 must refuse them and 1.4.10 must accept them (numeric, not string, version compare).
+    const v149Core = makeRegistry(s, { version: '1.4.9' });
+    for (const id of ['telemetry', 'workspace-nav']) {
+      await assert.rejects(() => v149Core.installModule(id, { preferSeed: true }), /核心版本 >=1\.4\.10/);
+    }
+    await makeRegistry(s, { version: '1.4.10' }).installModule('workspace-nav', { preferSeed: true });
   } finally {
     s.clean();
   }

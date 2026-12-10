@@ -8,15 +8,15 @@ export const MODULE_CATALOG = Object.freeze([
     category: 'core-pack',
     displayName: Object.freeze({ 'zh-CN': '统计与额度', 'zh-TW': '統計與額度', en: 'Telemetry & Quota' }),
     description: Object.freeze({
-      'zh-CN': '上下文圆环、首字延迟 TTFT、纯流式 tok/s 速度码表、单账号剩余额度与 53 周用量看板。',
-      'zh-TW': '上下文圓環、首字延遲 TTFT、純流式 tok/s 速度碼表、單帳號剩餘額度與 53 週用量看板。',
-      en: 'Context ring, TTFT, pure decode tok/s dial, single-account quota countdowns, and 53-week usage dashboard.'
+      'zh-CN': '上下文圆环、首字延迟 TTFT、纯流式 tok/s 速度码表、单账号剩余额度、53 周用量看板、卡住提示、低额度提醒与自动压缩阈值。',
+      'zh-TW': '上下文圓環、首字延遲 TTFT、純流式 tok/s 速度碼表、單帳號剩餘額度、53 週用量看板、卡住提示、低額度提醒與自動壓縮閾值。',
+      en: 'Context ring, TTFT, pure decode tok/s dial, single-account quota countdowns, 53-week usage dashboard, stall hint, low-quota alerts, and auto-compact threshold.'
     }),
     settingsKeys: Object.freeze([
       'overviewRange', 'contextRing', 'speedStats', 'tokenUnit', 'currency',
       'composerIndicatorTone', 'composerIndicatorCompact', 'composerQuota', 'composerQuotaWindow',
       'composerCachePill', 'cacheKeepAlive', 'cacheKeepAliveMinQuotaPercent', 'cacheKeepAliveMinTokens', 'cacheKeepAliveMaxPings', 'cacheKeepAliveMaxSessions', 'cacheHotCompactMinTokens', 'cacheHotCompactMaxSessions',
-      'imageCompact', 'imageCompactMaxEdge', 'imageCompactDedupRead', 'payloadWarnMb',
+      'imageCompact', 'imageCompactMaxEdge', 'imageCompactDedupRead', 'payloadWarnMb', 'autoCompactTokens',
       'progress', 'overviewQuota', 'subagentTelemetry', 'timing', 'toolDetails',
       'stallHintMinutes', 'lowQuotaAlertPercent', 'errorExplain'
     ]),
@@ -57,9 +57,9 @@ export const MODULE_CATALOG = Object.freeze([
     category: 'core-pack',
     displayName: Object.freeze({ 'zh-CN': '工作区与会话导航', 'zh-TW': '工作區與會話導覽', en: 'Workspace & Navigation' }),
     description: Object.freeze({
-      'zh-CN': '右侧辅助侧栏文件树、输入框 Git 状态胶囊、历史会话全文搜索、项目置顶与优先事项铃铛。',
-      'zh-TW': '右側輔助側欄檔案樹、輸入框 Git 狀態膠囊、歷史會話全文搜尋、專案置頂與優先事項鈴鐺。',
-      en: 'Side-panel File Tree, composer Git pill, full-text session search, project pinning, and active-sessions bell.'
+      'zh-CN': '右侧辅助侧栏文件树、输入框 Git 状态胶囊、历史会话全文搜索、项目置顶、优先事项铃铛与「诊断」页签（会话找回、MCP 开关、升级守护）。',
+      'zh-TW': '右側輔助側欄檔案樹、輸入框 Git 狀態膠囊、歷史會話全文搜尋、專案置頂、優先事項鈴鐺與「診斷」頁籤（會話找回、MCP 開關、升級守護）。',
+      en: 'Side-panel File Tree, composer Git pill, full-text session search, project pinning, active-sessions bell, and a Diagnostics tab (conversation recovery, MCP switches, update guard).'
     }),
     settingsKeys: Object.freeze([
       'auxFileTree', 'gitStatusPill', 'fileContextMenu', 'externalEditor',

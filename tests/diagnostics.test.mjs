@@ -1,10 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdirSync,mkdtempSync,rmSync,utimesSync,writeFileSync} from 'node:fs';
+import {mkdirSync,mkdtempSync,readFileSync,rmSync,symlinkSync,utimesSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {dirname,join} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
-import {checkClientVersion,etimeSeconds,findCommand,inspectMcp,isNewerClientVersion,listHiddenConversations} from '../lib/diagnostics.mjs';
+import {fileURLToPath} from 'node:url';
+import vm from 'node:vm';
+import {checkClientVersion,etimeSeconds,findCommand,inspectMcp,isNewerClientVersion,listHiddenConversations,setMcpServerEnabled} from '../lib/diagnostics.mjs';
+import {createHookBus} from '../packages/core/hook-bus.mjs';
+import {registerModule as registerWorkspaceNav} from '../packages/workspace-nav/service.mjs';
 
 function fixture(t){
   const root=mkdtempSync(join(tmpdir(),'agy-diag-'));
@@ -92,4 +96,172 @@ test('client version guard snapshots the index daily and reports what changed ac
   assert.equal(isNewerClientVersion('2.40.0-beta.1','2.40.0'),false);
   for(let d=1;d<=4;d++)checkClientVersion({appDir,dataDir,version:'2.39.0',now:t0+d*86400e3+8000e3});
   assert.equal(checkClientVersion({appDir,dataDir,version:'2.39.0',now:t0+5*86400e3}).snapshots.length,3,'keeps the newest three');
+});
+
+test('setMcpServerEnabled toggles global and plugin MCP configs atomically while preserving fields and blocking traversal',t=>{
+  const {appDir,configDir}=fixture(t);
+  writeFileSync(join(configDir,'mcp_config.json'),JSON.stringify({mcpServers:{
+    fetch:{command:'/usr/bin/true',args:['mcp-fetch'],env:{DO_NOT_TRACK:'1'}},
+    exa:{serverUrl:'https://mcp.exa.ai/mcp'}
+  }},null,2));
+  mkdirSync(join(configDir,'plugins','agy-fast'),{recursive:true});
+  writeFileSync(join(configDir,'plugins','agy-fast','mcp_config.json'),JSON.stringify({mcpServers:{
+    fast:{command:'node',args:['${PLUGIN_ROOT}/dist/mcp-server.mjs'],tools:{quick_outline:{eager:true}}}
+  }},null,2));
+
+  setMcpServerEnabled({configDir,appDir,name:'fetch',enabled:false});
+  const afterDisableGlobal=JSON.parse(readFileSync(join(configDir,'mcp_config.json'),'utf8'));
+  assert.equal(afterDisableGlobal.mcpServers.fetch.disabled,true);
+  assert.deepEqual(afterDisableGlobal.mcpServers.fetch.args,['mcp-fetch']);
+  assert.deepEqual(afterDisableGlobal.mcpServers.fetch.env,{DO_NOT_TRACK:'1'});
+  assert.equal(afterDisableGlobal.mcpServers.exa.disabled,undefined);
+
+  setMcpServerEnabled({configDir,appDir,name:'fetch',enabled:true});
+  const afterEnableGlobal=JSON.parse(readFileSync(join(configDir,'mcp_config.json'),'utf8'));
+  assert.equal('disabled' in afterEnableGlobal.mcpServers.fetch,false);
+
+  setMcpServerEnabled({configDir,appDir,plugin:'agy-fast',name:'fast',enabled:false});
+  const afterDisablePlugin=JSON.parse(readFileSync(join(configDir,'plugins','agy-fast','mcp_config.json'),'utf8'));
+  assert.equal(afterDisablePlugin.mcpServers.fast.disabled,true);
+  assert.deepEqual(afterDisablePlugin.mcpServers.fast.tools,{quick_outline:{eager:true}});
+
+  const nowMs=Date.now();
+  const staleSec=(nowMs-7200e3)/1000;
+  mkdirSync(join(appDir,'mcp','agy-fast_fast'),{recursive:true});
+  writeFileSync(join(appDir,'mcp','agy-fast_fast','quick_outline.json'),'{}');
+  utimesSync(join(appDir,'mcp','agy-fast_fast','quick_outline.json'),staleSec,staleSec);
+  const processes=[{pid:10,ppid:1,etime:'01:00:00',cmd:'/opt/language_server_macos_arm'}];
+  assert.equal(inspectMcp({configDir,appDir,env:{PATH:dirname(process.execPath)},processes,now:nowMs}).servers.find(s=>s.plugin==='agy-fast'&&s.name==='fast').status,'disabled');
+
+  setMcpServerEnabled({configDir,appDir,plugin:'agy-fast',name:'fast',enabled:true});
+  const liveReady=inspectMcp({
+    configDir,appDir,env:{PATH:dirname(process.execPath)},processes,now:nowMs,
+    liveStates:[{serverName:'agy-fast_fast',ready:true,failed:false,toolCount:5,disabled:false}]
+  }).servers.find(s=>s.plugin==='agy-fast'&&s.name==='fast');
+  assert.equal(liveReady.status,'loaded','live ready state overrides unchanged older tool cache mtime');
+  assert.equal(liveReady.toolCount,5);
+  assert.equal(liveReady.loadedAtMs,nowMs);
+
+  const liveFailed=inspectMcp({
+    configDir,appDir,env:{PATH:dirname(process.execPath)},processes,now:nowMs,
+    liveStates:[{serverName:'exa',ready:false,failed:true,error:'HTTP 502',disabled:false}]
+  }).servers.find(s=>s.name==='exa');
+  assert.equal(liveFailed.status,'never-loaded');
+  assert.equal(liveFailed.error,'HTTP 502');
+
+  assert.throws(()=>setMcpServerEnabled({configDir,appDir,plugin:'../outside',name:'fast',enabled:false}),/插件名称无效/);
+  assert.throws(()=>setMcpServerEnabled({configDir,appDir,name:'__proto__',enabled:false}),/服务名称无效/);
+  assert.throws(()=>setMcpServerEnabled({configDir,appDir,name:'nonexistent',enabled:false}),/未找到 MCP 服务配置/);
+  if(process.platform!=='win32'){
+    symlinkSync(join(configDir,'mcp_config.json'),join(configDir,'plugins','agy-fast','link.json'));
+    rmSync(join(configDir,'plugins','agy-fast','mcp_config.json'));
+    symlinkSync(join(configDir,'mcp_config.json'),join(configDir,'plugins','agy-fast','mcp_config.json'));
+    assert.throws(()=>setMcpServerEnabled({configDir,appDir,plugin:'agy-fast',name:'fetch',enabled:false}),/符号链接/);
+  }
+});
+
+test('workspace-nav diagnostics.toggleMcp updates config, triggers live refresh, and renders interactive switches in Diagnostics UI',async t=>{
+  const {appDir,configDir,dataDir}=fixture(t);
+  writeFileSync(join(configDir,'mcp_config.json'),JSON.stringify({mcpServers:{
+    exa:{serverUrl:'https://mcp.exa.ai/mcp'}
+  }},null,2));
+  mkdirSync(join(configDir,'plugins','gemini-api'),{recursive:true});
+  writeFileSync(join(configDir,'plugins','gemini-api','mcp_config.json'),JSON.stringify({mcpServers:{
+    'gemini-api-docs':{serverUrl:'https://gemini-api-docs-mcp.dev'}
+  }},null,2));
+
+  const evalCalls=[];
+  const liveMap=new Map([
+    ['exa',{serverName:'exa',ready:true,failed:false,toolCount:2,disabled:false}],
+    ['gemini-api_gemini-api-docs',{serverName:'gemini-api_gemini-api-docs',ready:true,failed:false,toolCount:2,disabled:false}]
+  ]);
+  const bus=createHookBus();
+  await registerWorkspaceNav(bus,{
+    pluginRoot:fileURLToPath(new URL('..',import.meta.url)),
+    dataDir,appDir,
+    settings:{get:()=>({enabled:true,sessionSearch:true})},
+    remote:{},
+    hubWindows:{
+      list:()=>[{targetId:'win-local',sshHost:'',sshKind:''}],
+      evalIn:async(targetId,expression)=>{
+        evalCalls.push({targetId,expression});
+        const globalCfg=JSON.parse(readFileSync(join(configDir,'mcp_config.json'),'utf8'));
+        const plugCfg=JSON.parse(readFileSync(join(configDir,'plugins','gemini-api','mcp_config.json'),'utf8'));
+        liveMap.set('exa',{serverName:'exa',ready:!globalCfg.mcpServers.exa.disabled,failed:false,toolCount:2,disabled:Boolean(globalCfg.mcpServers.exa.disabled)});
+        liveMap.set('gemini-api_gemini-api-docs',{serverName:'gemini-api_gemini-api-docs',ready:!plugCfg.mcpServers['gemini-api-docs'].disabled,failed:false,toolCount:2,disabled:Boolean(plugCfg.mcpServers['gemini-api-docs'].disabled)});
+        return [...liveMap.values()];
+      }
+    }
+  });
+
+  const localCtx={clientId:'win-local',sshKind:'',resolveHost:async()=>''};
+  const remoteCtx={clientId:'win-ssh',sshKind:'ssh',resolveHost:async()=>'gpu-box'};
+  await assert.rejects(
+    ()=>bus.dispatchRpc('diagnostics.toggleMcp',{name:'exa',enabled:false},remoteCtx),
+    /SSH 远端窗口不支持修改本机 MCP 配置/
+  );
+
+  // Mount Diagnostics panel against workspace-nav RPCs
+  const states=[],effects=[];let idx=0;
+  const React={
+    createElement:(type,props,...children)=>({type,props:props||{},children}),
+    Fragment:'fragment',
+    useState:init=>{const n=idx++;if(!(n in states))states[n]=typeof init==='function'?init():init;return[states[n],v=>{states[n]=typeof v==='function'?v(states[n]):v;}];},
+    useEffect:fn=>effects.push(fn)
+  };
+  const context=vm.createContext({
+    React,
+    navigator:{userAgent:'Antigravity/2.39.0'},
+    location:{pathname:'/powertools'},
+    document:{createElement:()=>({dataset:{},remove(){}}),head:{append(){}},querySelector:()=>null},
+    URL,setInterval:()=>1,clearInterval(){},
+    UP:'row',TP:'card',VP:'section',Uy:'button',XP:'switch',k0:'disclosure',dq:'icon',Sy:'tooltip'
+  });
+  vm.runInContext(readFileSync(new URL('../lib/native-panels.js',import.meta.url),'utf8'),context);
+  const inflight=[];
+  const panels=context.__agyPanels({
+    version:'1.4.9',
+    t:v=>v,
+    options:()=>({language:'zh-CN',enabled:true}),
+    adapter:{conversationDirectory:()=>({byId:{c1:{}},subagentIds:[]})},
+    request:(method,payload)=>{
+      const p=bus.dispatchRpc(method,{...payload,method},localCtx).then(res=>res.reply);
+      inflight.push(p);
+      return p;
+    }
+  });
+  const flush=async()=>{while(inflight.length){const batch=inflight.splice(0);await Promise.allSettled(batch);}await new Promise(r=>setImmediate(r));};
+  const render=()=>{effects.length=0;idx=0;return panels.Diagnostics({active:true});};
+  const find=(node,id)=>{
+    if(!node||typeof node!=='object')return null;
+    if(node.props?.['data-testid']===id)return node;
+    for(const child of [].concat(node.children||[])){const hit=find(child,id);if(hit)return hit;}
+    return null;
+  };
+
+  let tree=render();
+  effects[0]();
+  await flush();
+  tree=render();
+  const exaSwitch=find(tree,'agy-mcp-toggle-exa');
+  const plugSwitch=find(tree,'agy-mcp-toggle-gemini-api_gemini-api-docs');
+  assert.ok(exaSwitch,'renders global MCP switch');
+  assert.ok(plugSwitch,'renders plugin MCP switch');
+  assert.equal(exaSwitch.props.checked,true);
+  assert.equal(plugSwitch.props.checked,true);
+
+  // Turn off plugin MCP server
+  plugSwitch.props.onCheckedChange(false);
+  await flush();
+  tree=render();
+  assert.equal(find(tree,'agy-mcp-toggle-gemini-api_gemini-api-docs').props.checked,false);
+  assert.equal(JSON.parse(readFileSync(join(configDir,'plugins','gemini-api','mcp_config.json'),'utf8')).mcpServers['gemini-api-docs'].disabled,true);
+  assert.ok(evalCalls.some(c=>c.expression.includes('syncMcpServers?.(true)')),'triggers live MCP reload in window');
+
+  // Turn plugin MCP server back on
+  find(tree,'agy-mcp-toggle-gemini-api_gemini-api-docs').props.onCheckedChange(true);
+  await flush();
+  tree=render();
+  assert.equal(find(tree,'agy-mcp-toggle-gemini-api_gemini-api-docs').props.checked,true);
+  assert.equal('disabled' in JSON.parse(readFileSync(join(configDir,'plugins','gemini-api','mcp_config.json'),'utf8')).mcpServers['gemini-api-docs'],false);
 });

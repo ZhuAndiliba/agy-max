@@ -1,6 +1,6 @@
 {
   "id": "i18n",
-  "version": "1.4.9",
+  "version": "1.4.10",
   "coreRange": ">=1.4.0",
   "defaultInstalled": true,
   "displayName": {
