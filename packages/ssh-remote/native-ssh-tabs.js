@@ -19,6 +19,9 @@
     let skillDialogHost = null; // server whose skill-sync dialog is open (local window only)
     let skillPrompt = null; // { host, missing, total } offered after a server window opens
     let progress = null; // { host, stage, startedAt } while a server is connecting or being set up
+    const skillSyncJobs = new Map(); // host -> { host, phase, uploadedBytes, totalBytes, totalCount, names, startedAt }
+    const skillSyncErrors = new Map(); // host -> last background error string
+    const skillSyncDoneListeners = new Set(); // fn(host, syncedNames)
     let popoverAnchorRect = null;
     let contextMenu = null; // { x, y, tab }
     let card = null; // { host, kind: 'upgrade' | 'account' | 'error', rect, message? }
@@ -84,13 +87,17 @@
           height: 22px;
           margin-left: 8px;
           padding: 0 10px 0 8px;
+          border: 0;
           border-radius: 999px;
           background: color-mix(in srgb, var(--primary, #3b82f6) 11%, transparent);
           color: var(--primary, #3b82f6);
+          font-family: inherit;
           font-size: 11.5px;
           font-weight: 500;
           white-space: nowrap;
         }
+        button.agy-ssh-progress-label { cursor: pointer; }
+        button.agy-ssh-progress-label:hover { background: color-mix(in srgb, var(--primary, #3b82f6) 18%, transparent); }
         .agy-ssh-progress-label > span:last-child { overflow: hidden; text-overflow: ellipsis; }
         @media (prefers-reduced-motion: reduce) { .agy-ssh-progress-bar { animation: none; } }
         /* shortcut: only the app's top container is resized; other 100vh/dvh descendants (none in 2.37) would overflow by the strip height. */
@@ -496,6 +503,10 @@
         .agy-skill-desc { grid-column: 2 / -1; color: var(--muted-foreground); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .agy-skill-size { color: var(--muted-foreground); font-size: 11px; white-space: nowrap; }
         .agy-skill-size[data-big] { color: var(--warning, #ac830b); font-weight: 600; }
+        .agy-skill-progress { display: flex; flex-direction: column; gap: 6px; padding: 9px 11px; border-radius: 9px; background: color-mix(in srgb, var(--primary, #3b82f6) 10%, transparent); border: 1px solid color-mix(in srgb, var(--primary, #3b82f6) 26%, transparent); font-size: 12px; }
+        .agy-skill-progress-head { display: flex; align-items: center; gap: 7px; color: var(--primary, #3b82f6); font-weight: 500; }
+        .agy-skill-progress-track { height: 5px; border-radius: 999px; background: color-mix(in srgb, var(--primary, #3b82f6) 18%, transparent); overflow: hidden; }
+        .agy-skill-progress-fill { height: 100%; border-radius: 999px; background: var(--primary, #3b82f6); transition: width 0.25s ease; }
         .agy-ssh-chip[data-state="different"] { color: var(--warning, #ac830b); background: color-mix(in srgb, var(--warning, #ac830b) 14%, transparent); }
         .agy-srv-panel { width: min(560px, 94vw); max-height: calc(100vh - ${STRIP_H + 24}px); overflow-y: auto; box-sizing: border-box; padding: 12px; gap: 10px; }
         .agy-srv-panel-head { display: flex; align-items: center; justify-content: space-between; font-size: 13.5px; }
@@ -570,6 +581,27 @@
           // A window that loaded mid-connection missed the pushed steps; one that missed the end drops the bar here.
           if (res.progress?.host) setProgress(String(res.progress.host), String(res.progress.stage));
           else if (progress && PROGRESS_STAGES[progress.stage][0] === 4) progress = null;
+          if (Array.isArray(res.skillSyncs)) {
+            const seen = new Set();
+            for (const item of res.skillSyncs) {
+              const hName = String(item?.host || '');
+              if (!hName) continue;
+              seen.add(hName);
+              const prev = skillSyncJobs.get(hName);
+              skillSyncJobs.set(hName, {
+                host: hName,
+                phase: String(item.phase || 'uploading'),
+                uploadedBytes: Number(item.uploadedBytes) || 0,
+                totalBytes: Number(item.totalBytes) || 0,
+                totalCount: Number(item.totalCount) || 0,
+                names: Array.isArray(item.names) ? item.names : [],
+                startedAt: prev?.startedAt || Number(item.startedAt) || Date.now()
+              });
+            }
+            for (const hName of [...skillSyncJobs.keys()]) {
+              if (!seen.has(hName)) skillSyncJobs.delete(hName);
+            }
+          }
           emit();
         }
       } catch {
@@ -1472,8 +1504,9 @@
         return () => listeners.delete(fn);
       }, []);
 
-      // Tick once a second while connecting so the elapsed time shows the window is not frozen.
-      const connecting = Boolean(progress);
+      // Tick once a second while connecting or uploading skills so elapsed time shows the task is alive.
+      const activeSkillJobs = [...skillSyncJobs.values()].filter(job => Date.now() - (job.startedAt || 0) < 900000);
+      const connecting = Boolean(progress || activeSkillJobs.length);
       R.useEffect(() => {
         if (!connecting) return undefined;
         const timer = setInterval(() => force(n => n + 1), 1000);
@@ -1493,6 +1526,11 @@
         `${step < 4 ? 'Connecting to' : 'Setting up'} ${shown.host}: ${enStep} (${step}/4, ${seconds}s)`
       );
       const curHost = data.currentHost || currentSshHostFromWindow();
+      const activeSkillJob = !shown ? (activeSkillJobs.find(job => job.host === curHost) || activeSkillJobs.at(-1) || null) : null;
+      const skillProgress = activeSkillJob ? describeSkillSync(activeSkillJob, uiText) : null;
+      const skillExtra = activeSkillJob && activeSkillJobs.length > 1 ? ` +${activeSkillJobs.length - 1}` : '';
+      const barPercent = shown ? percent : (skillProgress ? skillProgress.percent : 0);
+      const barText = shown ? progressText : (skillProgress ? `${skillProgress.stripText}${skillExtra}` : '');
       const isLocalActive = !curHost;
       const openCard = (ev, host, kind) => {
         ev.preventDefault();
@@ -1631,17 +1669,24 @@
             }
           }, svg(ICON.servers, 13, 2.2), uiText('服务器管理', 'Servers')),
           shown && h('span', { className: 'agy-ssh-progress-label', 'data-testid': 'agy-ssh-progress-label', role: 'status' },
-            h('span', { className: 'agy-ssh-tab-spinner' }), h('span', null, progressText))
+            h('span', { className: 'agy-ssh-tab-spinner' }), h('span', null, progressText)),
+          !shown && activeSkillJob && h('button', {
+            type: 'button',
+            className: 'agy-ssh-progress-label',
+            'data-testid': 'agy-ssh-skill-progress-label',
+            title: uiText('点击查看 Skill 同步进度', 'Click to view skill sync progress'),
+            onClick: () => openSkillSync(activeSkillJob.host)
+          }, h('span', { className: 'agy-ssh-tab-spinner' }), h('span', null, barText))
         ),
-        shown && h('div', {
+        (shown || activeSkillJob) && h('div', {
           className: 'agy-ssh-progress',
           'data-testid': 'agy-ssh-progress',
           role: 'progressbar',
           'aria-valuemin': 0,
           'aria-valuemax': 100,
-          'aria-valuenow': percent,
-          'aria-valuetext': progressText
-        }, h('div', { className: 'agy-ssh-progress-bar', style: { width: `${percent}%` } })),
+          'aria-valuenow': barPercent,
+          'aria-valuetext': barText
+        }, h('div', { className: 'agy-ssh-progress-bar', style: { width: `${barPercent}%` } })),
         globalThis.ReactDOM.createPortal(h(R.Fragment, null,
           popoverOpen && h(AddHostPopover, {
             anchorRect: popoverAnchorRect,
@@ -1911,6 +1956,56 @@
     }
 
     const fmtSize = bytes => bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : bytes >= 1024 ? `${Math.round(bytes / 1024)} KB` : `${bytes} B`;
+    function describeSkillSync(job, uiText) {
+      const seconds = Math.max(0, Math.round((Date.now() - (job.startedAt || Date.now())) / 1000));
+      if (job.phase === 'connecting') {
+        return {
+          percent: 8,
+          shortLabel: uiText('连接中…', 'Connecting…'),
+          stripText: uiText(
+            `正在同步 ${job.totalCount} 个 Skill 到 ${job.host}：连接服务器（${seconds} 秒）`,
+            `Syncing ${job.totalCount} skills to ${job.host}: connecting (${seconds}s)`
+          ),
+          dialogText: uiText(
+            `正在连接 ${job.host} 准备上传 ${job.totalCount} 个 Skill（${fmtSize(job.totalBytes)}，${seconds} 秒）…`,
+            `Connecting to ${job.host} to upload ${job.totalCount} skills (${fmtSize(job.totalBytes)}, ${seconds}s)…`
+          )
+        };
+      }
+      if (job.phase === 'verifying') {
+        return {
+          percent: 94,
+          shortLabel: uiText('校验中…', 'Verifying…'),
+          stripText: uiText(
+            `正在同步 Skill 到 ${job.host}：已传完 ${fmtSize(job.totalBytes)}，正在校验写入（${seconds} 秒）`,
+            `Syncing skills to ${job.host}: verifying ${fmtSize(job.totalBytes)} (${seconds}s)`
+          ),
+          dialogText: uiText(
+            `已上传 ${fmtSize(job.totalBytes)}，正在服务器上校验并替换 ${job.totalCount} 个 Skill（${seconds} 秒）…`,
+            `Uploaded ${fmtSize(job.totalBytes)}; verifying and replacing ${job.totalCount} skills on server (${seconds}s)…`
+          )
+        };
+      }
+      const ratio = job.totalBytes > 0 ? Math.min(1, job.uploadedBytes / job.totalBytes) : 0;
+      const uploadPct = job.totalBytes > 0 ? Math.round(ratio * 100) : 0;
+      const percent = Math.max(10, Math.min(88, 10 + Math.round(ratio * 78)));
+      const shownUploaded = job.totalBytes > 0 ? Math.min(job.uploadedBytes, job.totalBytes) : job.uploadedBytes;
+      const sizeText = job.totalBytes > 0
+        ? `${fmtSize(shownUploaded)} / ${fmtSize(job.totalBytes)}（${uploadPct}%）`
+        : fmtSize(shownUploaded);
+      return {
+        percent,
+        shortLabel: job.totalBytes > 0 ? `${uploadPct}%` : uiText('上传中…', 'Uploading…'),
+        stripText: uiText(
+          `正在同步 Skill 到 ${job.host}：已上传 ${sizeText}`,
+          `Syncing skills to ${job.host}: uploaded ${sizeText}`
+        ),
+        dialogText: uiText(
+          `正在后台上传 ${job.totalCount} 个 Skill：${sizeText}`,
+          `Uploading ${job.totalCount} skills in background: ${sizeText}`
+        )
+      };
+    }
     // The dialog lives in the local window: only it may copy this computer's skills to a server.
     function openSkillSync(host) {
       if (!host) return;
@@ -1948,17 +2043,51 @@
     const SKILL_STATE = { missing: ['服务器上没有', 'Not on server'], same: ['已一致', 'Same'], different: ['内容不同', 'Different'] };
     function SkillSyncDialog({ host, onClose }) {
       const uiText = env.uiText;
-      const [state, setState] = R.useState({ loading: true, error: '', skills: [], remoteCount: 0 });
+      const [, force] = R.useState(0);
+      const [state, setState] = R.useState(() => ({ loading: true, error: skillSyncErrors.get(host) || '', skills: [], remoteCount: 0 }));
       const [selected, setSelected] = R.useState(() => new Set());
       const [filter, setFilter] = R.useState('');
-      const [syncing, setSyncing] = R.useState(false);
+      const [starting, setStarting] = R.useState(false);
+      R.useEffect(() => {
+        const fn = () => force(n => n + 1);
+        const onDone = (doneHost, syncedNames) => {
+          if (doneHost !== host || !Array.isArray(syncedNames) || !syncedNames.length) return;
+          const syncedSet = new Set(syncedNames);
+          setSelected(prev => {
+            const next = new Set(prev);
+            for (const name of syncedSet) next.delete(name);
+            return next;
+          });
+          setState(prev => ({
+            ...prev,
+            error: '',
+            skills: prev.skills.map(skill => syncedSet.has(skill.name) ? { ...skill, state: 'same' } : skill)
+          }));
+        };
+        listeners.add(fn);
+        skillSyncDoneListeners.add(onDone);
+        return () => {
+          listeners.delete(fn);
+          skillSyncDoneListeners.delete(onDone);
+        };
+      }, [host]);
       R.useEffect(() => {
         let live = true;
         env.request('sshSkills.status', { host }, 90000)
-          .then(res => { if (live) setState({ loading: false, error: '', skills: res.skills || [], remoteCount: res.remoteCount || 0 }); })
+          .then(res => {
+            if (!live) return;
+            if (res?.syncing?.host === host && !skillSyncJobs.has(host)) {
+              skillSyncJobs.set(host, { ...res.syncing, startedAt: Number(res.syncing.startedAt) || Date.now() });
+            }
+            setState({ loading: false, error: skillSyncErrors.get(host) || '', skills: res.skills || [], remoteCount: res.remoteCount || 0 });
+          })
           .catch(err => { if (live) setState(prev => ({ ...prev, loading: false, error: err?.message || String(err) })); });
         return () => { live = false; };
-      }, []);
+      }, [host]);
+      const activeJob = skillSyncJobs.get(host) || null;
+      const jobProgress = activeJob ? describeSkillSync(activeJob, uiText) : null;
+      const bgError = skillSyncErrors.get(host) || '';
+      const syncing = starting || Boolean(activeJob);
       const query = filter.trim().toLowerCase();
       const shown = state.skills.filter(skill => !query || skill.name.toLowerCase().includes(query) || skill.description.toLowerCase().includes(query));
       const chosen = state.skills.filter(skill => selected.has(skill.name));
@@ -1970,27 +2099,31 @@
         return next;
       });
       const sync = async () => {
-        setSyncing(true);
+        if (syncing || !chosen.length) return;
+        setStarting(true);
+        skillSyncErrors.delete(host);
         setState(prev => ({ ...prev, error: '' }));
         try {
-          const res = await env.request('sshSkills.sync', { host, names: chosen.map(skill => skill.name) }, 900000);
-          setSelected(new Set());
-          setState({ loading: false, error: '', skills: res.skills || [], remoteCount: res.remoteCount || 0 });
-          env.notify?.({
-            title: uiText(`已同步 ${res.synced.length} 个 skill 到 ${host}`, `Synced ${res.synced.length} skills to ${host}`),
-            message: uiText('在这台服务器上新开的对话里生效', 'New conversations on that server can use them')
-          });
+          const res = await env.request('sshSkills.sync', { host, names: chosen.map(skill => skill.name) }, 30000);
+          if (res?.error) throw new Error(res.error);
+          if (res?.job?.host) {
+            const prev = skillSyncJobs.get(host);
+            skillSyncJobs.set(host, { ...res.job, startedAt: prev?.startedAt || Number(res.job.startedAt) || Date.now() });
+            emit();
+          }
+          onClose();
         } catch (err) {
           setState(prev => ({ ...prev, error: err?.message || String(err) }));
         } finally {
-          setSyncing(false);
+          setStarting(false);
         }
       };
+      const displayError = state.error || bgError;
       return h('div', {
         className: 'agy-ssh-dialog-mask',
         'data-testid': 'agy-skill-dialog',
-        onMouseDown: ev => { if (ev.target === ev.currentTarget && !syncing) onClose(); },
-        onKeyDown: ev => { if (ev.key === 'Escape' && !syncing) onClose(); }
+        onMouseDown: ev => { if (ev.target === ev.currentTarget) onClose(); },
+        onKeyDown: ev => { if (ev.key === 'Escape') onClose(); }
       },
         h('div', { className: 'agy-ssh-dialog agy-skill-dialog', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'agy-skill-title' },
           h('div', { className: 'agy-ssh-dialog-head' },
@@ -1999,8 +2132,15 @@
               h('p', { className: 'agy-ssh-dialog-sub' }, state.loading
                 ? uiText('正在对比本机和服务器上的 skill…', 'Comparing local and server skills…')
                 : uiText(`本机 ${state.skills.length} 个，服务器上缺 ${missing} 个`, `${state.skills.length} local, ${missing} missing on the server`))),
-            h('button', { type: 'button', className: 'agy-ssh-link-btn', style: { color: 'var(--muted-foreground)', fontSize: 16, lineHeight: 1 }, 'aria-label': uiText('关闭', 'Close'), disabled: syncing, onClick: onClose }, '×')),
+            h('button', { type: 'button', className: 'agy-ssh-link-btn', style: { color: 'var(--muted-foreground)', fontSize: 16, lineHeight: 1 }, 'aria-label': uiText('关闭', 'Close'), onClick: onClose }, '×')),
           h('div', { className: 'agy-skill-body' },
+            jobProgress && h('div', { className: 'agy-skill-progress', 'data-testid': 'agy-skill-upload-progress', role: 'status' },
+              h('div', { className: 'agy-skill-progress-head' },
+                h('span', { className: 'agy-ssh-tab-spinner' }),
+                h('span', null, jobProgress.dialogText)),
+              h('div', { className: 'agy-skill-progress-track', role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': jobProgress.percent },
+                h('div', { className: 'agy-skill-progress-fill', style: { width: `${jobProgress.percent}%` } })),
+              h('div', { className: 'agy-srv-note' }, uiText('可随时关闭此窗口，后台会继续传输并在顶栏显示进度。', 'You can close this dialog anytime; upload continues in the background with progress in the top bar.'))),
             h('div', { className: 'agy-skill-tools' },
               h('input', { className: 'agy-ssh-pop-input', value: filter, placeholder: uiText('筛选 skill…', 'Filter skills…'), 'aria-label': uiText('筛选 skill', 'Filter skills'), onChange: ev => setFilter(ev.target.value) }),
               h('button', { type: 'button', className: 'agy-ssh-btn-ghost', 'data-testid': 'agy-skill-all', disabled: syncing || !shown.length, onClick: () => pick(shown, true) }, uiText('全选', 'All')),
@@ -2016,15 +2156,21 @@
                   h('span', { className: 'agy-ssh-chip', 'data-open': skill.state === 'same' ? '' : undefined, 'data-state': skill.state }, uiText(...SKILL_STATE[skill.state])),
                   skill.description && h('span', { className: 'agy-skill-desc', title: skill.description }, skill.description)))
                   : h('div', { className: 'agy-srv-note', style: { padding: 10 } }, state.skills.length ? uiText('没有匹配的 skill。', 'No matching skills.') : uiText('本机 ~/.gemini/config/skills 里没有 skill。', 'No skills in ~/.gemini/config/skills.'))),
-            state.error && h('div', { role: 'alert', style: { color: 'var(--error, #ef4444)', fontSize: 11.5, whiteSpace: 'pre-wrap' } }, state.error),
+            displayError && h('div', { role: 'alert', style: { color: 'var(--error, #ef4444)', fontSize: 11.5, whiteSpace: 'pre-wrap' } }, displayError),
             h('div', { className: 'agy-srv-note' }, uiText(
               '复制到服务器的 ~/.gemini/config/skills。同名的会被本机版本整个替换，服务器上独有的不会动。skill 里的文件（包括配置和密钥）会原样复制。',
               'Copied to ~/.gemini/config/skills on the server. Same-named skills are replaced by this computer\'s copy; others there are left alone. Every file in a skill, configs and keys included, is copied as is.'))),
           h('div', { className: 'agy-ssh-dialog-foot', style: { alignItems: 'center' } },
-            h('span', { className: 'agy-srv-note', style: { marginRight: 'auto' } }, uiText(`已选 ${chosen.length} 个，约 ${fmtSize(bytes)}`, `${chosen.length} selected, about ${fmtSize(bytes)}`)),
-            h('button', { type: 'button', className: 'agy-ssh-btn-ghost', disabled: syncing, onClick: onClose }, uiText('关闭', 'Close')),
+            h('span', { className: 'agy-srv-note', style: { marginRight: 'auto' } }, activeJob
+              ? uiText(`正在后台同步 ${activeJob.totalCount} 个（约 ${fmtSize(activeJob.totalBytes)}）`, `Syncing ${activeJob.totalCount} in background (about ${fmtSize(activeJob.totalBytes)})`)
+              : uiText(`已选 ${chosen.length} 个，约 ${fmtSize(bytes)}`, `${chosen.length} selected, about ${fmtSize(bytes)}`)),
+            h('button', { type: 'button', className: 'agy-ssh-btn-ghost', onClick: onClose }, uiText('关闭', 'Close')),
             h('button', { type: 'button', className: 'agy-ssh-pop-btn', 'data-testid': 'agy-skill-sync', disabled: syncing || !chosen.length, onClick: () => void sync() },
-              syncing ? uiText('同步中…', 'Syncing…') : uiText(`同步 ${chosen.length} 个`, `Sync ${chosen.length}`))))
+              activeJob
+                ? uiText(`后台同步中（${jobProgress.shortLabel}）`, `Syncing (${jobProgress.shortLabel})`)
+                : starting
+                  ? uiText('启动中…', 'Starting…')
+                  : uiText(`同步 ${chosen.length} 个`, `Sync ${chosen.length}`))))
       );
     }
 
@@ -2221,7 +2367,11 @@
               }, uiText('一键安装 openssh-server', 'Install openssh-server')),
               !row.hidden && h('button', { type: 'button', className: 'agy-ssh-link-btn', onClick: () => void handleSwitch(row.host) }, row.open ? uiText('切换', 'Switch') : uiText('连接', 'Connect')),
               !row.hidden && h('button', { type: 'button', className: 'agy-ssh-link-btn', disabled: busy, onClick: () => void checkOne(row.host) }, busy ? uiText('检测中…', 'Checking…') : uiText('检测', 'Check')),
-              !row.hidden && check?.status === 'online' && h('button', { type: 'button', className: 'agy-ssh-link-btn', 'data-testid': 'agy-srv-skills', onClick: () => openSkillSync(row.host) }, 'Skill'),
+              !row.hidden && (check?.status === 'online' || skillSyncJobs.has(row.host)) && (() => {
+                const sJob = skillSyncJobs.get(row.host);
+                const sLabel = sJob ? `Skill (${describeSkillSync(sJob, uiText).shortLabel})` : 'Skill';
+                return h('button', { type: 'button', className: 'agy-ssh-link-btn', 'data-testid': 'agy-srv-skills', onClick: () => openSkillSync(row.host) }, sLabel);
+              })(),
               h('button', {
                 type: 'button', className: 'agy-ssh-link-btn',
                 onClick: () => setEditing(isEditing ? null : { host: row.host, note: row.note || '', hostName: row.hostName || '', user: row.user || '', port: String(row.port || 22), inConfig: row.inConfig, saving: false, error: '' })
@@ -2320,6 +2470,51 @@
     };
     globalThis.__agyOpenSkillSync = host => openSkillSync(String(host || ''));
     globalThis.__agySkillPrompt = info => { if (info?.host) { skillPrompt = { host: String(info.host), missing: Number(info.missing) || 0, total: Number(info.total) || 0 }; emit(); } };
+    globalThis.__agySkillSyncProgress = update => {
+      const host = String(update?.host || '');
+      if (!host) return;
+      const phase = String(update?.phase || '');
+      if (phase === 'done') {
+        skillSyncJobs.delete(host);
+        skillSyncErrors.delete(host);
+        const synced = Array.isArray(update?.synced) ? update.synced : [];
+        for (const fn of skillSyncDoneListeners) { try { fn(host, synced); } catch {} }
+        if (update?.notify) {
+          const count = Number(update?.totalCount || synced.length) || 0;
+          env.notify?.({
+            title: env.uiText(`已同步 ${count} 个 skill 到 ${host}`, `Synced ${count} skills to ${host}`),
+            message: env.uiText('在这台服务器上新开的对话里生效', 'New conversations on that server can use them')
+          });
+        }
+        emit();
+        return;
+      }
+      if (phase === 'error') {
+        skillSyncJobs.delete(host);
+        const errMsg = String(update?.error || '');
+        if (errMsg) skillSyncErrors.set(host, errMsg);
+        if (update?.notify) {
+          env.notify?.({
+            title: env.uiText(`同步 Skill 到 ${host} 失败`, `Failed to sync skills to ${host}`),
+            message: errMsg || env.uiText('请检查服务器连接后重试', 'Check the server connection and try again')
+          });
+        }
+        emit();
+        return;
+      }
+      skillSyncErrors.delete(host);
+      const prev = skillSyncJobs.get(host);
+      skillSyncJobs.set(host, {
+        host,
+        phase: phase || 'uploading',
+        uploadedBytes: Number(update?.uploadedBytes) || 0,
+        totalBytes: Number(update?.totalBytes) || 0,
+        totalCount: Number(update?.totalCount) || 0,
+        names: Array.isArray(update?.names) ? update.names : (prev?.names || []),
+        startedAt: prev?.startedAt || Number(update?.startedAt) || Date.now()
+      });
+      emit();
+    };
     globalThis.__agySshTabsProgress = update => setProgress(String(update?.host || ''), String(update?.stage || ''));
     globalThis.__agySshTabsUpgradeResult = result => env.notify?.({
       title: result.error
@@ -2358,7 +2553,11 @@
       delete globalThis.__agySshTabsUpgradeResult;
       delete globalThis.__agyOpenSkillSync;
       delete globalThis.__agySkillPrompt;
+      delete globalThis.__agySkillSyncProgress;
       delete globalThis.__agySshTabsProgress;
+      skillSyncJobs.clear();
+      skillSyncErrors.clear();
+      skillSyncDoneListeners.clear();
       win?.removeEventListener('focus', onWindowFocus);
       try { overlayRoot?.unmount?.(); } catch {}
       removeOverlay();

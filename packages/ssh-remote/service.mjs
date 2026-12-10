@@ -195,7 +195,7 @@ export async function registerModule(bus, ctx) {
     const sourceTargetId = rpcCtx.clientId || '';
 
     if (request.method === 'sshTabs.list') {
-      return { ...relay.snapshot(callerHost), progress: currentProgress, colabUsage };
+      return { ...relay.snapshot(callerHost), progress: currentProgress, skillSyncs: [...activeSkillSyncs.values()], colabUsage };
     }
     if (request.method === 'sshTabs.switch') {
       return relay.switchTo({
@@ -319,7 +319,18 @@ export async function registerModule(bus, ctx) {
     return clean;
   };
 
-  const skillSync = createSkillSync({ sshArgsFor: sshTargetArgs, home: ctx.home });
+  const skillSync = ctx.skillSync || createSkillSync({ sshArgsFor: sshTargetArgs, home: ctx.home });
+  const activeSkillSyncs = new Map(); // host -> { host, phase, uploadedBytes, totalBytes, totalCount, names, startedAt }
+  const broadcastSkillSync = payload => {
+    const wins = ctx.hubWindows?.list() || [];
+    const notifyTarget = (payload.phase === 'done' || payload.phase === 'error')
+      ? (wins.find(w => !w.sshHost && w.sshKind !== 'ssh') || wins.find(w => w.sshHost === payload.host) || wins[0])?.targetId || ''
+      : '';
+    for (const { targetId } of wins) {
+      const msg = notifyTarget ? { ...payload, notify: targetId === notifyTarget } : payload;
+      void ctx.hubWindows.evalIn(targetId, `globalThis.__agySkillSyncProgress?.(${JSON.stringify(msg)})`, { awaitPromise: false }).catch(() => {});
+    }
+  };
   const offeredSkills = new Set(); // hosts already offered this session
   // After a server window opens: if it lacks some of this computer's skills, its strip offers to sync them.
   const offerSkills = async (host, targetId) => {
@@ -347,10 +358,47 @@ export async function registerModule(bus, ctx) {
       return { ok: true };
     }
     if (rpcCtx.sshKind === 'ssh') throw Error('请在本机窗口同步 skill');
-    if (request.method === 'sshSkills.status') return { ok: true, ...(await skillSync.status(host)) };
+    if (request.method === 'sshSkills.status') return { ok: true, ...(await skillSync.status(host)), syncing: activeSkillSyncs.get(host) || null };
     if (request.method === 'sshSkills.sync') {
-      const { synced } = await skillSync.sync(host, Array.isArray(request.names) ? request.names.filter(name => typeof name === 'string').slice(0, 1000) : []);
-      return { ok: true, synced, ...(await skillSync.status(host)) };
+      if (activeSkillSyncs.has(host)) {
+        return { ok: true, background: true, alreadyRunning: true, job: activeSkillSyncs.get(host) };
+      }
+      const names = Array.isArray(request.names) ? request.names.filter(name => typeof name === 'string').slice(0, 1000) : [];
+      const startedAt = Date.now();
+      const { chosen, totalBytes, totalCount, promise } = skillSync.start(host, names, {
+        onProgress: ({ phase, uploadedBytes }) => {
+          const cur = activeSkillSyncs.get(host);
+          if (!cur) return;
+          const next = { ...cur, phase, uploadedBytes };
+          activeSkillSyncs.set(host, next);
+          broadcastSkillSync(next);
+        }
+      });
+      const initialJob = { host, phase: 'connecting', uploadedBytes: 0, totalBytes, totalCount, names: chosen, startedAt };
+      activeSkillSyncs.set(host, initialJob);
+      broadcastSkillSync(initialJob);
+      if (request.background === false) {
+        try {
+          const { synced } = await promise;
+          activeSkillSyncs.delete(host);
+          broadcastSkillSync({ host, phase: 'done', synced, totalBytes, totalCount });
+          return { ok: true, synced, ...(await skillSync.status(host)) };
+        } catch (err) {
+          activeSkillSyncs.delete(host);
+          const message = String(err?.message || err).split('\n')[0];
+          broadcastSkillSync({ host, phase: 'error', error: message, totalCount });
+          throw err;
+        }
+      }
+      void promise.then(({ synced }) => {
+        activeSkillSyncs.delete(host);
+        broadcastSkillSync({ host, phase: 'done', synced, totalBytes, totalCount });
+      }, err => {
+        activeSkillSyncs.delete(host);
+        const message = String(err?.message || err).split('\n')[0];
+        broadcastSkillSync({ host, phase: 'error', error: message, totalCount });
+      });
+      return { ok: true, background: true, job: initialJob };
     }
     throw Error('不支持的 skill 同步操作');
   });

@@ -95,6 +95,14 @@ test('skill sync: the server digest matches, chosen skills are replaced whole, o
     assert.equal(existsSync(join(serverSkills, 'alpha', 'stale.txt')), false, 'a synced skill is replaced, not merged');
     assert.equal(existsSync(join(serverSkills, 'zeta', 'SKILL.md')), true, 'skills only on the server are left alone');
 
+    const progressEvents = [];
+    await sync.sync('gpu', ['alpha'], { onProgress: ev => progressEvents.push(ev) });
+    assert.equal(progressEvents[0]?.phase, 'connecting');
+    assert.equal(progressEvents[0]?.uploadedBytes, 0);
+    assert.ok(progressEvents.some(ev => ev.phase === 'uploading' && ev.uploadedBytes === ev.totalBytes && ev.totalBytes > 0));
+    assert.equal(progressEvents.at(-1)?.phase, 'verifying');
+    assert.equal(progressEvents.at(-1)?.totalCount, 1);
+
     writeFileSync(join(skills, 'alpha', 'SKILL.md'), '---\ndescription: a2\n---\n');
     status = await sync.status('gpu');
     assert.equal(status.skills.find(skill => skill.name === 'alpha').state, 'different');

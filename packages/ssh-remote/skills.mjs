@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, sep } from 'node:path';
+import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
 import { unreachableError } from './remote-max.mjs';
@@ -71,6 +72,19 @@ export function listLocalSkills({ home = homedir() } = {}) {
   return skills.sort((a, b) => a.name.localeCompare(b.name));
 }
 
+function readChosenSkills(home, names) {
+  const root = skillsDir(home);
+  const items = [];
+  for (const name of new Set(names)) {
+    if (!SKILL_NAME.test(name)) continue;
+    try {
+      readFileSync(join(root, name, 'SKILL.md'), 'utf8');
+      items.push({ name, ...digestSkill(root, name) });
+    } catch {}
+  }
+  return items;
+}
+
 const REMOTE_SKILL_DIGEST = String.raw`export LC_ALL=C
 skill_digest() {
   find -L "$1" -type f -print0 | sort -z | xargs -0 -r sha256sum | sha256sum | cut -c1-64
@@ -127,35 +141,87 @@ export function createSkillSync({
   }
 
   // Replaces each chosen skill on the server with this computer's copy; other skills there are left alone.
-  async function sync(host, names) {
-    const known = new Map(listLocalSkills({ home }).map(skill => [skill.name, skill.hash]));
-    const chosen = [...new Set(names)].filter(name => SKILL_NAME.test(name) && known.has(name));
-    if (!chosen.length) throw new Error('没有可同步的 skill');
-    const quoted = chosen.map(name => `'${name}'`).join(' ');
-    const stagePath = `d="$HOME/.gemini/config/skills"; stage="$d/.agy-sync-${randomUUID()}"`;
-    const remoteCommand = `${stagePath}; umask 077; mkdir -p "$d" && mkdir "$stage" && mkdir "$stage/new" && exec tar -xf - -C "$stage/new"`;
-    // -h copies the files behind symlinks (skills are often links into a library); no macOS metadata files.
-    const tar = spawnProcess('tar', ['-ch', ...(platform === 'darwin' ? ['--no-mac-metadata'] : []), '-f', '-', '-C', skillsDir(home), '--', ...chosen],
-      { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...env, COPYFILE_DISABLE: '1' } });
-    const remote = spawnProcess(ssh, [...base, ...sshArgsFor(host), remoteCommand], { windowsHide: true, stdio: ['pipe', 'ignore', 'pipe'], env });
-    const exited = (child, label) => new Promise((resolve, reject) => {
-      let stderr = '';
-      child.stderr?.setEncoding?.('utf8');
-      child.stderr?.on?.('data', chunk => { if (stderr.length < 4096) stderr += chunk; });
-      child.on('error', error => reject(new Error(`${label}启动失败: ${error.message}`)));
-      child.on('close', code => (code === 0 ? resolve() : reject(failure(host, stderr, `${label}退出码 ${code}`))));
-    });
-    remote.stdin.on('error', () => {});
-    const results = await Promise.allSettled([exited(tar, '本机 tar '), exited(remote, 'SSH '), pipeline(tar.stdout, remote.stdin)]);
-    // The server's reason beats the broken pipe it leaves here.
-    const failed = [results[1], results[0], results[2]].find(result => result.status === 'rejected');
-    if (failed) {
-      await runScript(host, `${stagePath}; rm -rf -- "$stage"\n`, 20000, '无法清理未完成的传输').catch(() => {});
-      throw failed.reason;
-    }
+  function start(host, names, { onProgress } = {}) {
+    const items = readChosenSkills(home, names);
+    if (!items.length) throw new Error('没有可同步的 skill');
+    const chosen = items.map(skill => skill.name);
+    const known = new Map(items.map(skill => [skill.name, skill.hash]));
+    const totalBytes = items.reduce((sum, skill) => sum + skill.sizeBytes, 0);
+    const totalCount = chosen.length;
+    const report = (phase, uploadedBytes = 0) => {
+      try { onProgress?.({ phase, uploadedBytes, totalBytes, totalCount }); } catch {}
+    };
+    const promise = (async () => {
+      report('connecting', 0);
+      const quoted = chosen.map(name => `'${name}'`).join(' ');
+      const stagePath = `d="$HOME/.gemini/config/skills"; stage="$d/.agy-sync-${randomUUID()}"`;
+      const remoteCommand = `${stagePath}; umask 077; mkdir -p "$d" && mkdir "$stage" && mkdir "$stage/new" && printf 'READY\\n' && exec tar -xf - -C "$stage/new"`;
+      const exited = (child, label) => new Promise((resolve, reject) => {
+        let stderr = '';
+        child.stderr?.setEncoding?.('utf8');
+        child.stderr?.on?.('data', chunk => { if (stderr.length < 4096) stderr += chunk; });
+        child.on('error', error => reject(new Error(`${label}启动失败: ${error.message}`)));
+        child.on('close', code => (code === 0 ? resolve() : reject(failure(host, stderr, `${label}退出码 ${code}`))));
+      });
+      const remote = spawnProcess(ssh, [...base, ...sshArgsFor(host), remoteCommand], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], env });
+      remote.stdin?.on?.('error', () => {});
+      let remoteClosedEarly = false;
+      const remoteDone = exited(remote, 'SSH ');
+      remoteDone.catch(() => {});
+      await new Promise(resolve => {
+        let buf = '';
+        const finish = () => {
+          remote.stdout?.off?.('data', onData);
+          remote.off?.('close', onEarlyExit);
+          remote.off?.('error', onEarlyExit);
+          remote.stdout?.resume?.();
+          resolve();
+        };
+        const onEarlyExit = () => { remoteClosedEarly = true; finish(); };
+        const onData = chunk => {
+          buf += String(chunk);
+          if (buf.includes('READY')) finish();
+        };
+        if (!remote.stdout) { resolve(); return; }
+        remote.stdout.on('data', onData);
+        remote.once('close', onEarlyExit);
+        remote.once('error', onEarlyExit);
+      });
+      if (remoteClosedEarly) {
+        await remoteDone;
+        throw new Error('远端接收进程提前退出');
+      }
+      report('uploading', 0);
+      // -h copies the files behind symlinks (skills are often links into a library); no macOS metadata files.
+      const tar = spawnProcess('tar', ['-ch', ...(platform === 'darwin' ? ['--no-mac-metadata'] : []), '-f', '-', '-C', skillsDir(home), '--', ...chosen],
+        { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...env, COPYFILE_DISABLE: '1' } });
+      let sent = 0, lastReportAt = 0;
+      const meter = new Transform({
+        transform(chunk, _enc, cb) {
+          sent += chunk.length;
+          const now = Date.now();
+          if (now - lastReportAt >= 120) {
+            lastReportAt = now;
+            report('uploading', totalBytes > 0 ? Math.min(totalBytes, sent) : sent);
+          }
+          cb(null, chunk);
+        },
+        flush(cb) {
+          report('uploading', totalBytes > 0 ? Math.min(totalBytes, sent) : sent);
+          cb();
+        }
+      });
+      const results = await Promise.allSettled([exited(tar, '本机 tar '), remoteDone, pipeline(tar.stdout, meter, remote.stdin)]);
+      // The server's reason beats the broken pipe it leaves here.
+      const failed = [results[1], results[0], results[2]].find(result => result.status === 'rejected');
+      if (failed) {
+        await runScript(host, `${stagePath}; rm -rf -- "$stage"\n`, 20000, '无法清理未完成的传输').catch(() => {});
+        throw failed.reason;
+      }
 
-    // Commit only once the local tar and the remote extraction have both finished successfully.
-    await runScript(host, String.raw`set -eu
+      report('verifying', totalBytes);
+      // Commit only once the local tar and the remote extraction have both finished successfully.
+      await runScript(host, String.raw`set -eu
 ${stagePath}
 ${REMOTE_SKILL_DIGEST}
 set -- ${quoted}
@@ -203,8 +269,14 @@ for n do
   mv -- "$stage/new/$n" "$d/"
 done
 `, 600000, '无法校验或保存服务器上的 skill');
-    return { synced: chosen };
+      return { synced: chosen, totalBytes };
+    })();
+    return { chosen, totalBytes, totalCount, promise };
   }
 
-  return { status, sync };
+  async function sync(host, names, options) {
+    return start(host, names, options).promise;
+  }
+
+  return { status, sync, start };
 }
