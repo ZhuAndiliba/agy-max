@@ -726,3 +726,244 @@ test('usage heatmap shows an instant hover readout with tokens, requests and cos
   tree = render();
   assert.match(String(find(tree, 'agy-heatmap-readout').children[0]), /^Hover a cell/);
 });
+
+test('remote dashboard cache deduplicates inflight calls, passes ifStamp, merges unchanged responses, isolates hosts, and respects LRU limit (#133)', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'agy-remote-dash-cache-'));
+  try {
+    const appDir = join(root, 'app');
+    const dataDir = join(root, 'data');
+    mkdirSync(appDir, { recursive: true });
+    mkdirSync(dataDir, { recursive: true });
+
+    const bus = createHookBus();
+    const settings = createSettingsStore(dataDir);
+    const remoteCalls = [];
+    const handlers = new Map();
+
+    await registerTelemetryModule(bus, {
+      pluginRoot: REPO_ROOT,
+      appDir,
+      dataDir,
+      settings,
+      remote: {
+        dashboard: async (sshHost, params) => {
+          remoteCalls.push({ sshHost, params: { ...params }, hasIfStamp: Object.hasOwn(params, 'ifStamp') });
+          const fn = handlers.get(sshHost);
+          if (fn) return fn(params);
+          return {
+            requests: [{ id: `req-${sshHost}`, model: 'gemini-4-argon', inputTokens: 1000, cacheReadTokens: 0, outputTokens: 200, timestampMs: 1764000500000 }],
+            errors: [],
+            totalRequests: 1,
+            totalErrors: 0,
+            updatedAtMs: 1000,
+            dataStamp: `ds-${sshHost}`
+          };
+        }
+      },
+      parseSessionData: id => ({ conversationId: id, requests: [], turns: [] })
+    });
+
+    const hostCtx = sshHost => ({ sshKind: 'ssh', resolveHost: async () => sshHost });
+
+    // 1. Cold dashboard omits ifStamp and caches by sshHost
+    handlers.set('host-a', () => ({
+      requests: [{ id: 'req-a1', model: 'gemini-4-argon', inputTokens: 1000, cacheReadTokens: 0, outputTokens: 200, timestampMs: 1764000500000 }],
+      errors: [],
+      totalRequests: 1,
+      totalErrors: 0,
+      updatedAtMs: 1000,
+      dataStamp: 'ds-a1'
+    }));
+    const a1 = await bus.dispatchRpc('dashboard', { force: false }, hostCtx('host-a'));
+    assert.equal(remoteCalls[0].sshHost, 'host-a');
+    assert.equal(remoteCalls[0].hasIfStamp, false);
+    assert.equal(remoteCalls[0].params.force, false);
+    assert.equal(a1.reply.requests[0].id, 'req-a1');
+    assert.ok(a1.reply.requests[0].costUsd > 0);
+    assert.equal(typeof a1.reply._stamp, 'string');
+
+    // 2. Subsequent non-force call passes ifStamp and propagates updatedAtMs on unchanged
+    handlers.set('host-a', () => ({ unchanged: true, dataStamp: 'ds-a1', updatedAtMs: 2000 }));
+    const a2 = await bus.dispatchRpc('dashboard', { force: false, ifStamp: a1.reply._stamp }, hostCtx('host-a'));
+    assert.equal(remoteCalls[1].hasIfStamp, true);
+    assert.equal(remoteCalls[1].params.ifStamp, 'ds-a1');
+    assert.equal(a2.reply.unchanged, true);
+    assert.equal(a2.reply._stamp, a1.reply._stamp);
+    assert.equal(a2.reply.updatedAtMs, 2000);
+
+    // 3. Subsequent force: true call still passes ifStamp and reuses cached requests on unchanged
+    handlers.set('host-a', () => ({ unchanged: true, dataStamp: 'ds-a1', updatedAtMs: 3000 }));
+    const a3 = await bus.dispatchRpc('dashboard', { force: true }, hostCtx('host-a'));
+    assert.equal(remoteCalls[2].params.force, true);
+    assert.equal(remoteCalls[2].params.ifStamp, 'ds-a1');
+    assert.equal(a3.reply.unchanged, undefined);
+    assert.equal(a3.reply.requests.length, 1);
+    assert.equal(a3.reply.requests[0].id, 'req-a1');
+    assert.equal(a3.reply.updatedAtMs, 3000);
+
+    // 4. Missing cache + unexpected unchanged falls back to un-stamped remote call
+    let cCalls = 0;
+    handlers.set('host-c', () => {
+      cCalls++;
+      if (cCalls === 1) return { unchanged: true, dataStamp: 'ds-c0', updatedAtMs: 500 };
+      return {
+        requests: [{ id: 'req-c1', model: 'gemini-4-argon', inputTokens: 500, cacheReadTokens: 0, outputTokens: 100, timestampMs: 1764000500000 }],
+        errors: [],
+        totalRequests: 1,
+        totalErrors: 0,
+        updatedAtMs: 1500,
+        dataStamp: 'ds-c1'
+      };
+    });
+    const c1 = await bus.dispatchRpc('dashboard', { force: false }, hostCtx('host-c'));
+    assert.equal(cCalls, 2);
+    assert.equal(c1.reply.requests[0].id, 'req-c1');
+
+    // 5. Different sshHost values maintain isolated caches
+    const b1 = await bus.dispatchRpc('dashboard', { force: false }, hostCtx('host-b'));
+    const bCall = remoteCalls.at(-1);
+    assert.equal(bCall.sshHost, 'host-b');
+    assert.equal(bCall.hasIfStamp, false);
+    assert.equal(b1.reply.requests[0].id, 'req-host-b');
+
+    // 6. Unchanged hit refreshes LRU order; adding 30 more hosts evicts oldest (host-c) but retains host-a and host-b
+    // Cache order before refresh: [host-a, host-c, host-b]; refresh host-a -> [host-c, host-b, host-a]
+    handlers.set('host-a', () => ({ unchanged: true, dataStamp: 'ds-a1', updatedAtMs: 4000 }));
+    await bus.dispatchRpc('dashboard', { force: false }, hostCtx('host-a'));
+    for (let i = 1; i <= 30; i++) {
+      await bus.dispatchRpc('dashboard', { force: false }, hostCtx(`host-lru-${i}`));
+    }
+    const callsBeforeCheck = remoteCalls.length;
+    await bus.dispatchRpc('dashboard', { force: false }, hostCtx('host-a'));
+    assert.equal(remoteCalls[callsBeforeCheck].params.ifStamp, 'ds-a1');
+    await bus.dispatchRpc('dashboard', { force: false }, hostCtx('host-c'));
+    assert.equal(remoteCalls[callsBeforeCheck + 1].hasIfStamp, false);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('remote quota.observe shares per-sshHost cache, deduplicates concurrent calls, and falls back on _degraded or error (#133)', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'agy-remote-quota-cache-'));
+  try {
+    const appDir = join(root, 'app');
+    const dataDir = join(root, 'data');
+    mkdirSync(appDir, { recursive: true });
+    mkdirSync(dataDir, { recursive: true });
+
+    const bus = createHookBus();
+    const settings = createSettingsStore(dataDir);
+    const now = Date.now();
+    const resetTimeMs = now + 3600_000;
+    const makeGroups = remainingFraction => ([
+      { displayName: 'Gemini', buckets: [{ bucketId: 'gemini-pro', remainingFraction, resetTimeMs }] }
+    ]);
+    const healthyRequests = [
+      { id: 'rq-1', model: 'gemini-4-argon', inputTokens: 100000, cacheReadTokens: 0, outputTokens: 20000, timestampMs: now - 60_000 }
+    ];
+
+    const calls = [];
+    const handlers = new Map();
+    await registerTelemetryModule(bus, {
+      pluginRoot: REPO_ROOT,
+      appDir,
+      dataDir,
+      settings,
+      remote: {
+        dashboard: async (sshHost, params) => {
+          calls.push({ sshHost, params: { ...params }, hasIfStamp: Object.hasOwn(params, 'ifStamp') });
+          const fn = handlers.get(sshHost);
+          if (!fn) throw new Error(`unexpected host ${sshHost}`);
+          return fn(params);
+        }
+      },
+      parseSessionData: id => ({ conversationId: id, requests: [], turns: [] })
+    });
+
+    const hostCtx = sshHost => ({ sshKind: 'ssh', resolveHost: async () => sshHost });
+
+    // 1. dashboard populates cache -> quota.observe shares cache via ifStamp and feeds requests into getRemoteQuota(sshHost).observe
+    handlers.set('host-q1', params => {
+      if (params.ifStamp === 'ds-q1') return { unchanged: true, dataStamp: 'ds-q1', updatedAtMs: now };
+      return { requests: healthyRequests, errors: [], totalRequests: 1, totalErrors: 0, updatedAtMs: now - 1000, dataStamp: 'ds-q1' };
+    });
+    await bus.dispatchRpc('dashboard', { force: false }, hostCtx('host-q1'));
+    const obs1 = await bus.dispatchRpc('quota.observe', { groups: makeGroups(0.85), accountKey: 'a@example.com' }, hostCtx('host-q1'));
+    assert.equal(calls.length, 2);
+    assert.equal(calls[1].params.ifStamp, 'ds-q1');
+    assert.equal(obs1.reply.estimates[0].observedRequests, 1);
+    assert.ok(obs1.reply.estimates[0].observedCostUsd > 0);
+    assert.equal(obs1.reply.estimates[0].hadGap, false);
+
+    // 2. Concurrent dashboard + quota.observe on cold host share a single remote call
+    let releaseCold;
+    const coldGate = new Promise(resolve => { releaseCold = resolve; });
+    handlers.set('host-q2', async () => {
+      await coldGate;
+      return { requests: healthyRequests, errors: [], totalRequests: 1, totalErrors: 0, updatedAtMs: now, dataStamp: 'ds-q2-v1' };
+    });
+    const pDash = bus.dispatchRpc('dashboard', { force: false }, hostCtx('host-q2'));
+    const pObs = bus.dispatchRpc('quota.observe', { groups: makeGroups(0.9), accountKey: 'a@example.com' }, hostCtx('host-q2'));
+    await new Promise(r => setTimeout(r, 15));
+    assert.equal(calls.filter(c => c.sshHost === 'host-q2').length, 1);
+    releaseCold();
+    const [dashColdRes, obsColdRes] = await Promise.all([pDash, pObs]);
+    assert.equal(calls.filter(c => c.sshHost === 'host-q2').length, 1);
+    assert.equal(dashColdRes.reply.requests.length, 1);
+    assert.equal(obsColdRes.reply.estimates[0].observedRequests, 1);
+
+    // 3. Forced dashboard waits for in-flight non-forced call, then runs with updated ifStamp and cleans up inflight entry
+    let releaseNonForce;
+    const nonForceGate = new Promise(resolve => { releaseNonForce = resolve; });
+    let q2Phase = 'non-force';
+    handlers.set('host-q2', async params => {
+      if (q2Phase === 'non-force') {
+        await nonForceGate;
+        return { requests: healthyRequests, errors: [], totalRequests: 1, totalErrors: 0, updatedAtMs: now + 10, dataStamp: 'ds-q2-v2' };
+      }
+      return { unchanged: true, dataStamp: params.ifStamp, updatedAtMs: now + 20 };
+    });
+    const pNonForce = bus.dispatchRpc('quota.observe', { groups: makeGroups(0.88), accountKey: 'a@example.com' }, hostCtx('host-q2'));
+    await new Promise(r => setTimeout(r, 10));
+    const pForce = bus.dispatchRpc('dashboard', { force: true }, hostCtx('host-q2'));
+    await new Promise(r => setTimeout(r, 15));
+    assert.equal(calls.filter(c => c.sshHost === 'host-q2').length, 2);
+    q2Phase = 'force';
+    releaseNonForce();
+    const [, forceDashRes] = await Promise.all([pNonForce, pForce]);
+    const q2Calls = calls.filter(c => c.sshHost === 'host-q2');
+    assert.equal(q2Calls.length, 3);
+    assert.equal(q2Calls[2].params.force, true);
+    assert.equal(q2Calls[2].params.ifStamp, 'ds-q2-v2');
+    assert.equal(forceDashRes.reply.updatedAtMs, now + 20);
+    // Inflight entry cleaned up: subsequent call invokes remote again
+    await bus.dispatchRpc('dashboard', { force: false }, hostCtx('host-q2'));
+    assert.equal(calls.filter(c => c.sshHost === 'host-q2').length, 4);
+
+    // 4. _degraded: true is not cached, preserves healthy cache, and quota.observe falls back on _degraded and error
+    handlers.set('host-q1', () => ({ _degraded: true, requests: [], errors: [], totalRequests: 0, totalErrors: 0, updatedAtMs: now + 100 }));
+    const degDash = await bus.dispatchRpc('dashboard', { force: false }, hostCtx('host-q1'));
+    assert.equal(degDash.reply._degraded, true);
+    assert.equal(degDash.reply._stamp, undefined);
+
+    const obsAfterDeg = await bus.dispatchRpc('quota.observe', { groups: makeGroups(0.80), accountKey: 'a@example.com' }, hostCtx('host-q1'));
+    assert.equal(obsAfterDeg.reply.estimates[0].observedRequests, 1);
+    assert.equal(obsAfterDeg.reply.estimates[0].hadGap, false);
+    assert.equal(calls.at(-1).params.ifStamp, 'ds-q1');
+
+    handlers.set('host-q1', () => { throw new Error('ssh transport error'); });
+    const obsAfterErr = await bus.dispatchRpc('quota.observe', { groups: makeGroups(0.75), accountKey: 'a@example.com' }, hostCtx('host-q1'));
+    assert.equal(obsAfterErr.reply.estimates[0].observedRequests, 1);
+    assert.equal(obsAfterErr.reply.estimates[0].hadGap, false);
+    assert.equal(calls.at(-1).params.ifStamp, 'ds-q1');
+
+    // Cold degraded response is never cached
+    handlers.set('host-cold-deg', () => ({ _degraded: true, requests: [], errors: [], dataStamp: 'bad-stamp' }));
+    const coldDegObs = await bus.dispatchRpc('quota.observe', { groups: makeGroups(0.9), accountKey: 'a@example.com' }, hostCtx('host-cold-deg'));
+    assert.equal(coldDegObs.reply.estimates[0].observedRequests, 0);
+    await bus.dispatchRpc('dashboard', { force: false }, hostCtx('host-cold-deg'));
+    assert.equal(calls.at(-1).hasIfStamp, false);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

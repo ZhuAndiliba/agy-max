@@ -103,8 +103,77 @@ export async function registerModule(bus, ctx) {
   const knownAccountCount = () => bus.runSync('accounts.knownCount', 0);
   const SUBAGENT_CACHE_LIMIT = 64;
   const subagentSummaryCache = new Map();
+  const REMOTE_DASHBOARD_CACHE_LIMIT = 32;
+  const remoteDashboardCache = new Map();
+  const remoteDashboardInflight = new Map();
   let lastDashboardCache = null;
   let lastTtlMapCache = { stamp: '', map: {} };
+
+  const storeRemoteDashboardCache = (sshHost, value) => {
+    remoteDashboardCache.delete(sshHost);
+    remoteDashboardCache.set(sshHost, value);
+    if (remoteDashboardCache.size > REMOTE_DASHBOARD_CACHE_LIMIT) {
+      remoteDashboardCache.delete(remoteDashboardCache.keys().next().value);
+    }
+  };
+
+  const isHealthyRemoteDashboard = value => Boolean(
+    value
+    && !value._degraded
+    && typeof value.dataStamp === 'string'
+    && value.dataStamp
+    && Array.isArray(value.requests)
+  );
+
+  const readRemoteDashboard = (sshHost, { force = false } = {}) => {
+    const isForced = Boolean(force);
+    const existing = remoteDashboardInflight.get(sshHost);
+    if (existing && (!isForced || existing.force)) {
+      return existing.promise;
+    }
+    const run = async () => {
+      try {
+        if (existing) {
+          await existing.promise.catch(() => null);
+        }
+        const cached = remoteDashboardCache.get(sshHost);
+        const hasStamp = Boolean(cached && !cached._degraded && typeof cached.dataStamp === 'string' && cached.dataStamp);
+        let remoteRes = hasStamp
+          ? await ctx.remote.dashboard(sshHost, { force: isForced, ifStamp: cached.dataStamp })
+          : await ctx.remote.dashboard(sshHost, { force: isForced });
+        if (remoteRes?.unchanged) {
+          if (cached && Array.isArray(cached.requests)) {
+            const merged = {
+              ...cached,
+              dataStamp: remoteRes.dataStamp || cached.dataStamp,
+              updatedAtMs: Number.isFinite(remoteRes.updatedAtMs) ? remoteRes.updatedAtMs : cached.updatedAtMs
+            };
+            storeRemoteDashboardCache(sshHost, merged);
+            return merged;
+          }
+          remoteRes = await ctx.remote.dashboard(sshHost, { force: isForced });
+        }
+        if (isHealthyRemoteDashboard(remoteRes)) {
+          storeRemoteDashboardCache(sshHost, remoteRes);
+        }
+        return remoteRes;
+      } finally {
+        if (remoteDashboardInflight.get(sshHost) === entry) {
+          remoteDashboardInflight.delete(sshHost);
+        }
+      }
+    };
+    let start;
+    const entry = {
+      force: isForced,
+      promise: new Promise((resolve, reject) => {
+        start = () => run().then(resolve, reject);
+      })
+    };
+    remoteDashboardInflight.set(sshHost, entry);
+    start();
+    return entry.promise;
+  };
 
   const resolveLocalModelCacheTtls = () => {
     try {
@@ -248,7 +317,7 @@ export async function registerModule(bus, ctx) {
     }
     const force = request.force === true;
     const data = sshHost
-      ? await ctx.remote.dashboard(sshHost, { force })
+      ? await readRemoteDashboard(sshHost, { force })
       : usageDashboard(ctx.appDir, { force, cacheDir: ctx.dataDir });
     const prices = pricing.get();
     const quotaSamples = sshHost ? getRemoteQuota(sshHost).samples(activeEmail) : quota.samples(activeEmail);
@@ -302,8 +371,10 @@ export async function registerModule(bus, ctx) {
     const rates = pricing.get().rates;
     const planKey = typeof request.planKey === 'string' ? request.planKey : '';
     if (sshHost) {
-      const remoteData = await ctx.remote.dashboard(sshHost, { force: false }).catch(() => null);
-      const remoteReqs = Array.isArray(remoteData?.requests) ? remoteData.requests : [];
+      const remoteData = await readRemoteDashboard(sshHost, { force: false }).catch(() => null);
+      const remoteReqs = !remoteData || remoteData._degraded
+        ? (remoteDashboardCache.get(sshHost)?.requests || [])
+        : (Array.isArray(remoteData?.requests) ? remoteData.requests : []);
       return getRemoteQuota(sshHost).observe(
         request.groups,
         remoteReqs,
