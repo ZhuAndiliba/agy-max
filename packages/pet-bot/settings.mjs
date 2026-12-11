@@ -1,6 +1,7 @@
 export const PET_BOT_DEFAULTS = Object.freeze({
   petBotEnabled: false,
   petVisible: true,
+  petScale: 1,
   petWorkspaceDir: '',
   petModel: 'flash',
   petNotifyMode: 'card',

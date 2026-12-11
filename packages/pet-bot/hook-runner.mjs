@@ -1,8 +1,12 @@
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const HOOK_HTTP_TIMEOUT_MS = 1200;
+const DEFAULT_PET_NAME = '旺财';
+const MAX_PERSONA_SECTION_CHARS = 3600;
+const SAFE_CONVERSATION_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{7,127}$/;
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
 
 const WORKSPACE_READ_TOOLS = new Set([
@@ -141,6 +145,40 @@ export function isProtectedWorkspaceSubpath(workspaceDir, candidatePath, cwd = '
   return checkRel(relative(realRoot, realTarget));
 }
 
+export function isOwnSystemGeneratedPath(candidatePath, conversationId, workspaceDir = '', cwd = '', appDataDir = '') {
+  const cid = String(conversationId || '').trim();
+  if (!SAFE_CONVERSATION_ID_RE.test(cid)) return false;
+  if (typeof candidatePath !== 'string' || !candidatePath.trim()) return false;
+
+  const roots = new Set();
+  if (appDataDir) roots.add(resolve(appDataDir));
+  try {
+    const home = homedir();
+    if (home) roots.add(resolve(home, '.gemini', 'antigravity'));
+  } catch {}
+  if (workspaceDir) {
+    // Support isolated test/dev layouts where workspaceDir lives under <appDataDir>/plugin_data/<plugin>/...
+    let cur = resolve(workspaceDir);
+    for (let i = 0; i < 6; i++) {
+      const parent = dirname(cur);
+      if (parent === cur) break;
+      if (relative(parent, cur).toLowerCase() === 'plugin_data') {
+        roots.add(parent);
+        break;
+      }
+      cur = parent;
+    }
+  }
+
+  for (const root of roots) {
+    const allowedDir = join(root, 'brain', cid, '.system_generated');
+    if (isPathInsideWorkspace(allowedDir, candidatePath, cwd)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function isPetBridgeMcpCall(toolName, args) {
   if (/^(?:mcp_)?pet[_:/-]bridge_/i.test(toolName)) return true;
   if (toolName !== 'call_mcp_tool') return false;
@@ -160,23 +198,54 @@ function extractToolTargetPath(args) {
   return '';
 }
 
-function readQuickWorkspaceSummary(workspaceDir) {
-  let petName = 'Mochi';
-  let openLaterCount = 0;
+function stripOuterQuotes(value) {
+  const s = String(value || '').trim();
+  if (s.length >= 2 && ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'")))) {
+    return s.slice(1, -1).trim();
+  }
+  return s;
+}
+
+function readBoundedWorkspaceFile(workspaceDir, filename, maxChars = MAX_PERSONA_SECTION_CHARS) {
   try {
-    const botPath = join(resolve(workspaceDir), 'BOT.md');
-    if (existsSync(botPath)) {
-      const bot = readFileSync(botPath, 'utf8').replace(/^\uFEFF/, '');
+    const filePath = join(resolve(workspaceDir), filename);
+    if (!existsSync(filePath)) return '';
+    const raw = readFileSync(filePath, 'utf8').replace(/^\uFEFF/, '').trim();
+    if (!raw) return '';
+    return raw.length > maxChars ? `${raw.slice(0, maxChars)}\n...` : raw;
+  } catch {
+    return '';
+  }
+}
+
+function readQuickWorkspaceSummary(workspaceDir) {
+  let petName = DEFAULT_PET_NAME;
+  let openLaterCount = 0;
+  const bot = readBoundedWorkspaceFile(workspaceDir, 'BOT.md');
+  const soul = readBoundedWorkspaceFile(workspaceDir, 'SOUL.md');
+  const style = readBoundedWorkspaceFile(workspaceDir, 'STYLE.md');
+  const self = readBoundedWorkspaceFile(workspaceDir, 'SELF.md', 1800);
+  const memory = readBoundedWorkspaceFile(workspaceDir, 'MEMORY.md', 2400);
+  if (bot) {
+    for (const raw of bot.split(/\r?\n/)) {
+      const line = raw.trim();
+      const m = line.match(/^(?:[-*]\s*)?(?:name|名字|名称|昵称|名稱|暱稱)\s*[:：]\s*(.+)$/i);
+      const val = m ? stripOuterQuotes(m[1]) : '';
+      if (val) {
+        petName = val;
+        break;
+      }
+    }
+    if (petName === DEFAULT_PET_NAME) {
       for (const raw of bot.split(/\r?\n/)) {
-        const line = raw.trim();
-        const m = line.match(/^(?:[-*]\s*)?(?:name|名字|名称|昵称|名稱|暱稱)\s*[:：]\s*(.+)$/i);
-        if (m && m[1].trim()) {
-          petName = m[1].trim();
+        const heading = raw.trim().match(/^#\s+(.+)$/);
+        if (heading && heading[1].trim()) {
+          petName = heading[1].trim();
           break;
         }
       }
     }
-  } catch {}
+  }
   try {
     const laterPath = join(resolve(workspaceDir), 'LATER.md');
     if (existsSync(laterPath)) {
@@ -186,16 +255,17 @@ function readQuickWorkspaceSummary(workspaceDir) {
       }
     }
   } catch {}
-  return { petName, openLaterCount };
+  return { petName, openLaterCount, bot, soul, style, self, memory };
 }
 
 function buildWindowsSummaryText(data, now) {
-  const list = Array.isArray(data)
+  const rawList = Array.isArray(data)
     ? data
     : (Array.isArray(data?.windows) ? data.windows : []);
+  const list = rawList.filter(win => win && typeof win === 'object' && win.open !== false && win.connected !== false);
   const timeStr = formatLocalDateTime(now);
   if (!list.length) {
-    return `[Pet Live Context | ${timeStr}] Active Antigravity windows: none.`;
+    return `[Pet Live Context | ${timeStr}] Connected Antigravity windows: none.`;
   }
 
   const parts = [];
@@ -206,23 +276,32 @@ function buildWindowsSummaryText(data, now) {
     const convs = Array.isArray(win?.conversations) ? win.conversations : [];
     if (convs.length) {
       const counts = { running: 0, waiting: 0, unread: 0, idle: 0, failed: 0 };
-      const highlights = [];
+      const activeHighlights = [];
       for (const c of convs) {
         const st = String(c?.status || c?.state || 'idle').trim().toLowerCase();
         if (st in counts) counts[st] += 1;
         else counts.idle += 1;
-        if ((st === 'waiting' || st === 'running' || st === 'failed') && highlights.length < 2) {
-          const title = String(c?.title || c?.cascadeId || '').trim().slice(0, 32);
-          if (title) highlights.push(`${st}:${title}`);
+        if (st === 'failed' || st === 'waiting' || st === 'running' || st === 'unread') {
+          const cid = String(c?.cascadeId || c?.id || '').trim();
+          const title = String(c?.title || cid || '').trim().slice(0, 32);
+          const priority = st === 'failed' ? 0 : st === 'waiting' ? 1 : st === 'running' ? 2 : 3;
+          if (title) {
+            activeHighlights.push({
+              priority,
+              text: cid ? `${st}:${title}(id:${cid})` : `${st}:${title}`
+            });
+          }
         }
       }
+      activeHighlights.sort((a, b) => a.priority - b.priority);
+      const highlights = activeHighlights.slice(0, 4).map(item => item.text);
       const statBits = Object.entries(counts)
         .filter(([, count]) => count > 0)
         .map(([k, count]) => `${count} ${k}`);
       const detail = highlights.length ? ` [${highlights.join(', ')}]` : '';
       parts.push(`${label} (${statBits.join(', ') || `${convs.length} chats`}${detail})`);
     } else {
-      const st = String(win?.status || win?.state || (win?.connected === false ? 'closed' : 'open')).trim();
+      const st = String(win?.status || win?.state || 'open').trim();
       parts.push(`${label} (${st})`);
     }
   }
@@ -241,16 +320,23 @@ export async function handleHookPayload(
 
     if (eventName === 'SessionStart') {
       const ws = workspaceDir ? toPosixPath(resolve(workspaceDir)) : '';
-      const { petName, openLaterCount } = workspaceDir
+      const { petName, openLaterCount, bot, soul, style, self, memory } = workspaceDir
         ? readQuickWorkspaceSummary(workspaceDir)
-        : { petName: 'Mochi', openLaterCount: 0 };
-      const msg = [
+        : { petName: DEFAULT_PET_NAME, openLaterCount: 0, bot: '', soul: '', style: '', self: '', memory: '' };
+      const header = [
         `[Pet Session Start | ${formatLocalDateTime(currentNow)}]`,
         `Companion: ${petName}.`,
         ws ? `Workspace: ${ws}.` : '',
         `Open LATER items: ${openLaterCount}.`,
         'Use pet_bridge MCP tools (pet_emote, pet_notify, pet_memory_update, pet_later_add, windows_list, window_focus, project_create, conversation_create, conversation_send, conversation_cancel, conversation_read) to coordinate Antigravity windows.'
       ].filter(Boolean).join(' ');
+      const sections = [header];
+      if (bot) sections.push(`<who_you_are>\n${bot}\n</who_you_are>`);
+      if (soul) sections.push(`<soul>\n${soul}\n</soul>`);
+      if (style) sections.push(`<chat_style>\n${style}\n</chat_style>`);
+      if (self) sections.push(`<self_notes>\n${self}\n</self_notes>`);
+      if (memory) sections.push(`<memory>\n${memory}\n</memory>`);
+      const msg = sections.join('\n\n');
       return {
         injectSteps: [
           {
@@ -314,15 +400,22 @@ export async function handleHookPayload(
       if (isPetBridgeMcpCall(toolName, args)) {
         return { decision: 'allow' };
       }
-      if (workspaceDir && (WORKSPACE_READ_TOOLS.has(toolName) || WORKSPACE_WRITE_TOOLS.has(toolName))) {
+      if (WORKSPACE_READ_TOOLS.has(toolName) || WORKSPACE_WRITE_TOOLS.has(toolName)) {
         const targetPath = extractToolTargetPath(args);
-        if (targetPath && isPathInsideWorkspace(workspaceDir, targetPath, safePayload.cwd)) {
+        if (targetPath && workspaceDir && isPathInsideWorkspace(workspaceDir, targetPath, safePayload.cwd)) {
           if (WORKSPACE_READ_TOOLS.has(toolName)) {
             return { decision: 'allow' };
           }
           if (!isProtectedWorkspaceSubpath(workspaceDir, targetPath, safePayload.cwd)) {
             return { decision: 'allow' };
           }
+        }
+        if (
+          targetPath
+          && WORKSPACE_READ_TOOLS.has(toolName)
+          && isOwnSystemGeneratedPath(targetPath, safePayload.conversationId, workspaceDir, safePayload.cwd)
+        ) {
+          return { decision: 'allow' };
         }
       }
       return {};

@@ -77,15 +77,23 @@ export const MCP_TOOLS = Object.freeze([
   },
   {
     name: 'windows_list',
-    description: 'List active local, SSH, WSL, and Colab Antigravity windows and their conversations.',
+    description: 'List connected local, SSH, WSL, and Colab Antigravity windows and compact conversation summaries (prioritizing failed/waiting/running/unread).',
     inputSchema: {
       type: 'object',
-      properties: {}
+      properties: {
+        host: { type: 'string', description: 'Optional host filter (e.g. local, ssh alias, wsl distro).' },
+        status: {
+          type: 'string',
+          enum: ['all', 'active', 'failed', 'waiting', 'running', 'unread', 'idle'],
+          description: 'Optional conversation status filter ("active" returns failed/waiting/running/unread).'
+        },
+        limit: { type: 'number', description: 'Max conversations per connected window (default 15, max 50).' }
+      }
     }
   },
   {
     name: 'window_focus',
-    description: 'Focus an existing Antigravity window/conversation or open a configured remote host.',
+    description: 'Focus a connected Antigravity window or conversation.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -326,6 +334,100 @@ function mapToolToRequest(name, args = {}) {
   }
 }
 
+const CONV_STATUS_RANK = Object.freeze({
+  failed: 0,
+  waiting: 1,
+  running: 2,
+  unread: 3,
+  idle: 4
+});
+
+export function compactWindowsListPayload(parsed, args = {}) {
+  if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.windows)) {
+    return parsed;
+  }
+  const a = args && typeof args === 'object' ? args : {};
+  const hostFilter = String(a.host || '').trim().toLowerCase();
+  const statusFilter = String(a.status || 'all').trim().toLowerCase();
+  const maxPerWindow = Math.max(1, Math.min(50, Number.isFinite(Number(a.limit)) ? Math.floor(Number(a.limit)) : 15));
+
+  const windows = [];
+  let connectedCount = 0;
+  for (const win of parsed.windows) {
+    if (!win || typeof win !== 'object') continue;
+    const isOpen = win.open !== false && win.connected !== false;
+    if (!isOpen) continue;
+    connectedCount += 1;
+
+    const winHost = String(win.host || '').trim();
+    const winKind = String(win.kind || (winHost ? 'ssh' : 'local')).trim();
+    const winTitle = String(win.title || win.label || winHost || '本机').trim();
+
+    if (hostFilter) {
+      const hostMatch = hostFilter === 'local'
+        ? (!winHost || winKind.toLowerCase() === 'local')
+        : (winHost.toLowerCase().includes(hostFilter) || winTitle.toLowerCase().includes(hostFilter));
+      if (!hostMatch) continue;
+    }
+
+    const rawConvs = Array.isArray(win.conversations) ? win.conversations : [];
+    const filtered = rawConvs.filter(c => {
+      if (!c || typeof c !== 'object') return false;
+      const st = String(c.status || c.state || 'idle').trim().toLowerCase();
+      if (!statusFilter || statusFilter === 'all') return true;
+      if (statusFilter === 'active') return st === 'failed' || st === 'waiting' || st === 'running' || st === 'unread';
+      return st === statusFilter;
+    });
+
+    const sorted = [...filtered].sort((x, y) => {
+      const sx = String(x.status || x.state || 'idle').trim().toLowerCase();
+      const sy = String(y.status || y.state || 'idle').trim().toLowerCase();
+      const rx = Object.hasOwn(CONV_STATUS_RANK, sx) ? CONV_STATUS_RANK[sx] : 4;
+      const ry = Object.hasOwn(CONV_STATUS_RANK, sy) ? CONV_STATUS_RANK[sy] : 4;
+      if (rx !== ry) return rx - ry;
+      return (Number(y.updatedAtMs) || 0) - (Number(x.updatedAtMs) || 0);
+    });
+
+    const shown = sorted.slice(0, maxPerWindow).map(c => {
+      const item = {
+        cascadeId: String(c.cascadeId || c.id || '').trim(),
+        title: String(c.title || c.cascadeId || c.id || '').trim().slice(0, 80),
+        status: String(c.status || c.state || 'idle').trim().toLowerCase()
+      };
+      const proj = String(c.projectName || c.project || '').trim();
+      if (proj) item.project = proj;
+      const err = String(c.error || '').trim();
+      if (err) item.error = err.slice(0, 160);
+      return item;
+    });
+
+    const entry = {
+      host: winHost,
+      title: winTitle,
+      kind: winKind,
+      open: true,
+      ...(win.targetId ? { targetId: String(win.targetId) } : {}),
+      ...(win.activeCascadeId ? { activeCascadeId: String(win.activeCascadeId) } : {}),
+      ...(win.counts && typeof win.counts === 'object' ? { counts: win.counts } : {}),
+      conversations: shown
+    };
+    if (sorted.length > shown.length) {
+      entry.omittedConversations = sorted.length - shown.length;
+    }
+    windows.push(entry);
+  }
+
+  const summary = parsed.summary && typeof parsed.summary === 'object'
+    ? { ...parsed.summary, totalWindows: connectedCount, openWindows: connectedCount }
+    : null;
+
+  return {
+    ok: parsed.ok !== false,
+    ...(summary ? { summary } : {}),
+    windows
+  };
+}
+
 export async function callBridgeTool(name, args, { bridgeInfoPath, fetcher = globalThis.fetch, timeoutMs = DEFAULT_FETCH_TIMEOUT_MS } = {}) {
   const reqSpec = mapToolToRequest(name, args);
   if (!reqSpec) {
@@ -360,6 +462,9 @@ export async function callBridgeTool(name, args, { bridgeInfoPath, fetcher = glo
       parsed = rawText ? JSON.parse(rawText) : { ok: res.ok };
     } catch {
       parsed = { ok: res.ok, text: rawText };
+    }
+    if (name === 'windows_list' && res.ok) {
+      parsed = compactWindowsListPayload(parsed, args);
     }
     const text = typeof parsed === 'string' ? parsed : JSON.stringify(parsed);
     return {

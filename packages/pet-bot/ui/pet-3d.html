@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Antigravity 3D Pet</title>
+  <title>旺财 - 3D 桌面伴侣</title>
   <link rel="stylesheet" href="/assets/shared.css">
 </head>
 <body class="pet-overlay-page">
@@ -12,8 +12,8 @@
 
     <div class="pet-speech-bubble" id="pet-speech-bubble" role="status" aria-live="polite">
       <div class="pet-speech-meta">
-        <span id="pet-speech-name">星灵小助</span>
-        <span id="pet-speech-mood">休息中</span>
+        <span id="pet-speech-name">旺财</span>
+        <span id="pet-speech-mood">趴着休息</span>
       </div>
       <div class="pet-speech-text" id="pet-speech-text"></div>
     </div>
@@ -28,6 +28,11 @@
       <button type="button" class="pet-btn" data-preview-state="happy">happy</button>
       <button type="button" class="pet-btn" id="preview-bubble-btn">气泡</button>
       <button type="button" class="pet-btn" id="preview-theme-btn">主题</button>
+      <span class="pet-preview-scale" role="group" aria-label="缩放预览">
+        <button type="button" class="pet-btn" id="preview-scale-down" title="缩小">-</button>
+        <button type="button" class="pet-btn" id="preview-scale-value" title="重置大小">100%</button>
+        <button type="button" class="pet-btn" id="preview-scale-up" title="放大">+</button>
+      </span>
     </div>
 
     <div class="pet-context-menu" id="pet-context-menu" role="menu" aria-label="宠物菜单">
@@ -39,10 +44,15 @@
         <span class="pet-context-item-icon">&#9676;</span>
         <span>隐藏 3D 宠物</span>
       </button>
-      <button type="button" class="pet-context-item" role="menuitem" data-action="toggle_skin" id="ctx-toggle-skin">
-        <span class="pet-context-item-icon">&#10022;</span>
-        <span id="ctx-toggle-skin-label">切换外观：灵狐</span>
-      </button>
+      <div class="pet-context-size-row" role="group" aria-label="调整宠物大小">
+        <span class="pet-context-item-icon">&#9635;</span>
+        <span class="pet-context-size-label">大小</span>
+        <div class="pet-context-size-controls">
+          <button type="button" class="pet-size-step-btn" data-action="scale_down" id="ctx-scale-down" title="缩小" aria-label="缩小宠物">-</button>
+          <button type="button" class="pet-size-reset-btn" data-action="scale_reset" id="ctx-scale-value" title="恢复默认大小" aria-label="恢复默认大小">100%</button>
+          <button type="button" class="pet-size-step-btn" data-action="scale_up" id="ctx-scale-up" title="放大" aria-label="放大宠物">+</button>
+        </div>
+      </div>
       <div class="pet-context-divider"></div>
       <button type="button" class="pet-context-item" role="menuitem" data-action="toggle_notify" id="ctx-toggle-notify">
         <span class="pet-context-item-icon">&#9834;</span>

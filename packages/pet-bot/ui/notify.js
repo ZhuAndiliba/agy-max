@@ -106,7 +106,7 @@
     const id = computeNotificationId(raw, now);
     return {
       id,
-      title: String(raw?.title || '星灵小助提醒').trim(),
+      title: String(raw?.title || '旺财来报信').trim(),
       body: String(raw?.body || raw?.summary || raw?.message || '').trim(),
       host: String(raw?.host || '').trim(),
       hostType: String(raw?.hostType || raw?.kind || '').trim(),
@@ -145,7 +145,7 @@
     }
     return {
       endpoint: '/api/pet/chat',
-      placeholder: '快速回复星灵小助...',
+      placeholder: '快速回复旺财...',
       buildPayload(text) {
         return { text };
       },
@@ -543,7 +543,7 @@
       btnJump.textContent = '跳转窗口';
       btnJump.addEventListener('click', async () => {
         try {
-          await apiFetch('/api/windows/focus', {
+          const res = await apiFetch('/api/windows/focus', {
             method: 'POST',
             body: JSON.stringify({
               host: card.host || undefined,
@@ -551,6 +551,11 @@
               cascadeId: card.cascadeId || undefined,
             }),
           });
+          if (!res.ok) {
+            const errData = await res.json().catch(() => null);
+            showToast(errData?.error || '目标窗口未连接');
+            return;
+          }
           invokeTauri('activate_antigravity_app');
           void dismissCard(card.id);
         } catch {

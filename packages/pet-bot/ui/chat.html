@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>星灵小助 · 独立对话框</title>
+  <title>旺财 - 独立对话框</title>
   <link rel="stylesheet" href="/assets/shared.css">
 </head>
 <body class="pet-chat-page">
@@ -29,13 +29,13 @@
         </div>
         <div class="chat-title-group">
           <div class="chat-title-row">
-            <h1 class="chat-bot-name" id="chat-bot-name">星灵小助</h1>
+            <h1 class="chat-bot-name" id="chat-bot-name">旺财</h1>
             <span class="chat-conn-dot" id="chat-conn-dot" title="连接状态"></span>
           </div>
           <div class="chat-subline">
             <span class="pet-pill pet-mood-idle" id="chat-mood-badge">
               <span class="pet-pill-dot"></span>
-              <span id="chat-mood-text">休息中</span>
+              <span id="chat-mood-text">趴着休息</span>
             </span>
           </div>
         </div>
@@ -44,7 +44,7 @@
       <div class="chat-header-actions">
         <button type="button" class="pet-btn pet-btn-active" id="btn-toggle-pet" title="显示或隐藏桌面 3D 宠物">3D 宠物</button>
         <button type="button" class="pet-btn pet-btn-active" id="btn-toggle-notify" title="开启或暂停桌面通知">通知开</button>
-        <button type="button" class="pet-btn" id="btn-drawer-windows" title="查看所有本机 / SSH / WSL / Colab 窗口">窗口总览</button>
+        <button type="button" class="pet-btn" id="btn-drawer-windows" title="查看已连接的本机 / SSH / WSL / Colab 窗口">窗口总览</button>
         <button type="button" class="pet-btn" id="btn-drawer-memory" title="查看并编辑人设记忆与稍后提醒">记忆/人设</button>
         <button type="button" class="pet-btn pet-icon-btn" id="btn-toggle-theme" title="切换浅色 / 深色主题" aria-label="切换主题">&#9680;</button>
       </div>
@@ -55,20 +55,20 @@
       <main class="chat-main">
         <div class="chat-messages" id="chat-messages" role="log" aria-live="polite">
           <div class="chat-empty-state" id="chat-empty-state">
-            <div class="chat-empty-title">专属桌面伙伴已就绪</div>
+            <div class="chat-empty-title">旺财已蹲好，随时待命</div>
             <p class="chat-empty-desc">
-              直接和我对话，或让我帮你巡检本机、SSH、WSL 与 Colab 窗口，记录记忆与待办提醒。
+              有啥事直接喊我就行！本机、SSH、WSL 和 Colab 窗口我都帮你盯着，谁卡住了、谁做完了第一时间报信，备忘和习惯也替你记牢。
             </p>
           </div>
         </div>
 
         <div class="chat-typing" id="chat-typing" aria-live="polite">
           <span class="typing-dots" aria-hidden="true"><span></span><span></span><span></span></span>
-          <span id="chat-typing-label">星灵小助正在思考...</span>
+          <span id="chat-typing-label">旺财正在琢磨...</span>
         </div>
 
         <div class="chat-chips" id="chat-chips" aria-label="快捷指令">
-          <button type="button" class="chat-chip" data-prompt="帮我巡检一下所有窗口现在的状态">巡检全部窗口</button>
+          <button type="button" class="chat-chip" data-prompt="帮我巡检一下当前已连接窗口的状态">巡检已连接窗口</button>
           <button type="button" class="chat-chip" data-prompt="哪些窗口正在等我回复或出错了？">谁在等我？</button>
           <button type="button" class="chat-chip" data-prompt="列出我当前的稍后提醒事项">查看待办提醒</button>
           <button type="button" class="chat-chip" data-prompt="帮我整理一下今天的重要记忆">整理记忆</button>
@@ -80,20 +80,28 @@
               id="chat-input"
               class="chat-input"
               rows="1"
-              placeholder="和星灵小助说点什么... (Enter 发送，Shift+Enter 换行)"
+              placeholder="跟旺财说点什么... (Enter 发送，Shift+Enter 换行)"
               aria-label="发送给宠物的消息"
             ></textarea>
             <button type="submit" class="pet-btn pet-btn-primary" id="chat-send-btn">发送</button>
           </div>
           <div class="chat-composer-hint">
-            <span id="chat-status-hint">单 Bot 专属会话 · 离线直连</span>
-            <span id="chat-window-count">0 个活跃窗口</span>
+            <div class="chat-composer-meta">
+              <select id="chat-model-select" class="chat-model-select" aria-label="选择宠物模型" title="切换宠物对话模型">
+                <option value="auto">跟随客户端默认 (auto)</option>
+                <option value="flash_lite">Flash Lite (极速低耗)</option>
+                <option value="flash" selected>Flash (快速低耗)</option>
+                <option value="pro">Pro (深度推理)</option>
+              </select>
+              <span id="chat-status-hint">单 Bot 专属会话</span>
+            </div>
+            <span id="chat-window-count">0 个已连接窗口</span>
           </div>
         </form>
       </main>
 
       <!-- Collapsible Multi-Window Drawer -->
-      <aside class="chat-drawer" id="drawer-windows" aria-label="多窗口总览" aria-hidden="true">
+      <aside class="chat-drawer" id="drawer-windows" aria-label="已连接窗口总览" aria-hidden="true">
         <div class="drawer-header">
           <h2 class="drawer-title">窗口总览</h2>
           <div style="display:flex;gap:6px;align-items:center;">
@@ -161,12 +169,20 @@
           <!-- Persona Tab -->
           <section id="panel-persona" style="display:none;flex-direction:column;gap:10px;">
             <div class="drawer-card">
-              <div class="drawer-card-title">BOT.md（角色设定）</div>
+              <div class="drawer-card-title">BOT.md（角色名片）</div>
               <div class="memory-viewer" id="persona-bot">加载中...</div>
+            </div>
+            <div class="drawer-card">
+              <div class="drawer-card-title">SOUL.md（灵魂与原则）</div>
+              <div class="memory-viewer" id="persona-soul">加载中...</div>
             </div>
             <div class="drawer-card">
               <div class="drawer-card-title">STYLE.md（说话风格）</div>
               <div class="memory-viewer" id="persona-style">加载中...</div>
+            </div>
+            <div class="drawer-card">
+              <div class="drawer-card-title">SELF.md（自我状态）</div>
+              <div class="memory-viewer" id="persona-self">加载中...</div>
             </div>
           </section>
         </div>
@@ -189,7 +205,7 @@
           <input type="text" id="proj-path" class="pet-field-input" required placeholder="例如：C:/work/demo-service 或 /home/dev/demo">
         </label>
         <label class="pet-field-label">
-          目标环境 (本机 / SSH / WSL / Colab)
+          目标环境 (已连接的本机 / SSH / WSL / Colab)
           <select id="proj-host" class="pet-field-select">
             <option value="">本机 (Local)</option>
           </select>

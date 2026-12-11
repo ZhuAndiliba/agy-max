@@ -570,6 +570,71 @@ body.pet-overlay-page.preview-mode {
   background: var(--pet-divider);
 }
 
+.pet-context-size-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: var(--pet-radius-sm);
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--pet-text);
+}
+
+.pet-context-size-label {
+  flex: 1;
+}
+
+.pet-context-size-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.pet-size-step-btn,
+.pet-size-reset-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 22px;
+  border-radius: 6px;
+  border: 1px solid var(--pet-border-strong);
+  background: var(--pet-bg-hover);
+  color: var(--pet-text);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background var(--pet-fast) var(--pet-ease), border-color var(--pet-fast) var(--pet-ease);
+}
+
+.pet-size-step-btn {
+  width: 22px;
+  padding: 0;
+}
+
+.pet-size-reset-btn {
+  min-width: 44px;
+  padding: 0 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pet-size-step-btn:hover:not(:disabled),
+.pet-size-reset-btn:hover:not(:disabled) {
+  border-color: var(--pet-accent);
+  color: var(--pet-accent);
+}
+
+.pet-size-step-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.pet-preview-scale {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
 /* Preview-only toolbar (hidden unless ?preview=1) */
 .pet-preview-bar {
   position: fixed;
@@ -1129,9 +1194,35 @@ body.pet-chat-page {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 8px;
   margin-top: 5px;
   font-size: 11px;
   color: var(--pet-text-muted);
+}
+
+.chat-composer-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.chat-model-select {
+  max-width: 175px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--pet-border-strong);
+  background: var(--pet-bg-card);
+  color: var(--pet-text-secondary);
+  font-size: 11px;
+  line-height: 1.35;
+  cursor: pointer;
+  outline: none;
+  text-overflow: ellipsis;
+}
+
+.chat-model-select:focus-visible {
+  border-color: var(--pet-accent);
 }
 
 /* Collapsible Side Drawer (Windows / Memory & Later) */

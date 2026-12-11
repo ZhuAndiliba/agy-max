@@ -16,7 +16,7 @@ import {
   sendSystemNotification,
   timingSafeTokenEqual
 } from './bridge-server.mjs';
-import { createPetBotController, readLiveShellPid, registerModule, resolveDesktopShellBinary } from './service.mjs';
+import { createPetBotController, readLiveShellPid, registerModule, resolveDesktopShellBinary, stripReplySuggestions } from './service.mjs';
 import { MODULE_BY_ID, OPTIONAL_MODULE_IDS } from '../core/catalog.mjs';
 import { createHookBus } from '../core/hook-bus.mjs';
 import { PACKAGE_ITEMS, safePackagePath } from '../../lib/package.mjs';
@@ -160,6 +160,7 @@ function makeMockCoreDeps() {
     PET_BOT_DEFAULTS: {
       petBotEnabled: false,
       petVisible: true,
+      petScale: 1,
       petWorkspaceDir: '',
       petModel: 'flash',
       petNotifyMode: 'card',
@@ -169,7 +170,7 @@ function makeMockCoreDeps() {
       petAllowAllOps: true
     },
     PET_BOT_KEYS: [
-      'petBotEnabled', 'petVisible', 'petWorkspaceDir', 'petModel',
+      'petBotEnabled', 'petVisible', 'petScale', 'petWorkspaceDir', 'petModel',
       'petNotifyMode', 'petQuietFrom', 'petQuietTo',
       'petMaxProactivePerDay', 'petAllowAllOps'
     ]
@@ -472,6 +473,10 @@ test('pet-bot service wires all HTTP endpoints, multi-window orchestration, WATC
               ok: true,
               activeCascadeId: 'conv-1',
               email: 'dev@example.com',
+              models: [
+                { label: 'Gemini 4 Carbon (High)', modelId: 'gemini-4-carbon-high' },
+                { label: 'Claude Sonnet 5.5', modelId: 'claude-sonnet-5-5' }
+              ],
               projects: [{ id: 'proj-a', name: 'AgyMax', folderUri: 'file:///repo', kind: 'folder' }],
               conversations: [
                 {
@@ -534,9 +539,16 @@ test('pet-bot service wires all HTTP endpoints, multi-window orchestration, WATC
       }
     };
 
+    mkdirSync(join(tmp.dir, '.gemini', 'config'), { recursive: true });
+    writeFileSync(join(tmp.dir, '.gemini', 'config', 'config.json'), JSON.stringify({
+      plugins: { 'agy-max': { enabled: true } },
+      userSettings: { themeMode: 'THEME_MODE_INHERIT' }
+    }, null, 2), 'utf8');
+
     const controller = await createPetBotController({
       bus,
       ctx: {
+        home: tmp.dir,
         dataDir: tmp.dir,
         pluginRoot: REPO_ROOT,
         platform: 'darwin',
@@ -578,10 +590,16 @@ test('pet-bot service wires all HTTP endpoints, multi-window orchestration, WATC
     };
 
     try {
-      // 1. GET /api/windows combines local, SSH, WSL, and Colab with connected + title fields
+      // 1. GET /api/windows returns ONLY connected windows (omitting closed WSL/Colab remote hosts)
       const winRes = await api('/api/windows');
       assert.equal(winRes.status, 200);
       assert.equal(winRes.json.ok, true);
+      assert.equal(winRes.json.windows.length, 2);
+      assert.equal(winRes.json.summary.totalWindows, 2);
+      assert.equal(winRes.json.summary.openWindows, 2);
+      assert.equal(winRes.json.availableHosts.length, 1);
+      assert.equal(winRes.json.availableHosts[0].host, 'gpu-box');
+      assert.equal(winRes.json.availableHosts[0].connected, true);
       const byHost = new Map(winRes.json.windows.map(w => [w.host || 'local', w]));
       assert.equal(byHost.get('local').kind, 'local');
       assert.equal(byHost.get('local').connected, true);
@@ -589,13 +607,8 @@ test('pet-bot service wires all HTTP endpoints, multi-window orchestration, WATC
       assert.equal(byHost.get('gpu-box').kind, 'ssh');
       assert.equal(byHost.get('gpu-box').connected, true);
       assert.equal(byHost.get('gpu-box').title, 'gpu-box');
-      assert.equal(byHost.get('ubuntu-wsl').kind, 'wsl');
-      assert.equal(byHost.get('ubuntu-wsl').open, false);
-      assert.equal(byHost.get('ubuntu-wsl').connected, false);
-      assert.equal(byHost.get('ubuntu-wsl').title, 'ubuntu-wsl');
-      assert.equal(byHost.get('colab-t4').kind, 'colab');
-      assert.equal(byHost.get('colab-t4').connected, false);
-      assert.equal(byHost.get('colab-t4').title, 'colab-t4');
+      assert.equal(byHost.has('ubuntu-wsl'), false);
+      assert.equal(byHost.has('colab-t4'), false);
 
       // 2. Plain browser SSE stream keeps shellConnected=false; shell SSE (?client=shell / X-Pet-Shell: 1) sets shellConnected=true
       const sse = await openSseStream(`${url}/api/events?token=${token}`);
@@ -636,10 +649,41 @@ test('pet-bot service wires all HTTP endpoints, multi-window orchestration, WATC
       const sseAssistant = await sse.waitFor(e => e.event === 'chat' && e.data?.role === 'assistant');
       assert.equal(sseAssistant.data.text, 'Hello from Mochi!');
 
-      // 5. Second chat reuses persisted petCascadeId via petSendMessage
+      // 5. Second chat reuses persisted petCascadeId via petSendMessage; switching petModel starts a new pet conversation on the new model
       const chat2 = await api('/api/pet/chat', { method: 'POST', body: { text: 'Follow up' } });
       assert.equal(chat2.status, 200);
       assert.equal(chat2.json.cascadeId, firstCascadeId);
+
+      const modelsRpc = await bus.dispatchRpc('petBot.models', { method: 'petBot.models' });
+      assert.equal(modelsRpc.handled, true);
+      assert.equal(modelsRpc.reply.models.length, 2);
+      assert.equal(modelsRpc.reply.models[0].modelId, 'gemini-4-carbon-high');
+
+      const switchModelRes = await api('/api/pet/settings', { method: 'POST', body: { petModel: 'claude-sonnet-5-5' } });
+      assert.equal(switchModelRes.status, 200);
+      assert.equal(switchModelRes.json.model, 'claude-sonnet-5-5');
+      assert.equal(controller.getStatus().petCascadeId, '');
+
+      const scaleRes = await api('/api/pet/settings', { method: 'POST', body: { petScale: 1.25 } });
+      assert.equal(scaleRes.status, 200);
+      assert.equal(scaleRes.json.scale, 1.25);
+      assert.equal(settingsStore.get().petScale, 1.25);
+      const scaleEv = await sse.waitFor(e => e.event === 'command' && e.data?.action === 'set_scale' && e.data?.scale === 1.25);
+      assert.equal(scaleEv.data.scale, 1.25);
+
+      const scaleDeltaRes = await api('/api/shell/command', { method: 'POST', body: { action: 'set_scale', delta: -0.1 } });
+      assert.equal(scaleDeltaRes.status, 200);
+      assert.equal(scaleDeltaRes.json.scale, 1.15);
+      assert.equal(settingsStore.get().petScale, 1.15);
+
+      const chat3 = await api('/api/pet/chat', { method: 'POST', body: { text: 'Use Claude now' } });
+      assert.equal(chat3.status, 200);
+      assert.notEqual(chat3.json.cascadeId, firstCascadeId);
+      assert.ok(evalLog.some(e => e.expression.includes('petCreateConversation') && e.expression.includes('claude-sonnet-5-5')));
+
+      const chat4 = await api('/api/pet/chat', { method: 'POST', body: { text: 'Stay on Claude' } });
+      assert.equal(chat4.status, 200);
+      assert.equal(chat4.json.cascadeId, chat3.json.cascadeId);
 
       // 6. Emote, visibility, memory, later (add & mark done)
       const visRes = await api('/api/pet/visibility', { method: 'POST', body: { visible: false } });
@@ -727,11 +771,30 @@ test('pet-bot service wires all HTTP endpoints, multi-window orchestration, WATC
       assert.ok(cdpCalls.some(c => c.targetId === 'win-local' && c.method === 'Page.bringToFront'));
       assert.equal(activatedApps.length, 1);
 
-      // Focus closed WSL host triggers sshTabs.switch to open it
+      // Disconnected remote hosts are NOT managed or auto-opened via sshTabs.switch
+      const focusDisconnectedWsl = await api('/api/windows/focus', { method: 'POST', body: { host: 'ubuntu-wsl' } });
+      assert.equal(focusDisconnectedWsl.status, 503);
+      assert.match(focusDisconnectedWsl.json.error, /未连接/);
+      assert.deepEqual(switchedHosts, []);
+
+      const createDisconnectedProj = await api('/api/projects/create', {
+        method: 'POST',
+        body: { name: 'ClosedHostProj', folderPath: join(tmp.dir, 'closed-proj'), host: 'ubuntu-wsl' }
+      });
+      assert.equal(createDisconnectedProj.status, 503);
+      assert.deepEqual(switchedHosts, []);
+
+      // Once a WSL window actually connects, it appears in /api/windows and can be focused
+      openWindows.push({ targetId: 'win-wsl-1', sshHost: 'ubuntu-wsl', sshKind: 'ssh', origin: 'https://127.0.0.1:4002' });
+      const winAfterConnect = await api('/api/windows');
+      assert.equal(winAfterConnect.json.windows.length, 3);
+      const connectedWsl = winAfterConnect.json.windows.find(w => w.host === 'ubuntu-wsl');
+      assert.equal(connectedWsl?.kind, 'wsl');
+      assert.equal(connectedWsl?.connected, true);
       const focusWsl = await api('/api/windows/focus', { method: 'POST', body: { host: 'ubuntu-wsl' } });
       assert.equal(focusWsl.status, 200);
-      assert.deepEqual(switchedHosts, ['ubuntu-wsl']);
       assert.equal(focusWsl.json.targetId, 'win-wsl-1');
+      assert.deepEqual(switchedHosts, []);
 
       // 9. Cross-window workspace ops + petAllowAllOps guard
       const projRes = await api('/api/projects/create', { method: 'POST', body: { name: 'Demo', folderPath: join(tmp.dir, 'demo-proj') } });
@@ -762,7 +825,7 @@ test('pet-bot service wires all HTTP endpoints, multi-window orchestration, WATC
       assert.equal(blockedProj.status, 403);
       settingsStore.set({ petAllowAllOps: true });
 
-      // 10. Shell commands + bus RPCs
+      // 10. Shell commands + bus RPCs + Antigravity native notification sync (config.json)
       const shellWs = await api('/api/shell/command', { method: 'POST', body: { action: 'open_workspace' } });
       assert.equal(shellWs.status, 200);
       assert.equal(revealedPaths.length, 1);
@@ -770,7 +833,24 @@ test('pet-bot service wires all HTTP endpoints, multi-window orchestration, WATC
       const rpcStatus = await bus.dispatchRpc('petBot.status', { method: 'petBot.status' });
       assert.equal(rpcStatus.handled, true);
       assert.equal(rpcStatus.reply.running, true);
+      assert.equal(rpcStatus.reply.nativeAgentNotifyAvailable, true);
+      assert.equal(rpcStatus.reply.nativeAgentNotifyEnabled, true);
       assert.ok(rpcStatus.reply.chatUrl.includes('/chat?token='));
+
+      const nativeOff = await bus.dispatchRpc('petBot.setNativeNotify', { method: 'petBot.setNativeNotify', enabled: false });
+      assert.equal(nativeOff.handled, true);
+      assert.equal(nativeOff.reply.ok, true);
+      assert.equal(nativeOff.reply.nativeAgentNotifyEnabled, false);
+      const savedHostCfg = JSON.parse(readFileSync(join(tmp.dir, '.gemini', 'config', 'config.json'), 'utf8'));
+      assert.equal(savedHostCfg.plugins['agy-max'].enabled, true);
+      assert.equal(savedHostCfg.userSettings.themeMode, 'THEME_MODE_INHERIT');
+      assert.equal(savedHostCfg.userSettings.enableNotificationsForSpecialEvents, false);
+      assert.equal(controller.getStatus().nativeAgentNotifyEnabled, false);
+
+      const nativeOn = await bus.dispatchRpc('petBot.setNativeNotify', { method: 'petBot.setNativeNotify', enabled: true });
+      assert.equal(nativeOn.reply.nativeAgentNotifyEnabled, true);
+      const savedHostCfgOn = JSON.parse(readFileSync(join(tmp.dir, '.gemini', 'config', 'config.json'), 'utf8'));
+      assert.equal(savedHostCfgOn.userSettings.enableNotificationsForSpecialEvents, true);
 
       // 11. Multi-window transition detection -> waiting triggers WATCH.md notify & mood update
       await controller.refreshWindows({ emitChanges: true });
@@ -892,6 +972,7 @@ test('host catalog, settings validation, and package exclusion of extras/ match 
   // Settings defaults & sanitization
   assert.equal(DEFAULT_SETTINGS.petBotEnabled, false);
   assert.equal(DEFAULT_SETTINGS.petVisible, true);
+  assert.equal(DEFAULT_SETTINGS.petScale, 1);
   assert.equal(DEFAULT_SETTINGS.petModel, 'flash');
   assert.equal(DEFAULT_SETTINGS.petNotifyMode, 'card');
   assert.equal(DEFAULT_SETTINGS.petQuietFrom, '23:00');
@@ -902,6 +983,7 @@ test('host catalog, settings validation, and package exclusion of extras/ match 
 
   const norm = normalizeSettings({
     petBotEnabled: true,
+    petScale: 1.256,
     petNotifyMode: 'invalid-mode',
     petQuietFrom: '99:99',
     petQuietTo: '07:30',
@@ -910,6 +992,9 @@ test('host catalog, settings validation, and package exclusion of extras/ match 
     petModel: '  Gemini 2.5 Flash (Preview)  '
   });
   assert.equal(norm.petBotEnabled, true);
+  assert.equal(norm.petScale, 1.26);
+  assert.equal(normalizeSettings({ petScale: 0.2 }).petScale, 1);
+  assert.equal(normalizeSettings({ petScale: 3.0 }).petScale, 1);
   assert.equal(norm.petNotifyMode, 'card');
   assert.equal(norm.petQuietFrom, '23:00');
   assert.equal(norm.petQuietTo, '07:30');
@@ -1096,7 +1181,9 @@ test('pet-bot.js client script renders Settings card, wires actions, and dispose
   assert.equal(typeof ctx.__agyCreatePetBot, 'function');
   const rpcCalls = [];
   const openedUrls = [];
+  const changedPatches = [];
   let mockShellConnected = false;
+  let mockNativeNotify = true;
   const inst = ctx.__agyCreatePetBot({
     window: { open: url => openedUrls.push(url) },
     request: async (method, payload) => {
@@ -1105,10 +1192,22 @@ test('pet-bot.js client script renders Settings card, wires actions, and dispose
         return { ok: true, chatUrl: 'http://127.0.0.1:9999/chat?token=abc', sseClients: 2, shellConnected: mockShellConnected };
       }
       if (method === 'petBot.toggleVisibility') return { ok: true, visible: false };
-      return { ok: true, running: true, url: 'http://127.0.0.1:9999', chatUrl: 'http://127.0.0.1:9999/chat?token=abc', shellConnected: mockShellConnected };
+      if (method === 'petBot.setNativeNotify') {
+        mockNativeNotify = Boolean(payload?.enabled);
+        return { ok: true, nativeAgentNotifyEnabled: mockNativeNotify, nativeAgentNotifyAvailable: true };
+      }
+      return {
+        ok: true,
+        running: true,
+        url: 'http://127.0.0.1:9999',
+        chatUrl: 'http://127.0.0.1:9999/chat?token=abc',
+        shellConnected: mockShellConnected,
+        nativeAgentNotifyEnabled: mockNativeNotify,
+        nativeAgentNotifyAvailable: true
+      };
     },
     options: () => ({ ...DEFAULT_SETTINGS, petBotEnabled: true }),
-    change: async () => {},
+    change: async patch => { changedPatches.push(patch); },
     hasModule: () => true,
     isSsh: () => false
   });
@@ -1123,10 +1222,78 @@ test('pet-bot.js client script renders Settings card, wires actions, and dispose
     Select: 'Select',
     UP: 'UP',
     TP: 'TP',
+    XP: 'XP',
+    capabilities: () => ({
+      models: [
+        { label: 'Gemini 4 Neon (XHigh)', modelId: 'gemini-4-neon-xhigh' },
+        { label: 'Claude Sonnet 5.5', modelId: 'claude-sonnet-5-5' }
+      ]
+    }),
     options: { ...DEFAULT_SETTINGS, petBotEnabled: true }
   });
   assert.ok(tree);
   assert.equal(tree.title, '3D 桌面伴侣 Bot');
+
+  const findByTestId = (node, id) => {
+    if (!node || typeof node !== 'object') return null;
+    if (node.props?.['data-testid'] === id || node.props?.testId === id) return node;
+    const kids = [node.body, node.props?.rightElement, ...(Array.isArray(node.children) ? node.children : [])];
+    for (const child of kids) {
+      const hit = findByTestId(child, id);
+      if (hit) return hit;
+    }
+    return null;
+  };
+  const scaleSlider = findByTestId(tree, 'agy-pet-scale-slider');
+  assert.ok(scaleSlider, 'Expected pet scale slider');
+  assert.equal(scaleSlider.props.min, 0.6);
+  assert.equal(scaleSlider.props.max, 1.4);
+  scaleSlider.props.onChange({ target: { value: '1.2' } });
+  assert.deepEqual({ ...changedPatches.at(-1) }, { petScale: 1.2 });
+  assert.ok(findByTestId(tree, 'agy-pet-scale-down'), 'Expected pet scale down button');
+  assert.ok(findByTestId(tree, 'agy-pet-scale-up'), 'Expected pet scale up button');
+  assert.ok(findByTestId(tree, 'agy-pet-scale-value'), 'Expected pet scale value reset button');
+
+  const modelSelect = findByTestId(tree, 'agy-pet-model');
+  assert.ok(modelSelect, 'Expected pet model selector');
+  assert.ok(modelSelect.props.items.some(([val]) => val === 'flash_lite'));
+  assert.ok(modelSelect.props.items.some(([val, lbl]) => val === 'gemini-4-neon-xhigh' && lbl === 'Gemini 4 Neon (XHigh)'));
+  assert.ok(modelSelect.props.items.some(([val, lbl]) => val === 'claude-sonnet-5-5' && lbl === 'Claude Sonnet 5.5'));
+  modelSelect.props.onChange('gemini-4-neon-xhigh');
+  assert.deepEqual({ ...changedPatches.at(-1) }, { petModel: 'gemini-4-neon-xhigh' });
+  assert.ok(findByTestId(tree, 'agy-pet-model-input'), 'Expected custom pet model input');
+  assert.ok(findByTestId(tree, 'agy-pet-save-model'), 'Expected custom pet model apply button');
+  const petNotifySwitch = findByTestId(tree, 'agy-setting-petNotifyEnabled');
+  const nativeNotifySwitch = findByTestId(tree, 'agy-setting-nativeAgentNotifyEnabled');
+  assert.ok(petNotifySwitch, 'Expected pet notification toggle switch');
+  assert.ok(nativeNotifySwitch, 'Expected native Antigravity notification toggle switch');
+  assert.equal(petNotifySwitch.props.checked, true);
+  assert.equal(nativeNotifySwitch.props.checked, true);
+
+  petNotifySwitch.props.onCheckedChange(false);
+  assert.deepEqual({ ...changedPatches.at(-1) }, { petNotifyMode: 'off' });
+
+  const mutedTree = inst.renderSettingsSection({
+    R: { Fragment: 'Fragment' },
+    h,
+    t: s => s,
+    text: zh => zh,
+    settingsSection: (title, body) => ({ title, body }),
+    Select: 'Select',
+    UP: 'UP',
+    TP: 'TP',
+    XP: 'XP',
+    options: { ...DEFAULT_SETTINGS, petBotEnabled: true, petNotifyMode: 'off' }
+  });
+  const mutedPetSwitch = findByTestId(mutedTree, 'agy-setting-petNotifyEnabled');
+  assert.equal(mutedPetSwitch.props.checked, false);
+  assert.equal(findByTestId(mutedTree, 'agy-setting-row-petNotifyMode'), null);
+  mutedPetSwitch.props.onCheckedChange(true);
+  assert.deepEqual({ ...changedPatches.at(-1) }, { petNotifyMode: 'card' });
+
+  const nativeToggleRes = await inst.setNativeNotify(false);
+  assert.equal(nativeToggleRes.nativeAgentNotifyEnabled, false);
+  assert.ok(rpcCalls.some(c => c.method === 'petBot.setNativeNotify' && c.payload.enabled === false));
 
   // Even when browser SSE clients exist (sseClients: 2), shellConnected=false falls back to window.open
   const chatResBrowser = await inst.openChat();
@@ -1223,6 +1390,9 @@ test('end-to-end live integration: service + bridge-server + workspace-init + pa
       const workspaceDir = join(tmp.dir, 'pet-workspace');
       assert.equal(existsSync(bridgeInfoPath), true);
       assert.equal(existsSync(join(workspaceDir, 'BOT.md')), true);
+      assert.equal(existsSync(join(workspaceDir, 'SOUL.md')), true);
+      assert.equal(existsSync(join(workspaceDir, 'STYLE.md')), true);
+      assert.equal(existsSync(join(workspaceDir, 'SELF.md')), true);
       assert.equal(existsSync(join(workspaceDir, 'MEMORY.md')), true);
       assert.equal(existsSync(join(workspaceDir, 'LATER.md')), true);
       assert.equal(existsSync(join(workspaceDir, 'WATCH.md')), true);
@@ -1377,6 +1547,9 @@ test('end-to-end live integration: service + bridge-server + workspace-init + pa
         // 6. Confirm final GET /api/state reflects everything persisted across real modules
         const finalState = await (await fetch(`${url}/api/state`, { headers: { Authorization: `Bearer ${token}` } })).json();
         assert.equal(finalState.ok, true);
+        assert.equal(finalState.pet.name, '旺财');
+        assert.ok(finalState.pet.profile.soul.includes('不可动摇的底线'));
+        assert.ok(finalState.pet.profile.self.includes('Now:'));
         assert.ok(finalState.pet.memory.includes('Verified live pet-bot E2E'));
         assert.equal(finalState.pet.laterItems.length, 1);
         assert.ok(finalState.notifications.some(n => n.title === 'E2E Alert'));
@@ -1591,6 +1764,144 @@ test('service auto-launches installed desktop shell once, skips when shellConnec
       } finally {
         try { sleeper.kill(); } catch {}
       }
+    } finally {
+      await controller.dispose();
+    }
+  } finally {
+    tmp.clean();
+  }
+});
+
+test('pet-bot strips [next-button:...] tags end-to-end and never prematurely settles on tool-call progress chatter', async () => {
+  assert.equal(
+    stripReplySuggestions('来啦来啦！蹲桌角帮你盯摊呢 🐶\n\n[next-button:巡检一下所有窗口] [next-button:帮我记个待办]'),
+    '来啦来啦！蹲桌角帮你盯摊呢 🐶'
+  );
+  assert.equal(
+    stripReplySuggestions('处理中 [next-button:半截未闭合'),
+    '处理中'
+  );
+
+  const tmp = makeTempDir('agy-pet-regress-');
+  try {
+    const bus = createHookBus();
+    const settingsStore = createSettingsStore(tmp.dir);
+    settingsStore.set({ petBotEnabled: true, petVisible: true, petNotifyMode: 'card', petAllowAllOps: true });
+    const mocks = makeMockCoreDeps();
+
+    // Seed an existing conversation with 1 completed turn (2 steps) and legacy [next-button:...] in chat history.
+    mocks.memState.chat.push({
+      id: 'old-1',
+      role: 'assistant',
+      text: '旧消息正文\n\n[next-button:旧建议1] [next-button:旧建议2]',
+      ts: 1000
+    });
+    writeFileSync(join(tmp.dir, 'pet-state.json'), JSON.stringify({
+      petCascadeId: 'cid-multi',
+      petProjectId: 'proj-multi',
+      workspaceDir: join(tmp.dir, 'pet-workspace')
+    }), 'utf8');
+
+    let trajPhase = 'before_send';
+    const hubWindows = {
+      list: () => [{ targetId: 'win-local', sshHost: '', sshKind: '', origin: 'http://127.0.0.1:9222' }],
+      evalIn: async (_targetId, expression) => {
+        if (expression.includes('petListConversations')) {
+          return { ok: true, activeCascadeId: '', projects: [], conversations: [] };
+        }
+        if (expression.includes('petSendMessage')) {
+          trajPhase = 'tool_chatter_flicker';
+          return { ok: true, cascadeId: 'cid-multi' };
+        }
+        if (expression.includes('petReadTrajectory')) {
+          if (trajPhase === 'before_send') {
+            return {
+              ok: true,
+              cascadeId: 'cid-multi',
+              totalSteps: 2,
+              running: false,
+              finalReply: '上一轮旧回复',
+              terminalReply: '上一轮旧回复',
+              messages: [
+                { role: 'user', stepIndex: 0, text: '上一轮提问' },
+                { role: 'assistant', stepIndex: 1, text: '上一轮旧回复', toolCalls: 0 }
+              ]
+            };
+          }
+          if (trajPhase === 'tool_chatter_flicker') {
+            // Simulates running=false flicker while an intermediate tool-calling plannerResponse exists.
+            return {
+              ok: true,
+              cascadeId: 'cid-multi',
+              totalSteps: 4,
+              running: false,
+              finalReply: '我先查看当前窗口状态。',
+              terminalReply: '',
+              messages: [
+                { role: 'user', stepIndex: 0, text: '上一轮提问' },
+                { role: 'assistant', stepIndex: 1, text: '上一轮旧回复', toolCalls: 0 },
+                { role: 'user', stepIndex: 2, text: '帮我查查窗口' },
+                { role: 'assistant', stepIndex: 3, text: '我先查看当前窗口状态。', toolCalls: 1 }
+              ]
+            };
+          }
+          return {
+            ok: true,
+            cascadeId: 'cid-multi',
+            totalSteps: 6,
+            running: false,
+            finalReply: '查完啦，本机一切正常！\n\n[next-button:切到窗口] [next-button:记个提醒]',
+            terminalReply: '查完啦，本机一切正常！\n\n[next-button:切到窗口] [next-button:记个提醒]',
+            messages: [
+              { role: 'user', stepIndex: 0, text: '上一轮提问' },
+              { role: 'assistant', stepIndex: 1, text: '上一轮旧回复', toolCalls: 0 },
+              { role: 'user', stepIndex: 2, text: '帮我查查窗口' },
+              { role: 'assistant', stepIndex: 3, text: '我先查看当前窗口状态。', toolCalls: 1 },
+              { role: 'assistant', stepIndex: 5, text: '查完啦，本机一切正常！\n\n[next-button:切到窗口] [next-button:记个提醒]', toolCalls: 0 }
+            ]
+          };
+        }
+        return { ok: true };
+      }
+    };
+
+    const controller = await createPetBotController({
+      bus,
+      ctx: {
+        dataDir: tmp.dir,
+        pluginRoot: REPO_ROOT,
+        settings: settingsStore,
+        hubWindows,
+        autoLaunchShell: false
+      },
+      deps: mocks,
+      pollIntervalMs: 0
+    });
+
+    try {
+      // Historical chat read strips legacy [next-button:...] markers automatically.
+      const initState = controller.buildStatePayload();
+      assert.equal(initState.chat[0].text, '旧消息正文');
+
+      // Send Turn 2; poller sees toolCalls:1 with running=false flicker at 1.2s and MUST NOT settle prematurely.
+      await controller.handlePetChat({ text: '帮我查查窗口' });
+      await new Promise(r => setTimeout(r, 1450));
+      assert.equal(controller.getStatus().busy, true, 'Poller must wait past tool-call progress chatter');
+      assert.equal(mocks.memState.chat.some(m => m.text.includes('我先查看')), false);
+
+      // Now turn finishes and Stop hook delivers clean final reply with [next-button:...] stripped.
+      trajPhase = 'final_done';
+      const stopRes = await controller.handlePetHookStop({
+        conversationId: 'cid-multi',
+        terminationReason: 'NO_TOOL_CALL'
+      });
+      assert.equal(stopRes.replied, true);
+      assert.equal(controller.getStatus().busy, false);
+      const latestBotMsg = mocks.memState.chat.at(-1);
+      assert.equal(latestBotMsg.role, 'assistant');
+      assert.equal(latestBotMsg.text, '查完啦，本机一切正常！');
+      assert.equal(latestBotMsg.text.includes('[next-button:'), false);
+      assert.equal(controller.buildStatePayload().pet.bubble.includes('[next-button:'), false);
     } finally {
       await controller.dispose();
     }

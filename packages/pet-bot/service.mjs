@@ -1,11 +1,12 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { activateAntigravityApp, createBridgeServer, sendSystemNotification } from './bridge-server.mjs';
 
 const MODULE_ID = 'pet-bot';
+const DEFAULT_PET_NAME = '旺财';
 const POLL_INTERVAL_MS = 5000;
 const SHELL_AUTO_LAUNCH_DELAY_MS = 1800;
 const SHELL_LAUNCH_COOLDOWN_MS = 10000;
@@ -14,6 +15,102 @@ const VALID_MOODS = new Set(['idle', 'working', 'thinking', 'waiting', 'alert', 
 const VALID_SEVERITIES = new Set(['info', 'success', 'warn', 'waiting', 'alert', 'error']);
 const VALID_CASCADE_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/;
 const WINDOWS_REPLACE_ERRORS = new Set(['EPERM', 'EACCES', 'EBUSY']);
+const OFFICIAL_MODEL_ALIASES = new Set(['flash_lite', 'flash', 'pro']);
+const REPLY_SUGGESTION_RE = /[ \t]*\[next-button:[^\]\r\n]*\]?/gi;
+
+export function normalizeModelCatalog(rawList) {
+  if (!Array.isArray(rawList)) return [];
+  const out = [];
+  const seen = new Set();
+  for (const entry of rawList) {
+    if (!entry) continue;
+    const label = typeof entry === 'string'
+      ? entry.trim()
+      : String(entry.label || entry.displayName || entry.modelId || entry.id || '').trim();
+    const modelId = typeof entry === 'string'
+      ? entry.trim()
+      : String(entry.modelId || entry.id || entry.label || entry.displayName || '').trim();
+    const id = modelId || label;
+    if (!id) continue;
+    const key = id.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ id, modelId: id, label: label || id });
+  }
+  return out;
+}
+
+export function stripReplySuggestions(raw) {
+  const text = String(raw ?? '');
+  if (!text) return '';
+  return text
+    .replace(/\r\n?/g, '\n')
+    .replace(REPLY_SUGGESTION_RE, '')
+    .replace(/[ \t]+$/gm, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+function extractTurnOutcomeFromTrajectory(traj, preStepCount = 0, { requireAdvance = false } = {}) {
+  const msgs = Array.isArray(traj?.messages) ? traj.messages : [];
+  const hasAnyAssistant = msgs.some(m => m?.role === 'assistant' && m?.text);
+  const totalSteps = Number(traj?.totalSteps || 0);
+  const advanced = totalSteps > preStepCount;
+  const after = msgs.filter(m => Number(m?.stepIndex ?? -1) >= preStepCount);
+  if (requireAdvance && !advanced && after.length === 0) {
+    return {
+      hasAnyAssistant,
+      terminalReply: '',
+      fallbackReply: '',
+      lastError: '',
+      latestAssistantHadToolCalls: false
+    };
+  }
+  let lastUserIdx = -1;
+  for (let i = after.length - 1; i >= 0; i--) {
+    if (after[i]?.role === 'user') {
+      lastUserIdx = i;
+      break;
+    }
+  }
+  const turnMsgs = lastUserIdx >= 0 ? after.slice(lastUserIdx + 1) : after;
+  let trailing = [];
+  let fallbackAssistant = '';
+  let lastError = '';
+  let latestAssistantHadToolCalls = false;
+  for (const m of turnMsgs) {
+    if (!m || !m.text) continue;
+    const clean = String(m.text).trim();
+    if (!clean) continue;
+    if (m.role === 'assistant') {
+      fallbackAssistant = clean;
+      if (Number(m.toolCalls) > 0 && !m.notifyUser) {
+        trailing = [];
+        latestAssistantHadToolCalls = true;
+      } else {
+        trailing.push(clean);
+        latestAssistantHadToolCalls = false;
+      }
+    } else if (m.role === 'error') {
+      lastError = clean;
+    }
+  }
+  const explicitTerminal = typeof traj?.terminalReply === 'string' ? traj.terminalReply.trim() : '';
+  const explicitFinal = typeof traj?.finalReply === 'string' ? traj.finalReply.trim() : '';
+  const terminalFromMsgs = trailing.join('\n\n').trim();
+  const canUseExplicit = !requireAdvance || (advanced && (turnMsgs.length > 0 || msgs.length === 0));
+  const terminalReply = (canUseExplicit ? explicitTerminal : '')
+    || terminalFromMsgs
+    || (canUseExplicit && !latestAssistantHadToolCalls && !turnMsgs.length ? explicitFinal : '');
+  const fallbackReply = terminalReply || (canUseExplicit ? explicitFinal : '') || fallbackAssistant;
+  return {
+    hasAnyAssistant,
+    terminalReply,
+    fallbackReply,
+    lastError,
+    latestAssistantHadToolCalls
+  };
+}
 
 function readJsonSafe(filePath, fallback) {
   try {
@@ -167,6 +264,7 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
   const PET_DEFAULTS = petSettings?.PET_BOT_DEFAULTS || {
     petBotEnabled: false,
     petVisible: true,
+    petScale: 1,
     petWorkspaceDir: '',
     petModel: 'flash',
     petNotifyMode: 'card',
@@ -185,6 +283,89 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
   const uiDir = ctx.petUiDir || '';
   const platform = ctx.platform || process.platform;
 
+  function resolveHostConfigPath() {
+    if (typeof ctx.hostConfigPath === 'string' && ctx.hostConfigPath.trim()) {
+      return resolve(ctx.hostConfigPath.trim());
+    }
+    const homeDir = typeof ctx.home === 'string' && ctx.home.trim() ? resolve(ctx.home.trim()) : '';
+    if (!homeDir) return '';
+    return join(homeDir, '.gemini', 'config', 'config.json');
+  }
+
+  function assertSafeHostConfigTarget(configPath) {
+    const configDir = dirname(configPath);
+    const geminiDir = dirname(configDir);
+    for (const p of [geminiDir, configDir, configPath]) {
+      const st = lstatSync(p, { throwIfNoEntry: false });
+      if (st?.isSymbolicLink()) {
+        throw httpError('拒绝通过符号链接访问 Antigravity 配置文件', 400);
+      }
+    }
+  }
+
+  function readNativeAgentNotifyState() {
+    const configPath = resolveHostConfigPath();
+    if (!configPath) return { available: false, enabled: true, configPath: '' };
+    try {
+      assertSafeHostConfigTarget(configPath);
+      if (!existsSync(configPath)) return { available: true, enabled: true, configPath };
+      const raw = JSON.parse(readFileSync(configPath, 'utf8').replace(/^\uFEFF/, ''));
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+        return { available: false, enabled: true, configPath };
+      }
+      const userSettings = raw.userSettings && typeof raw.userSettings === 'object' && !Array.isArray(raw.userSettings)
+        ? raw.userSettings
+        : {};
+      return {
+        available: true,
+        enabled: userSettings.enableNotificationsForSpecialEvents !== false,
+        configPath
+      };
+    } catch {
+      return { available: false, enabled: true, configPath };
+    }
+  }
+
+  function setNativeAgentNotifyEnabled(enabled) {
+    const configPath = resolveHostConfigPath();
+    if (!configPath) throw httpError('未找到 Antigravity 配置文件路径', 503);
+    assertSafeHostConfigTarget(configPath);
+    let config = {};
+    if (existsSync(configPath)) {
+      let parsed;
+      try {
+        parsed = JSON.parse(readFileSync(configPath, 'utf8').replace(/^\uFEFF/, ''));
+      } catch {
+        throw httpError('Antigravity 配置文件 JSON 解析失败', 500);
+      }
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        throw httpError('Antigravity 配置文件格式无效', 500);
+      }
+      config = parsed;
+    }
+    const prevUserSettings = config.userSettings && typeof config.userSettings === 'object' && !Array.isArray(config.userSettings)
+      ? config.userSettings
+      : {};
+    const nextEnabled = Boolean(enabled);
+    const nextConfig = {
+      ...config,
+      userSettings: {
+        ...prevUserSettings,
+        enableNotificationsForSpecialEvents: nextEnabled
+      }
+    };
+    writeJsonAtomic(configPath, nextConfig);
+    broadcast('state', buildStatePayload());
+    return {
+      ok: true,
+      available: true,
+      enabled: nextEnabled,
+      nativeAgentNotifyEnabled: nextEnabled,
+      nativeAgentNotifyAvailable: true,
+      configPath
+    };
+  }
+
   let bridge = null;
   let startingPromise = null;
   let pollTimer = null;
@@ -197,7 +378,7 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
 
   const persisted = readJsonSafe(stateFilePath, {});
   const petState = {
-    name: 'Antigravity Pet',
+    name: DEFAULT_PET_NAME,
     visible: true,
     mood: 'idle',
     anim: 'idle',
@@ -206,6 +387,8 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
     workspaceDir: '',
     petCascadeId: typeof persisted?.petCascadeId === 'string' ? persisted.petCascadeId : '',
     petProjectId: typeof persisted?.petProjectId === 'string' ? persisted.petProjectId : '',
+    petCascadeModel: typeof persisted?.petCascadeModel === 'string' ? persisted.petCascadeModel : '',
+    petActiveModel: typeof persisted?.petActiveModel === 'string' ? persisted.petActiveModel : '',
     persistedWorkspaceDir: typeof persisted?.workspaceDir === 'string' ? persisted.workspaceDir : '',
     emoteUntilMs: 0,
     recentHappyUntilMs: 0,
@@ -214,6 +397,7 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
 
   let watchRules = [];
   let lastNotifyModeBeforeMute = 'card';
+  let availableModels = [];
   const notifications = [];
   const prevConvStatus = new Map();
   let lastWindowsSnapshot = {
@@ -240,16 +424,54 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
       writeJsonAtomic(stateFilePath, {
         petCascadeId: petState.petCascadeId || '',
         petProjectId: petState.petProjectId || '',
+        petCascadeModel: petState.petCascadeModel || '',
+        petActiveModel: petState.petActiveModel || '',
         workspaceDir: petState.workspaceDir || '',
         updatedAt: new Date().toISOString()
       });
     } catch {}
   }
 
+  function normalizePetScale(value, fallback = 1) {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.round(Math.max(0.6, Math.min(1.4, n)) * 100) / 100;
+  }
+
   const initialSettings = getSettings();
+  let lastConfiguredModel = String(initialSettings.petModel || 'flash').trim();
+  let lastConfiguredScale = normalizePetScale(initialSettings.petScale, 1);
   petState.visible = initialSettings.petVisible !== false;
   if (initialSettings.petNotifyMode && initialSettings.petNotifyMode !== 'off') {
     lastNotifyModeBeforeMute = initialSettings.petNotifyMode;
+  }
+
+  function resolveModelForApi(rawModel) {
+    const clean = String(rawModel || '').trim();
+    if (!clean || clean.toLowerCase() === 'auto') return '';
+    const lower = clean.toLowerCase();
+    if (OFFICIAL_MODEL_ALIASES.has(lower)) return lower;
+    const exact = availableModels.find(m =>
+      m.modelId.toLowerCase() === lower || m.label.toLowerCase() === lower
+    );
+    if (exact) return exact.modelId || exact.label;
+    return clean;
+  }
+
+  async function refreshAvailableModels({ force = false } = {}) {
+    if (!force && availableModels.length > 0) return availableModels;
+    const localWin = findOpenWindow({ host: '' });
+    if (!localWin || typeof ctx.hubWindows?.evalIn !== 'function') return availableModels;
+    try {
+      const capModels = await ctx.hubWindows.evalIn(
+        localWin.targetId,
+        'globalThis.__agyNativeAdapter?.capabilities?.()?.models || globalThis.__agyNativeAdapter?.petListConversations?.()?.models || []',
+        { timeout: 1200 }
+      ).catch(() => null);
+      const normalized = normalizeModelCatalog(capModels);
+      if (normalized.length > 0) availableModels = normalized;
+    } catch {}
+    return availableModels;
   }
 
   const pacer = pacerMod.createBotPacer({
@@ -267,6 +489,8 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
     if (petState.persistedWorkspaceDir && petState.persistedWorkspaceDir !== dir) {
       petState.petCascadeId = '';
       petState.petProjectId = '';
+      petState.petCascadeModel = '';
+      petState.petActiveModel = '';
       petState.persistedWorkspaceDir = dir;
       persistPetState();
     }
@@ -313,7 +537,11 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
     const dir = resolveWorkspaceDir();
     try {
       const list = workspaceInit.readPetChat(dir, limit);
-      return Array.isArray(list) ? list : [];
+      if (!Array.isArray(list)) return [];
+      return list.map(entry => {
+        if (!entry || typeof entry !== 'object' || entry.role === 'user') return entry;
+        return { ...entry, text: stripReplySuggestions(entry.text ?? entry.content ?? '') };
+      }).filter(entry => entry && String(entry.text ?? '').trim());
     } catch {
       return [];
     }
@@ -323,6 +551,7 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
     const settings = getSettings();
     const workspaceDir = resolveWorkspaceDir();
     const profile = readProfileSafe();
+    const nativeNotify = readNativeAgentNotifyState();
     const laterItems = Array.isArray(profile.laterItems)
       ? profile.laterItems
       : (typeof workspaceInit.listLaterItems === 'function' ? (() => { try { return workspaceInit.listLaterItems(workspaceDir); } catch { return []; } })() : []);
@@ -331,11 +560,17 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
       pet: {
         name: profile.name || petState.name,
         visible: Boolean(petState.visible),
+        scale: normalizePetScale(settings.petScale, 1),
         mood: petState.mood,
         anim: petState.anim,
         bubble: petState.bubble,
         busy: Boolean(petState.busy),
         shellConnected: Boolean(bridge?.isShellConnected?.()),
+        nativeAgentNotifyEnabled: nativeNotify.enabled,
+        nativeAgentNotifyAvailable: nativeNotify.available,
+        model: settings.petModel || 'flash',
+        activeModel: petState.petActiveModel || petState.petCascadeModel || '',
+        models: availableModels,
         workspaceDir,
         petCascadeId: petState.petCascadeId || '',
         petProjectId: petState.petProjectId || '',
@@ -409,7 +644,7 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
     const settings = getSettings();
     const mode = settings.petNotifyMode || 'card';
     const force = payload.force === true;
-    const title = String(payload.title || petState.name || 'Antigravity Pet').trim().slice(0, 120);
+    const title = String(payload.title || petState.name || DEFAULT_PET_NAME).trim().slice(0, 120);
     const body = String(payload.body || '').trim().slice(0, 500);
     if (!title && !body) throw httpError('通知内容不能为空', 400);
 
@@ -510,7 +745,8 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
   }
 
   async function refreshWindows({ emitChanges = true } = {}) {
-    const liveWins = typeof ctx.hubWindows?.list === 'function' ? ctx.hubWindows.list() : [];
+    const rawLiveWins = typeof ctx.hubWindows?.list === 'function' ? ctx.hubWindows.list() : [];
+    const liveWins = rawLiveWins.filter(w => w && w.targetId && w.open !== false && w.connected !== false);
     const sshSnap = await fetchSshTabsSnapshot();
     const metaByHost = new Map();
     for (const item of Array.isArray(sshSnap?.availableHosts) ? sshSnap.availableHosts : []) {
@@ -520,10 +756,8 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
       if (tab?.host) metaByHost.set(tab.host, { ...(metaByHost.get(tab.host) || {}), ...tab });
     }
 
-    const openHostSet = new Set();
     const queried = await Promise.all(liveWins.map(async win => {
       const host = typeof win.sshHost === 'string' ? win.sshHost.trim() : '';
-      if (host) openHostSet.add(host);
       const kind = classifyHostKind(host, win.sshKind || '', metaByHost);
       let convData = null;
       if (typeof ctx.hubWindows?.evalIn === 'function') {
@@ -558,6 +792,10 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
           email: ''
         };
       }
+      const normalizedModels = normalizeModelCatalog(convData?.models);
+      if (normalizedModels.length > 0 && (!host || availableModels.length === 0)) {
+        availableModels = normalizedModels;
+      }
       const conversations = convData.conversations.map(c => ({
         ...c,
         id: c.id || c.cascadeId,
@@ -591,45 +829,27 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
 
     const availableHosts = [];
     const seenHosts = new Set();
-    for (const [host, meta] of metaByHost.entries()) {
-      if (!host || seenHosts.has(host)) continue;
-      seenHosts.add(host);
-      const kind = classifyHostKind(host, 'ssh', metaByHost);
-      const isOpen = openHostSet.has(host);
+    for (const win of queried) {
+      if (!win.host || seenHosts.has(win.host)) continue;
+      seenHosts.add(win.host);
+      const meta = metaByHost.get(win.host) || {};
       availableHosts.push({
-        host,
-        title: host,
-        label: host,
-        kind,
+        host: win.host,
+        title: win.host,
+        label: win.host,
+        kind: win.kind,
         detail: meta.detail || '',
-        open: isOpen,
-        connected: isOpen,
+        open: true,
+        connected: true,
         pinned: Boolean(meta.pinned),
         ...(meta.colab ? { colab: meta.colab } : {}),
         ...(meta.wsl ? { wsl: meta.wsl } : {})
       });
-      if (!isOpen) {
-        queried.push({
-          targetId: '',
-          host,
-          title: host,
-          label: host,
-          kind,
-          open: false,
-          connected: false,
-          detail: meta.detail || '',
-          email: '',
-          activeCascadeId: '',
-          counts: { total: 0, running: 0, waiting: 0, unread: 0, failed: 0, idle: 0 },
-          projects: [],
-          conversations: []
-        });
-      }
     }
 
     const summary = {
       totalWindows: queried.length,
-      openWindows: queried.filter(w => w.open).length,
+      openWindows: queried.length,
       running: 0,
       waiting: 0,
       unread: 0,
@@ -733,9 +953,14 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
             const titleText = eventType === 'waiting'
               ? `[${hostLabel}] 等待确认: ${event.title}`
               : eventType === 'failed'
-                ? `[${hostLabel}] 任务出错: ${event.title}`
-                : `[${hostLabel}] 任务更新: ${event.title}`;
-            const bodyText = event.error || (event.project ? `项目 ${event.project} 状态变为 ${eventType}` : `会话状态变为 ${eventType}`);
+                ? `[${hostLabel}] 跑出错啦: ${event.title}`
+                : `[${hostLabel}] 做好啦: ${event.title}`;
+            const statusHint = eventType === 'waiting'
+              ? '卡在等你拍板了，快瞅一眼'
+              : eventType === 'failed'
+                ? '运行出错了，需要看看'
+                : '刚有新进展';
+            const bodyText = event.error || (event.project ? `项目 ${event.project} 这边${statusHint}` : `这个会话${statusHint}`);
             await pushNotification({
               title: titleText,
               body: bodyText,
@@ -776,10 +1001,12 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
   }
 
   function findOpenWindow({ host = '', targetId = '', cascadeId = '' } = {}) {
-    const liveWins = typeof ctx.hubWindows?.list === 'function' ? ctx.hubWindows.list() : [];
+    const rawLiveWins = typeof ctx.hubWindows?.list === 'function' ? ctx.hubWindows.list() : [];
+    const liveWins = rawLiveWins.filter(w => w && w.targetId && w.open !== false && w.connected !== false);
     if (targetId) {
       const exact = liveWins.find(w => w.targetId === targetId);
       if (exact) return exact;
+      if (!host && !cascadeId) return null;
     }
     const cleanHost = typeof host === 'string' ? host.trim() : '';
     if (cleanHost && cleanHost !== 'local') {
@@ -796,24 +1023,15 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
         if (liveMatch) return liveMatch;
       }
     }
+    if (cleanHost === 'local') {
+      return liveWins.find(w => !w.sshHost && w.sshKind !== 'ssh') || null;
+    }
     return liveWins.find(w => !w.sshHost && w.sshKind !== 'ssh') || liveWins[0] || null;
   }
 
-  async function ensureTargetWindow({ host = '', targetId = '', cascadeId = '', allowOpenRemote = false } = {}) {
-    let win = findOpenWindow({ host, targetId, cascadeId });
+  async function ensureTargetWindow({ host = '', targetId = '', cascadeId = '' } = {}) {
+    const win = findOpenWindow({ host, targetId, cascadeId });
     const cleanHost = typeof host === 'string' ? host.trim() : '';
-    if (!win && allowOpenRemote && cleanHost && cleanHost !== 'local' && bus?.canHandleRpc?.('sshTabs.switch')) {
-      const localWin = findOpenWindow({ host: '' });
-      await bus.dispatchRpc('sshTabs.switch', {
-        method: 'sshTabs.switch',
-        host: cleanHost
-      }, {
-        resolveHost: async () => '',
-        sshKind: '',
-        clientId: localWin?.targetId || ''
-      });
-      win = findOpenWindow({ host: cleanHost });
-    }
     if (!win) {
       throw httpError(cleanHost && cleanHost !== 'local' ? `目标窗口 ${cleanHost} 未连接` : '未找到已连接的 Antigravity 窗口', 503);
     }
@@ -822,7 +1040,7 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
 
   async function focusWindow({ host = '', targetId = '', cascadeId = '' } = {}) {
     const cleanHost = typeof host === 'string' ? host.trim() : '';
-    const win = await ensureTargetWindow({ host: cleanHost, targetId, cascadeId, allowOpenRemote: true });
+    const win = await ensureTargetWindow({ host: cleanHost, targetId, cascadeId });
     if (typeof ctx.hubWindows?.cdpSend === 'function') {
       await ctx.hubWindows.cdpSend(win.targetId, 'Page.bringToFront').catch(() => {});
     }
@@ -850,7 +1068,7 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
   async function createProject({ id = '', name = '', folderPath = '', folderUri = '', host = '', targetId = '', internal = false } = {}) {
     if (!internal) requireAllOps('projects.create');
     const cleanHost = typeof host === 'string' ? host.trim() : '';
-    const win = await ensureTargetWindow({ host: cleanHost, targetId, allowOpenRemote: true });
+    const win = await ensureTargetWindow({ host: cleanHost, targetId });
     const isRemote = Boolean(win.sshHost || win.sshKind === 'ssh');
     const cleanPath = String(folderPath || '').trim();
     if (cleanPath.includes('\0')) throw httpError('项目路径无效', 400);
@@ -873,7 +1091,7 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
   async function createConversation({ projectId = '', folderPath = '', folderUri = '', host = '', targetId = '', title = '', model = '', prompt = '', tags = [], internal = false } = {}) {
     if (!internal) requireAllOps('conversations.create');
     const cleanHost = typeof host === 'string' ? host.trim() : '';
-    const win = await ensureTargetWindow({ host: cleanHost, targetId, allowOpenRemote: true });
+    const win = await ensureTargetWindow({ host: cleanHost, targetId });
     const isRemote = Boolean(win.sshHost || win.sshKind === 'ssh');
     const uri = String(folderUri || '').trim() || (folderPath ? toFolderUri(folderPath, { isRemote }) : '');
     let cleanProjectId = String(projectId || '').trim();
@@ -900,7 +1118,8 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
         const reqBody = {};
         if (cleanProjectId) reqBody.projectId = cleanProjectId;
         if (cleanTitle) reqBody.title = cleanTitle;
-        if (cleanModel && cleanModel.toLowerCase() !== 'auto') reqBody.model = cleanModel;
+        const resolvedApiModel = resolveModelForApi(cleanModel);
+        if (resolvedApiModel) reqBody.model = resolvedApiModel;
         if (cleanTags.length) reqBody.tags = cleanTags;
         if (cleanPrompt) reqBody.prompt = [{ text: cleanPrompt }];
         const res = await ctx.conversationService.call('CreateConversation', reqBody);
@@ -914,7 +1133,7 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
             projectId: boundProjectId,
             folderUri: uri,
             title: cleanTitle,
-            model: cleanModel,
+            model: resolvedApiModel || cleanModel,
             sent: Boolean(cleanPrompt),
             via: 'conversationService',
             host: win.sshHost || '',
@@ -946,7 +1165,7 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
     if (!VALID_CASCADE_RE.test(cleanCid)) throw httpError('会话 ID 无效', 400);
     if (!cleanText) throw httpError('消息内容不能为空', 400);
     if (!internal && cleanCid !== petState.petCascadeId) requireAllOps('conversations.send');
-    const win = await ensureTargetWindow({ host, targetId, cascadeId: cleanCid, allowOpenRemote: false });
+    const win = await ensureTargetWindow({ host, targetId, cascadeId: cleanCid });
     const result = await ctx.hubWindows.evalIn(
       win.targetId,
       `globalThis.__agyNativeAdapter?.petSendMessage?.(${JSON.stringify(cleanCid)}, ${JSON.stringify(cleanText)})`,
@@ -960,7 +1179,7 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
     const cleanCid = String(cascadeId || '').trim();
     if (!VALID_CASCADE_RE.test(cleanCid)) throw httpError('会话 ID 无效', 400);
     if (cleanCid !== petState.petCascadeId) requireAllOps('conversations.cancel');
-    const win = await ensureTargetWindow({ host, targetId, cascadeId: cleanCid, allowOpenRemote: false });
+    const win = await ensureTargetWindow({ host, targetId, cascadeId: cleanCid });
     const result = await ctx.hubWindows.evalIn(
       win.targetId,
       `globalThis.__agyNativeAdapter?.petCancelConversation?.(${JSON.stringify(cleanCid)})`,
@@ -974,7 +1193,7 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
     const cleanCid = String(cascadeId || '').trim();
     if (!VALID_CASCADE_RE.test(cleanCid)) throw httpError('会话 ID 无效', 400);
     const maxItems = Math.max(1, Math.min(200, Number(limit) || 20));
-    const win = await ensureTargetWindow({ host, targetId, cascadeId: cleanCid, allowOpenRemote: false });
+    const win = await ensureTargetWindow({ host, targetId, cascadeId: cleanCid });
     const result = await ctx.hubWindows.evalIn(
       win.targetId,
       `globalThis.__agyNativeAdapter?.petReadTrajectory?.(${JSON.stringify(cleanCid)}, ${maxItems})`,
@@ -999,7 +1218,7 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
     clearReplyPoll();
     petState.busy = false;
     const workspaceDir = resolveWorkspaceDir();
-    const cleanReply = String(replyText || '').trim();
+    const cleanReply = stripReplySuggestions(replyText);
     const cleanErr = String(errorText || '').trim();
     const finalText = cleanReply || (cleanErr ? `执行出错: ${cleanErr}` : '');
     const replySig = `${cascadeId}:${finalText.slice(0, 120)}:${finalText.length}`;
@@ -1040,30 +1259,49 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
     if (!VALID_CASCADE_RE.test(cascadeId || '') || disposed) return;
     const myNonce = replyPollNonce;
     const deadline = Date.now() + 90000;
+    let stableToolIdleTicks = 0;
+    let lastObservedSteps = preStepCount;
     const tick = async () => {
       if (disposed || myNonce !== replyPollNonce || !petState.busy) return;
       try {
         const traj = await readConversation({ cascadeId, limit: 12, targetId });
         if (disposed || myNonce !== replyPollNonce || !petState.busy) return;
-        const msgs = Array.isArray(traj?.messages) ? traj.messages : [];
-        const after = msgs.filter(m => Number(m?.stepIndex ?? -1) >= preStepCount);
-        const lastAssistant = [...after].reverse().find(m => m.role === 'assistant' && m.text);
-        const lastError = [...after].reverse().find(m => m.role === 'error' && m.text);
-        const settled = !traj?.running && (Number(traj?.totalSteps || 0) > preStepCount || Boolean(lastAssistant) || Boolean(lastError));
-        if (settled && (lastAssistant || lastError || traj?.finalReply)) {
-          const replyText = String(lastAssistant?.text || traj?.finalReply || '').trim();
-          const errorText = replyText ? '' : String(lastError?.text || '').trim();
-          const hadAnyAssistantBefore = msgs.some(m => m.role === 'assistant' && m.text);
+        const totalSteps = Number(traj?.totalSteps || 0);
+        const advanced = totalSteps > preStepCount;
+        const extracted = extractTurnOutcomeFromTrajectory(traj, preStepCount, { requireAdvance: true });
+        if (traj?.running || totalSteps !== lastObservedSteps) {
+          stableToolIdleTicks = 0;
+          lastObservedSteps = totalSteps;
+        }
+        const canSettleTerminal = !traj?.running && (
+          Boolean(extracted.terminalReply)
+          || Boolean(extracted.lastError)
+        );
+        if (canSettleTerminal) {
+          const replyText = extracted.terminalReply;
+          const errorText = replyText ? '' : extracted.lastError;
           deliverPetTurnOutcome({
             cascadeId,
             replyText,
             errorText,
             terminationReason: errorText ? 'ERROR' : 'POLL_SETTLED',
-            resetCascadeOnError: Boolean(errorText && !hadAnyAssistantBefore)
+            resetCascadeOnError: Boolean(errorText && !extracted.hasAnyAssistant)
           });
           return;
         }
-        if (!traj?.running && Date.now() >= deadline - 75000 && Number(traj?.totalSteps || 0) <= preStepCount) {
+        if (!traj?.running && advanced && extracted.latestAssistantHadToolCalls && extracted.fallbackReply) {
+          // Wait through brief running=false flickers while tools execute; only fall back if truly stalled.
+          stableToolIdleTicks++;
+          if (stableToolIdleTicks >= 6) {
+            deliverPetTurnOutcome({
+              cascadeId,
+              replyText: extracted.fallbackReply,
+              terminationReason: 'POLL_SETTLED'
+            });
+            return;
+          }
+        }
+        if (!traj?.running && Date.now() >= deadline - 75000 && !advanced) {
           // Conversation never advanced after 15s and is already idle: release busy state cleanly.
           deliverPetTurnOutcome({
             cascadeId,
@@ -1093,6 +1331,8 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
     const { workspaceDir, profile } = syncWorkspace();
     const settings = getSettings();
     const chosenModel = String(model || settings.petModel || 'flash').trim();
+    const resolvedChosenModel = resolveModelForApi(chosenModel);
+    const effectiveModelKey = (resolvedChosenModel || chosenModel || 'auto').toLowerCase();
     const ts = Date.now();
 
     const userMessage = workspaceInit.appendPetChat(workspaceDir, {
@@ -1121,7 +1361,7 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
       if (!projectId) {
         try {
           const proj = await createProject({
-            name: profile?.name || petState.name || 'Antigravity Pet',
+            name: profile?.name || petState.name || DEFAULT_PET_NAME,
             folderUri,
             targetId: localWin.targetId,
             internal: true
@@ -1135,6 +1375,15 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
       }
 
       let dispatched = false;
+      if (cascadeId && VALID_CASCADE_RE.test(cascadeId)) {
+        if (petState.petCascadeModel && petState.petCascadeModel.toLowerCase() !== effectiveModelKey) {
+          cascadeId = '';
+          petState.petCascadeId = '';
+          petState.petCascadeModel = '';
+          petState.petActiveModel = '';
+          persistPetState();
+        }
+      }
       if (cascadeId && VALID_CASCADE_RE.test(cascadeId)) {
         let detachedFromProject = false;
         if (projectId && typeof ctx.conversationService?.call === 'function' && ctx.conversationService.available?.() !== false) {
@@ -1150,6 +1399,7 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
         if (detachedFromProject) {
           cascadeId = '';
           petState.petCascadeId = '';
+          petState.petCascadeModel = '';
           persistPetState();
         }
       }
@@ -1161,10 +1411,15 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
           if (hasOnlyErrors) {
             cascadeId = '';
             petState.petCascadeId = '';
+            petState.petCascadeModel = '';
             persistPetState();
           } else {
             preStepCount = Number(prevTraj?.totalSteps) || 0;
             await sendConversation({ cascadeId, text: cleanText, targetId: localWin.targetId, internal: true });
+            if (!petState.petCascadeModel) {
+              petState.petCascadeModel = resolvedChosenModel || chosenModel;
+              persistPetState();
+            }
             dispatched = true;
           }
         } catch {
@@ -1176,7 +1431,7 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
         try {
           const proj = await createProject({
             id: projectId || undefined,
-            name: profile?.name || petState.name || 'Antigravity Pet',
+            name: profile?.name || petState.name || DEFAULT_PET_NAME,
             folderUri,
             targetId: localWin.targetId,
             internal: true
@@ -1188,7 +1443,7 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
         const created = await createConversation({
           projectId,
           folderUri,
-          title: profile?.name || petState.name || 'Desktop Pet',
+          title: profile?.name || petState.name || DEFAULT_PET_NAME,
           model: chosenModel,
           prompt: cleanText,
           tags: ['pet-bot'],
@@ -1198,6 +1453,8 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
         cascadeId = created.cascadeId;
         petState.petCascadeId = cascadeId;
         petState.petProjectId = projectId || created.projectId || '';
+        petState.petCascadeModel = resolvedChosenModel || chosenModel;
+        petState.petActiveModel = created.model || resolvedChosenModel || chosenModel;
         petState.persistedWorkspaceDir = workspaceDir;
         persistPetState();
       }
@@ -1229,17 +1486,13 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
       let trajErr = errText;
       let hadAnyAssistant = false;
       if (cleanCid) {
-        const traj = await readConversation({ cascadeId: cleanCid, limit: 8 }).catch(() => null);
-        replyText = String(traj?.finalReply || '').trim();
-        if (Array.isArray(traj?.messages)) {
-          hadAnyAssistant = traj.messages.some(m => m.role === 'assistant' && m.text);
-          if (!replyText) {
-            const lastAssistant = [...traj.messages].reverse().find(m => m.role === 'assistant' && m.text);
-            if (lastAssistant) replyText = String(lastAssistant.text).trim();
-          }
+        const traj = await readConversation({ cascadeId: cleanCid, limit: 12 }).catch(() => null);
+        if (traj) {
+          const extracted = extractTurnOutcomeFromTrajectory(traj, 0);
+          hadAnyAssistant = extracted.hasAnyAssistant;
+          replyText = extracted.terminalReply || extracted.fallbackReply || '';
           if (!replyText && !trajErr) {
-            const lastError = [...traj.messages].reverse().find(m => m.role === 'error' && m.text);
-            if (lastError) trajErr = String(lastError.text).trim();
+            trajErr = extracted.lastError || '';
           }
         }
       }
@@ -1287,12 +1540,21 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
   function handlePetSettingsUpdate(patch = {}) {
     const safePatch = {};
     for (const [k, v] of Object.entries(patch || {})) {
-      if (PET_KEYS.has(k)) safePatch[k] = v;
+      if (!PET_KEYS.has(k)) continue;
+      safePatch[k] = k === 'petScale' ? normalizePetScale(v, 1) : v;
     }
     if (!Object.keys(safePatch).length) throw httpError('没有可更新的宠物设置项', 400);
     const updated = ctx.settings?.set ? ctx.settings.set(safePatch) : { ...getSettings(), ...safePatch };
     applySettings(updated);
-    return { ok: true, settings: getSettings() };
+    const current = getSettings();
+    return {
+      ok: true,
+      settings: current,
+      scale: normalizePetScale(current.petScale, 1),
+      model: current.petModel || 'flash',
+      activeModel: petState.petActiveModel || petState.petCascadeModel || '',
+      models: availableModels
+    };
   }
 
   async function revealWorkspaceFolder() {
@@ -1322,6 +1584,18 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
       const next = !petState.visible;
       updateVisibility(next);
       return { ok: true, action, visible: next, shellConnected };
+    }
+    if (action === 'set_scale') {
+      const curScale = normalizePetScale(getSettings().petScale, 1);
+      const rawNext = body.delta !== undefined
+        ? curScale + Number(body.delta || 0)
+        : (body.scale !== undefined ? Number(body.scale) : curScale);
+      const nextScale = normalizePetScale(rawNext, curScale);
+      lastConfiguredScale = nextScale;
+      if (ctx.settings?.set) ctx.settings.set({ petScale: nextScale });
+      broadcast('command', { action: 'set_scale', scale: nextScale, ts });
+      broadcast('state', buildStatePayload());
+      return { ok: true, action, scale: nextScale, shellConnected };
     }
     if (action === 'pause_notify' || action === 'resume_notify' || action === 'toggle_notify_mute') {
       const cur = getSettings().petNotifyMode || 'card';
@@ -1372,8 +1646,23 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
       petState.visible = s.petVisible;
       broadcast('command', { action: petState.visible ? 'show_pet' : 'hide_pet', visible: petState.visible, ts: Date.now() });
     }
+    const nextScale = normalizePetScale(s.petScale, lastConfiguredScale);
+    if (nextScale !== lastConfiguredScale) {
+      lastConfiguredScale = nextScale;
+      broadcast('command', { action: 'set_scale', scale: nextScale, ts: Date.now() });
+    }
     if (s.petNotifyMode && s.petNotifyMode !== 'off') {
       lastNotifyModeBeforeMute = s.petNotifyMode;
+    }
+    const nextModel = String(s.petModel || 'flash').trim();
+    if (nextModel && nextModel !== lastConfiguredModel) {
+      lastConfiguredModel = nextModel;
+      if (petState.petCascadeId) {
+        petState.petCascadeId = '';
+        petState.petCascadeModel = '';
+        petState.petActiveModel = '';
+        persistPetState();
+      }
     }
     pacer.updateConfig?.({
       maxPerDay: Number(s.petMaxProactivePerDay ?? 8),
@@ -1525,6 +1814,7 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
     const workspaceDir = resolveWorkspaceDir();
     const tokenParam = bridge ? `?token=${encodeURIComponent(bridge.token)}` : '';
     const shellBinaryPath = getDesktopShellBinaryPath();
+    const nativeNotify = readNativeAgentNotifyState();
     return {
       ok: true,
       enabled: Boolean(s.petBotEnabled),
@@ -1538,10 +1828,16 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
       bridgeInfoPath,
       workspaceDir,
       visible: Boolean(petState.visible),
+      scale: normalizePetScale(s.petScale, 1),
       mood: petState.mood,
       anim: petState.anim,
       busy: Boolean(petState.busy),
       notifyMode: s.petNotifyMode || 'card',
+      model: s.petModel || 'flash',
+      activeModel: petState.petActiveModel || petState.petCascadeModel || '',
+      models: availableModels,
+      nativeAgentNotifyEnabled: nativeNotify.enabled,
+      nativeAgentNotifyAvailable: nativeNotify.available,
       petCascadeId: petState.petCascadeId || '',
       sseClients: bridge?.clientCount?.() || 0,
       shellConnected: Boolean(bridge?.isShellConnected?.()),
@@ -1633,8 +1929,8 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
       }
       if (method === 'petBot.testNotify') {
         return await pushNotification({
-          title: request.title || petState.name || 'Antigravity Pet',
-          body: request.body || '3D 桌面伴侣通知通道工作正常。',
+          title: request.title || petState.name || DEFAULT_PET_NAME,
+          body: request.body || '汪！旺财已蹲好，通知通道一切正常，窗口有动静我第一时间喊你。',
           severity: 'info',
           force: true
         });
@@ -1671,6 +1967,23 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
       if (method === 'petBot.dismissNotify') {
         return await handleShellCommand({ action: 'dismiss_notify', id: request.id || '', remaining: request.remaining });
       }
+      if (method === 'petBot.getNativeNotify') {
+        const state = readNativeAgentNotifyState();
+        return { ok: true, ...state, nativeAgentNotifyEnabled: state.enabled, nativeAgentNotifyAvailable: state.available };
+      }
+      if (method === 'petBot.setNativeNotify') {
+        if (typeof request.enabled !== 'boolean') throw httpError('缺少 enabled 布尔值参数', 400);
+        return setNativeAgentNotifyEnabled(request.enabled);
+      }
+      if (method === 'petBot.models') {
+        const models = await refreshAvailableModels({ force: request.force === true });
+        return {
+          ok: true,
+          model: getSettings().petModel || 'flash',
+          activeModel: petState.petActiveModel || petState.petCascadeModel || '',
+          models
+        };
+      }
       throw httpError(`不支持的宠物伴侣操作: ${method}`, 400);
     });
 
@@ -1702,6 +2015,8 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
     readConversation,
     handleShellCommand,
     ensureDesktopShell,
+    getNativeAgentNotify: readNativeAgentNotifyState,
+    setNativeAgentNotify: setNativeAgentNotifyEnabled,
     get bridge() { return bridge; }
   };
 }

@@ -1,6 +1,25 @@
 (() => {
   const MODULE_ID = 'pet-bot';
+  const PET_SCALE_MIN = 0.6;
+  const PET_SCALE_MAX = 1.4;
+  const PET_SCALE_STEP = 0.1;
   const QUIET_TIMES = ['', '21:00', '22:00', '22:30', '23:00', '23:30', '00:00', '06:00', '07:00', '07:30', '08:00', '08:30', '09:00', '10:00'];
+  const REPLY_SUGGESTION_RE = /[ \t]*\[next-button:[^\]\r\n]*\]?/gi;
+
+  function normalizePetScale(value, fallback = 1) {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.round(Math.max(PET_SCALE_MIN, Math.min(PET_SCALE_MAX, n)) * 100) / 100;
+  }
+
+  function stripReplySuggestions(raw) {
+    return String(raw ?? '')
+      .replace(/\r\n?/g, '\n')
+      .replace(REPLY_SUGGESTION_RE, '')
+      .replace(/[ \t]+$/gm, '')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+  }
 
   globalThis.__agyCreatePetBot = function createPetBot(env = {}) {
     const doc = env.document || (typeof document !== 'undefined' ? document : null);
@@ -23,6 +42,7 @@
     let petBubbleEl = null;
     let restorePillEl = null;
     let chatPanelEl = null;
+    let chatTitleEl = null;
     let chatMsgsEl = null;
     let chatMoodEl = null;
     let chatInputEl = null;
@@ -42,12 +62,12 @@
 
     const MOOD_FPS = { idle: 20, working: 30, thinking: 30, waiting: 60, alert: 60, happy: 60 };
     const MOOD_LABEL = {
-      idle: ['发呆中', 'Idle'],
+      idle: ['趴着休息', 'Idle'],
       working: ['干活中', 'Working'],
-      thinking: ['思考中', 'Thinking'],
-      waiting: ['等你确认', 'Waiting'],
-      alert: ['有异常', 'Alert'],
-      happy: ['完成啦', 'Happy']
+      thinking: ['琢磨中', 'Thinking'],
+      waiting: ['等你拍板', 'Waiting'],
+      alert: ['有情况！', 'Alert'],
+      happy: ['摇尾巴', 'Happy']
     };
     const MOOD_ACCENT = {
       idle: '#60a5fa',
@@ -94,6 +114,7 @@
       petBubbleEl = null;
       restorePillEl = null;
       chatPanelEl = null;
+      chatTitleEl = null;
       chatMsgsEl = null;
       chatMoodEl = null;
       chatInputEl = null;
@@ -118,16 +139,26 @@
       try { win?.localStorage?.setItem?.('agy-pet-inwin-pos', JSON.stringify(pos)); } catch {}
     }
 
-    function buildLowPolyFox(t, mood) {
-      const bounce = mood === 'happy' ? Math.abs(Math.sin(t * 7.5)) * 0.28
-        : mood === 'waiting' ? Math.abs(Math.sin(t * 5.2)) * 0.18
-        : mood === 'working' ? Math.sin(t * 6.0) * 0.05
-        : Math.sin(t * 2.1) * 0.045;
-      const shakeX = mood === 'alert' ? Math.sin(t * 22) * 0.09 : 0;
-      const yaw = mood === 'thinking' ? Math.sin(t * 1.8) * 0.36
-        : mood === 'working' ? Math.sin(t * 3.2) * 0.14
-        : Math.sin(t * 0.9) * 0.28;
-      const pitch = mood === 'thinking' ? 0.14 : mood === 'working' ? 0.18 : Math.sin(t * 1.4) * 0.06;
+    function resolveCurrentPetScale() {
+      const opts = getOptions();
+      if (opts.petScale !== undefined) return normalizePetScale(opts.petScale, 1);
+      if (overlayState?.pet?.scale !== undefined) return normalizePetScale(overlayState.pet.scale, 1);
+      return 1;
+    }
+
+    function buildVoxelPuppy(t, mood) {
+      const breath = Math.sin(t * 2.3);
+      const bounce = mood === 'happy' ? Math.pow(Math.max(0, Math.sin(t * 6.4)), 0.78) * 0.26
+        : mood === 'waiting' ? Math.pow(Math.max(0, Math.sin(t * 5.4)), 0.80) * 0.18
+        : mood === 'working' ? Math.sin(t * 5.6) * 0.03
+        : mood === 'alert' ? Math.abs(Math.sin(t * 9.5)) * 0.075
+        : Math.sin(t * 2.3 - 0.35) * 0.03;
+      const shakeX = mood === 'alert' ? Math.sin(t * 30) * 0.045 : 0;
+      const yaw = mood === 'happy' ? Math.sin(t * 3.2) * 0.32
+        : mood === 'thinking' ? -0.14 + Math.sin(t * 1.1) * 0.14
+        : mood === 'working' ? Math.sin(t * 2.8) * 0.16
+        : Math.sin(t * 0.8) * 0.18;
+      const pitch = mood === 'thinking' ? -0.08 : mood === 'working' ? 0.16 : Math.sin(t * 1.4) * 0.04;
       const accent = MOOD_ACCENT[mood] || MOOD_ACCENT.idle;
       const tris = [];
       const addBox = (cx, cy, cz, sx, sy, sz, color) => {
@@ -153,36 +184,108 @@
         tris.push([b0, b1, tip, color], [b1, b2, tip, color], [b2, b3, tip, color], [b3, b0, tip, color]);
       };
 
-      const bodyY = -0.35 + bounce;
-      const headY = 0.28 + bounce + (mood === 'working' ? Math.sin(t * 8) * 0.04 : 0);
-      addBox(shakeX, bodyY, 0, 0.78, 0.62, 0.62, '#f8fafc');
-      addBox(shakeX, bodyY - 0.05, 0.24, 0.44, 0.36, 0.2, accent);
-      addBox(shakeX, headY, 0.04, 0.92, 0.72, 0.78, '#ffffff');
-      addBox(shakeX, headY - 0.14, 0.46, 0.36, 0.22, 0.24, '#e2e8f0');
-      addBox(shakeX, headY - 0.11, 0.59, 0.12, 0.08, 0.08, '#1e293b');
-      // Cute cheek blushes on front face (+Z)
-      addBox(shakeX - 0.31, headY - 0.1, 0.43, 0.14, 0.07, 0.04, '#fda4af');
-      addBox(shakeX + 0.31, headY - 0.1, 0.43, 0.14, 0.07, 0.04, '#fda4af');
-      const earWag = mood === 'waiting' || mood === 'happy' ? Math.sin(t * 9) * 0.08 : 0;
-      addPyramid(shakeX - 0.3, headY + 0.34 + earWag, -0.02, 0.18, 0.44, 0.18, '#fb923c');
-      addPyramid(shakeX + 0.3, headY + 0.34 - earWag, -0.02, 0.18, 0.44, 0.18, '#fb923c');
-      const blink = Math.sin(t * 0.9) > 0.96 ? 0.03 : 0.14;
-      addBox(shakeX - 0.22, headY + 0.06, 0.44, 0.14, blink, 0.06, '#0f172a');
-      addBox(shakeX + 0.22, headY + 0.06, 0.44, 0.14, blink, 0.06, '#0f172a');
-      if (blink > 0.05) {
-        addBox(shakeX - 0.19, headY + 0.09, 0.475, 0.045, 0.045, 0.02, '#ffffff');
-        addBox(shakeX + 0.25, headY + 0.09, 0.475, 0.045, 0.045, 0.02, '#ffffff');
+      const gold = '#eb9e52';
+      const goldDeep = '#d98540';
+      const cream = '#fcf2e0';
+      const pawCol = '#faebd1';
+      const earInner = '#f7c2ad';
+      const bandana = '#db5457';
+      const bellCol = mood === 'idle' ? '#f7cc57' : accent;
+      const eyeCol = '#291c1a';
+      const noseCol = '#332421';
+      const blushCol = '#f5949e';
+      const tongueCol = '#f27a8a';
+
+      const bodyY = -0.38 + bounce;
+      const headY = 0.24 + bounce + (mood === 'working' ? Math.sin(t * 7.2) * 0.03 : 0);
+      const breathW = 1 + breath * 0.025;
+      const breathH = 1 - breath * 0.02;
+
+      // Chubby golden Shiba torso + cream belly + cozy red bandana & bell
+      addBox(shakeX, bodyY, -0.02, 0.76 * breathW, 0.56 * breathH, 0.64, gold);
+      addBox(shakeX, bodyY - 0.02, 0.28, 0.50, 0.42, 0.12, cream);
+      addBox(shakeX, bodyY + 0.26, 0.02, 0.74, 0.15, 0.66, bandana);
+      addBox(shakeX, bodyY + 0.17, 0.37, 0.14, 0.14, 0.10, bellCol);
+
+      // Seated cream voxel feet
+      const footLift = mood === 'happy' ? bounce * 0.22 : 0;
+      addBox(shakeX - 0.22, bodyY - 0.30 + footLift, 0.20, 0.22, 0.16, 0.28, pawCol);
+      addBox(shakeX + 0.22, bodyY - 0.30 + footLift, 0.20, 0.22, 0.16, 0.28, pawCol);
+
+      // Chibi Shiba head + cream face mask + snout + espresso nose
+      const tiltX = mood === 'thinking' ? 0.05 : 0;
+      addBox(shakeX + tiltX, headY, 0.02, 1.00, 0.76, 0.84, gold);
+      addBox(shakeX + tiltX, headY + 0.40, 0.01, 0.84, 0.09, 0.70, gold);
+      addBox(shakeX + tiltX, headY - 0.17, 0.22, 1.02, 0.38, 0.48, cream);
+      addBox(shakeX + tiltX, headY - 0.17, 0.48, 0.42, 0.22, 0.22, cream);
+      addBox(shakeX + tiltX, headY - 0.12, 0.60, 0.15, 0.09, 0.08, noseCol);
+
+      // Happy / waiting pink wagging tongue
+      if (mood === 'happy' || mood === 'waiting') {
+        addBox(shakeX + tiltX, headY - 0.26 + Math.sin(t * 13) * 0.016, 0.57, 0.11, 0.09, 0.05, tongueCol);
       }
-      const pawLift = mood === 'waiting' ? Math.abs(Math.sin(t * 7)) * 0.32 : mood === 'working' ? Math.sin(t * 14) * 0.09 : 0;
-      addBox(shakeX - 0.46, bodyY + 0.02 + pawLift, 0.16, 0.18, 0.34, 0.18, '#fed7aa');
-      addBox(shakeX + 0.46, bodyY + 0.02 + (mood === 'working' ? -pawLift : 0), 0.16, 0.18, 0.34, 0.18, '#fed7aa');
-      const tailSwing = Math.sin(t * (mood === 'happy' ? 10 : 3.2)) * 0.28;
-      addBox(shakeX + tailSwing, bodyY + 0.05, -0.52, 0.34, 0.38, 0.52, '#fb923c');
-      addBox(shakeX + tailSwing * 1.25, bodyY + 0.18, -0.76, 0.22, 0.22, 0.22, '#ffffff');
-      const orbitA = t * (mood === 'thinking' ? 3.5 : 1.8);
-      addBox(shakeX + Math.cos(orbitA) * 0.82, headY + 0.58 + Math.sin(t * 3) * 0.06, Math.sin(orbitA) * 0.42, 0.14, 0.14, 0.14, accent);
+
+      // Iconic cream Shiba "豆眉" eyebrow dots
+      const browLift = mood === 'alert' ? 0.045 : mood === 'happy' || mood === 'waiting' ? 0.028 : 0;
+      addBox(shakeX + tiltX - 0.23, headY + 0.21 + browLift + (mood === 'thinking' ? 0.03 : 0), 0.445, 0.13, 0.08, 0.04, cream);
+      addBox(shakeX + tiltX + 0.23, headY + 0.21 + browLift, 0.445, 0.13, 0.08, 0.04, cream);
+
+      // Cheeks
+      const blushW = mood === 'happy' || mood === 'waiting' ? 0.17 : 0.14;
+      addBox(shakeX + tiltX - 0.38, headY - 0.13, 0.46, blushW, 0.075, 0.04, blushCol);
+      addBox(shakeX + tiltX + 0.38, headY - 0.13, 0.46, blushW, 0.075, 0.04, blushCol);
+
+      // Perky Shiba voxel ears (with subtle twitches)
+      const rTwitch = mood === 'idle' && (t % 4.4) < 0.22 ? Math.sin(((t % 4.4) / 0.22) * Math.PI) * 0.06 : 0;
+      const earBounce = mood === 'waiting' || mood === 'happy' ? Math.sin(t * 9) * 0.05 : 0;
+      addPyramid(shakeX + tiltX - 0.32, headY + 0.38 + earBounce, 0.01, 0.19, 0.42, 0.18, goldDeep);
+      addPyramid(shakeX + tiltX - 0.32, headY + 0.36 + earBounce, 0.08, 0.10, 0.24, 0.08, earInner);
+      addPyramid(shakeX + tiltX + 0.32, headY + 0.38 - earBounce - rTwitch, 0.01, 0.19, 0.42, 0.18, goldDeep);
+      addPyramid(shakeX + tiltX + 0.32, headY + 0.36 - earBounce - rTwitch, 0.08, 0.10, 0.24, 0.08, earInner);
+
+      // Expressive eyes (^ ^ squint when happy, blinking otherwise)
+      if (mood === 'happy') {
+        addBox(shakeX + tiltX - 0.25, headY + 0.04, 0.455, 0.16, 0.05, 0.05, eyeCol);
+        addBox(shakeX + tiltX + 0.25, headY + 0.04, 0.455, 0.16, 0.05, 0.05, eyeCol);
+      } else {
+        const blink = Math.sin(t * 0.9) > 0.96 ? 0.035 : (mood === 'alert' ? 0.19 : 0.16);
+        addBox(shakeX + tiltX - 0.25, headY + 0.03, 0.455, 0.15, blink, 0.05, eyeCol);
+        addBox(shakeX + tiltX + 0.25, headY + 0.03, 0.455, 0.15, blink, 0.05, eyeCol);
+        if (blink > 0.07) {
+          addBox(shakeX + tiltX - 0.28, headY + 0.07, 0.485, 0.05, 0.05, 0.02, '#fffdf5');
+          addBox(shakeX + tiltX + 0.22, headY + 0.07, 0.485, 0.05, 0.05, 0.02, '#fffdf5');
+        }
+      }
+
+      // Articulated paws per mood
+      const tapL = mood === 'working' ? Math.pow(Math.max(0, Math.sin(t * 11.5)), 2.2) * 0.11 : 0;
+      const tapR = mood === 'working' ? Math.pow(Math.max(0, Math.sin(t * 11.5 + Math.PI)), 2.2) * 0.11 : 0;
+      const pawLY = mood === 'happy' ? bodyY + 0.18 + Math.max(0, Math.sin(t * 6.4)) * 0.10
+        : mood === 'alert' ? bodyY + 0.14
+        : mood === 'working' ? bodyY - 0.02 - tapL
+        : bodyY - 0.05;
+      const pawRY = mood === 'happy' ? bodyY + 0.18 + Math.max(0, Math.sin(t * 6.4 + Math.PI)) * 0.10
+        : mood === 'waiting' ? bodyY + 0.24 + Math.sin(t * 11.2) * 0.08
+        : mood === 'thinking' ? bodyY + 0.20 + Math.sin(t * 3.8) * 0.03
+        : mood === 'alert' ? bodyY + 0.14
+        : mood === 'working' ? bodyY - 0.02 - tapR
+        : bodyY - 0.05;
+      const pawZ = mood === 'working' ? 0.44 : 0.22;
+      addBox(shakeX - 0.44, pawLY, pawZ, 0.20, 0.28, 0.20, pawCol);
+      addBox(shakeX + (mood === 'thinking' ? 0.26 : 0.44), pawRY, mood === 'thinking' ? 0.44 : pawZ, 0.20, 0.28, 0.20, pawCol);
+
+      // Curled fluffy wagging Shiba tail (gold base + deep gold mid + cream tip)
+      const tailSpeed = mood === 'happy' ? 11.5 : mood === 'waiting' ? 7.8 : mood === 'working' ? 5.4 : 2.6;
+      const tailSwing = Math.sin(t * tailSpeed) * (mood === 'happy' ? 0.34 : 0.22);
+      const tailLag = Math.sin(t * tailSpeed - 0.6) * (mood === 'happy' ? 0.40 : 0.26);
+      addBox(shakeX + tailSwing, bodyY + 0.06, -0.46, 0.30, 0.30, 0.36, gold);
+      addBox(shakeX + tailLag, bodyY + 0.24, -0.60, 0.24, 0.24, 0.24, cream);
+
+      // Orbiting status voxel charm
+      const orbitA = t * (mood === 'thinking' ? 2.8 : 1.5);
+      addBox(shakeX + Math.cos(orbitA) * 0.80, headY + 0.56 + Math.sin(t * 2.5) * 0.05, Math.sin(orbitA) * 0.36, 0.13, 0.13, 0.13, accent);
       if (mood === 'thinking' || mood === 'working') {
-        addBox(shakeX + Math.cos(orbitA + 2.1) * 0.82, headY + 0.5 + Math.cos(t * 3) * 0.06, Math.sin(orbitA + 2.1) * 0.42, 0.11, 0.11, 0.11, '#38bdf8');
+        addBox(shakeX + Math.cos(orbitA + 2.1) * 0.80, headY + 0.48 + Math.cos(t * 2.8) * 0.05, Math.sin(orbitA + 2.1) * 0.36, 0.10, 0.10, 0.10, '#38bdf8');
       }
       return { tris, yaw, pitch, accent };
     }
@@ -210,7 +313,7 @@
           const w = petCanvas.width, h = petCanvas.height;
           ctx2d.clearRect(0, 0, w, h);
           const t = nowMs / 1000;
-          const { tris, yaw, pitch, accent } = buildLowPolyFox(t, mood);
+          const { tris, yaw, pitch, accent } = buildVoxelPuppy(t, mood);
           const cy = Math.cos(yaw), sy = Math.sin(yaw);
           const cp = Math.cos(pitch), sp = Math.sin(pitch);
           // Camera sits at (0, 0, +3.4) looking toward -Z, so +Z (face, eyes, nose) is closest to camera.
@@ -277,6 +380,7 @@
       if (!overlayRoot) return;
       const opts = getOptions();
       const pet = overlayState?.pet || {};
+      const petName = String(pet.name || '旺财').trim() || '旺财';
       const visible = opts.petVisible !== false && pet.visible !== false;
       const shellConnected = Boolean(pet.shellConnected || cachedStatus?.shellConnected);
       if (shellConnected) {
@@ -284,9 +388,19 @@
         return;
       }
       if (petWrap) petWrap.style.display = visible ? 'flex' : 'none';
-      if (restorePillEl) restorePillEl.style.display = visible ? 'none' : 'flex';
+      if (petCanvas) {
+        const scale = resolveCurrentPetScale();
+        petCanvas.style.width = `${Math.round(132 * scale)}px`;
+        petCanvas.style.height = `${Math.round(148 * scale)}px`;
+      }
+      if (restorePillEl) {
+        restorePillEl.style.display = visible ? 'none' : 'flex';
+        restorePillEl.textContent = uiText(`🐾 ${petName}对话`, `🐾 ${petName} Chat`);
+      }
+      if (chatTitleEl) chatTitleEl.textContent = uiText(`🐾 ${petName}`, `🐾 ${petName}`);
+      if (chatInputEl) chatInputEl.placeholder = uiText(`跟${petName}说点什么，Enter 发送…`, `Chat with ${petName}, Enter to send…`);
       if (petBubbleEl) {
-        const bText = String(pet.bubble || '').trim();
+        const bText = stripReplySuggestions(pet.bubble || '');
         petBubbleEl.textContent = bText;
         petBubbleEl.style.display = bText && visible ? 'block' : 'none';
       }
@@ -308,20 +422,22 @@
           if (!msgs.length) {
             const empty = doc.createElement('div');
             empty.className = 'agy-pet-empty';
-            empty.textContent = uiText('你好！我是你的 3D 伴侣，直接在这里跟我聊天，或让我巡检多窗口、新建项目和对话。', 'Hi! Chat with me here, or ask me to inspect windows and create projects/conversations.');
+            empty.textContent = uiText(`汪！我是${petName}，蹲在桌面帮你盯着各个窗口呢~ 有啥事直接跟我说，巡检窗口、建项目、发指令都包在我身上。`, `Woof! I'm ${petName}. Chat with me here, or ask me to check windows and run tasks.`);
             chatMsgsEl.appendChild(empty);
           } else {
             for (const m of msgs) {
+              const displayText = m.role === 'user' ? String(m.text || '') : stripReplySuggestions(m.text || '');
+              if (!displayText) continue;
               const row = doc.createElement('div');
               row.className = m.role === 'user' ? 'agy-pet-msg agy-pet-msg-user' : 'agy-pet-msg agy-pet-msg-bot';
-              row.textContent = String(m.text || '');
+              row.textContent = displayText;
               chatMsgsEl.appendChild(row);
             }
           }
           if (pet.busy) {
             const typing = doc.createElement('div');
             typing.className = 'agy-pet-msg agy-pet-msg-bot agy-pet-typing';
-            typing.textContent = uiText('伴侣正在思考回复…', 'Thinking…');
+            typing.textContent = uiText(`${petName}正在琢磨回复…`, `${petName} is thinking…`);
             chatMsgsEl.appendChild(typing);
           }
           chatMsgsEl.scrollTop = chatMsgsEl.scrollHeight;
@@ -332,11 +448,13 @@
         chatWinDrawerEl.style.display = winDrawerOpen ? 'flex' : 'none';
         if (winDrawerOpen) {
           chatWinDrawerEl.replaceChildren();
-          const wins = Array.isArray(overlayState?.windows) ? overlayState.windows : [];
+          const wins = Array.isArray(overlayState?.windows)
+            ? overlayState.windows.filter(w => w && w.open !== false && w.connected !== false)
+            : [];
           if (!wins.length) {
             const d = doc.createElement('div');
             d.className = 'agy-pet-empty';
-            d.textContent = uiText('暂无窗口数据', 'No windows');
+            d.textContent = uiText('暂无已连接窗口', 'No connected windows');
             chatWinDrawerEl.appendChild(d);
           } else {
             for (const w of wins.slice(0, 8)) {
@@ -346,11 +464,11 @@
               const label = w.host || uiText('本机', 'Local');
               const runCount = Number(w.counts?.running) || 0;
               const waitCount = Number(w.counts?.waiting) || 0;
-              info.textContent = `${label} (${w.open ? `${runCount}运行/${waitCount}等待` : uiText('未打开', 'Closed')})`;
+              info.textContent = `${label} (${runCount}运行/${waitCount}等待)`;
               const btn = doc.createElement('button');
               btn.type = 'button';
               btn.className = 'agy-pet-mini-btn';
-              btn.textContent = w.open ? uiText('切窗', 'Focus') : uiText('打开', 'Open');
+              btn.textContent = uiText('切窗', 'Focus');
               btn.onclick = () => { void requestFn('petBot.focusWindow', { host: w.host || '', targetId: w.targetId || '' }).catch(() => {}); };
               item.append(info, btn);
               chatWinDrawerEl.appendChild(item);
@@ -374,7 +492,7 @@
             const head = doc.createElement('div');
             head.className = 'agy-pet-toast-head';
             const title = doc.createElement('strong');
-            title.textContent = String(n.title || 'Antigravity Pet');
+            title.textContent = String(n.title || petName);
             const closeBtn = doc.createElement('button');
             closeBtn.type = 'button';
             closeBtn.className = 'agy-pet-toast-x';
@@ -518,9 +636,10 @@
           if (!dragging) return;
           const dx = e.clientX - startX, dy = e.clientY - startY;
           if (Math.abs(dx) > 4 || Math.abs(dy) > 4) moved = true;
+          const scale = resolveCurrentPetScale();
           dragPos = {
-            right: Math.max(8, Math.min((win.innerWidth || 1200) - 140, origRight - dx)),
-            bottom: Math.max(8, Math.min((win.innerHeight || 800) - 160, origBottom - dy))
+            right: Math.max(8, Math.min((win.innerWidth || 1200) - Math.round(132 * scale) - 8, origRight - dx)),
+            bottom: Math.max(8, Math.min((win.innerHeight || 800) - Math.round(148 * scale) - 12, origBottom - dy))
           };
           petWrap.style.right = `${dragPos.right}px`;
           petWrap.style.bottom = `${dragPos.bottom}px`;
@@ -537,7 +656,7 @@
         restorePillEl = doc.createElement('button');
         restorePillEl.type = 'button';
         restorePillEl.className = 'agy-pet-restore';
-        restorePillEl.textContent = uiText('🐾 伴侣对话', '🐾 Pet Chat');
+        restorePillEl.textContent = uiText('🐾 旺财对话', '🐾 Wangcai Chat');
         restorePillEl.style.display = 'none';
         restorePillEl.onclick = () => { chatOpen = !chatOpen; syncOverlayViews(); };
 
@@ -548,12 +667,12 @@
         head.className = 'agy-pet-chat-head';
         const left = doc.createElement('div');
         left.style.cssText = 'display:flex;align-items:center;gap:6px';
-        const titleEl = doc.createElement('strong');
-        titleEl.style.fontSize = '13px';
-        titleEl.textContent = uiText('🐾 伴侣单聊', '🐾 Pet Bot');
+        chatTitleEl = doc.createElement('strong');
+        chatTitleEl.style.fontSize = '13px';
+        chatTitleEl.textContent = uiText('🐾 旺财', '🐾 Wangcai');
         chatMoodEl = doc.createElement('span');
         chatMoodEl.className = 'agy-pet-mood';
-        left.append(titleEl, chatMoodEl);
+        left.append(chatTitleEl, chatMoodEl);
         const right = doc.createElement('div');
         right.style.cssText = 'display:flex;align-items:center;gap:4px';
         const btnWins = doc.createElement('button');
@@ -597,7 +716,7 @@
         chatInputEl = doc.createElement('textarea');
         chatInputEl.className = 'agy-pet-input';
         chatInputEl.rows = 2;
-        chatInputEl.placeholder = uiText('直接和伴侣聊天，Enter 发送…', 'Chat with pet, Enter to send…');
+        chatInputEl.placeholder = uiText('跟旺财说点什么，Enter 发送…', 'Chat with Wangcai, Enter to send…');
         chatSendBtn = doc.createElement('button');
         chatSendBtn.type = 'button';
         chatSendBtn.className = 'agy-pet-mini-btn';
@@ -716,6 +835,19 @@
       return res;
     }
 
+    async function setNativeNotify(enabled) {
+      if (disposed) return { ok: false };
+      const res = await requestFn('petBot.setNativeNotify', { enabled: Boolean(enabled) });
+      if (res && typeof res === 'object' && typeof res.nativeAgentNotifyEnabled === 'boolean') {
+        cachedStatus = {
+          ...(cachedStatus || {}),
+          nativeAgentNotifyEnabled: res.nativeAgentNotifyEnabled,
+          nativeAgentNotifyAvailable: res.nativeAgentNotifyAvailable !== false
+        };
+      }
+      return res;
+    }
+
     function syncOptions() {
       if (disposed) return;
       if (!isActive()) {
@@ -733,9 +865,12 @@
 
     function renderSettingsSection(api) {
       if (disposed || !api || !api.h) return null;
-      const { R, h, t = s => s, text = uiText, settingsSection, Select, UP, TP, Uy } = api;
+      const { R, h, t = s => s, text = uiText, settingsSection, Select, UP, TP, Uy, XP } = api;
       const opts = api.options || getOptions();
       const clipFn = typeof api.writeClipboardText === 'function' ? api.writeClipboardText : writeClip;
+      const getCapabilities = typeof api.capabilities === 'function'
+        ? api.capabilities
+        : (typeof env.adapter?.capabilities === 'function' ? () => env.adapter.capabilities() : null);
       const useState = R?.useState;
       const useEffect = R?.useEffect;
 
@@ -743,18 +878,33 @@
       const [busyAction, setBusyAction] = useState ? useState('') : ['', () => {}];
       const [feedback, setFeedback] = useState ? useState('') : ['', () => {}];
       const [wsInput, setWsInput] = useState ? useState(() => String(opts.petWorkspaceDir || '')) : [String(opts.petWorkspaceDir || ''), () => {}];
+      const [modelInput, setModelInput] = useState ? useState(() => String(opts.petModel || 'flash')) : [String(opts.petModel || 'flash'), () => {}];
+      const [scaleInput, setScaleInput] = useState ? useState(() => normalizePetScale(opts.petScale, 1)) : [normalizePetScale(opts.petScale, 1), () => {}];
+      const initialActiveNotifyMode = opts.petNotifyMode && opts.petNotifyMode !== 'off' ? opts.petNotifyMode : 'card';
+      const [lastNotifyMode, setLastNotifyMode] = useState ? useState(() => initialActiveNotifyMode) : [initialActiveNotifyMode, () => {}];
 
       if (useEffect) {
         useEffect(() => {
           setWsInput(String(opts.petWorkspaceDir || ''));
         }, [opts.petWorkspaceDir]);
         useEffect(() => {
+          setModelInput(String(opts.petModel || 'flash'));
+        }, [opts.petModel]);
+        useEffect(() => {
+          setScaleInput(normalizePetScale(opts.petScale, 1));
+        }, [opts.petScale]);
+        useEffect(() => {
+          if (opts.petNotifyMode && opts.petNotifyMode !== 'off') {
+            setLastNotifyMode(opts.petNotifyMode);
+          }
+        }, [opts.petNotifyMode]);
+        useEffect(() => {
           let cancelled = false;
           void fetchStatus().then(res => {
             if (!cancelled && res) setStatus(res);
           }).catch(() => {});
           return () => { cancelled = true; };
-        }, [opts.petBotEnabled, opts.petVisible, opts.petNotifyMode, opts.petWorkspaceDir]);
+        }, [opts.petBotEnabled, opts.petVisible, opts.petScale, opts.petNotifyMode, opts.petModel, opts.petWorkspaceDir]);
       }
 
       const runAction = async (key, fn, okMsg) => {
@@ -794,19 +944,38 @@
         }, label);
       };
 
-      const toggle = api.toggle || ((key, label, description) => h(UP, {
+      const renderSwitch = (key, label, description, checked, onToggle, { disabled = false } = {}) => h(UP, {
         key,
         label: t(label),
         description,
+        descriptionId: description ? `agy-setting-description-${key}` : undefined,
         'data-testid': `agy-setting-row-${key}`,
-        rightElement: h('input', {
-          type: 'checkbox',
-          checked: Boolean(opts[key]),
-          onChange: ev => { void changeFn({ [key]: Boolean(ev?.target?.checked) }); },
-          'aria-label': t(label),
-          'data-testid': `agy-setting-${key}`
-        })
-      }));
+        rightElement: XP
+          ? h(XP, {
+              checked: Boolean(checked),
+              disabled: Boolean(disabled),
+              onCheckedChange: val => { void onToggle(Boolean(val)); },
+              'aria-label': t(label),
+              'aria-describedby': description ? `agy-setting-description-${key}` : undefined,
+              'data-testid': `agy-setting-${key}`
+            })
+          : h('input', {
+              type: 'checkbox',
+              checked: Boolean(checked),
+              disabled: Boolean(disabled),
+              onChange: ev => { void onToggle(Boolean(ev?.target?.checked)); },
+              'aria-label': t(label),
+              'data-testid': `agy-setting-${key}`
+            })
+      });
+
+      const toggle = api.toggle || ((key, label, description) => renderSwitch(
+        key,
+        label,
+        description,
+        Boolean(opts[key]),
+        val => changeFn({ [key]: val })
+      ));
 
       const running = Boolean(status?.running);
       const bridgeUrl = status?.chatUrl || status?.url || '';
@@ -896,6 +1065,42 @@
       );
 
       const quietItems = QUIET_TIMES.map(v => [v, v || text('关闭勿扰', 'Off')]);
+      const petNotifyEnabled = (opts.petNotifyMode || 'card') !== 'off';
+      const nativeNotifyAvailable = status ? status.nativeAgentNotifyAvailable !== false : true;
+      const nativeNotifyEnabled = typeof status?.nativeAgentNotifyEnabled === 'boolean' ? status.nativeAgentNotifyEnabled : true;
+      const bothNotifyOn = Boolean(opts.petBotEnabled && petNotifyEnabled && nativeNotifyEnabled);
+      const currentPetModel = String(opts.petModel || 'flash').trim() || 'flash';
+      const modelOptions = (() => {
+        const items = [
+          ['auto', text('跟随客户端默认 (auto)', 'Client default (auto)')],
+          ['flash_lite', text('Flash Lite (极速低耗)', 'Flash Lite (fastest)')],
+          ['flash', text('Flash (快速低耗，推荐)', 'Flash (fast & light)')],
+          ['pro', text('Pro (深度推理)', 'Pro (deep reasoning)')]
+        ];
+        const seen = new Set(items.map(([k]) => k.toLowerCase()));
+        const rawCatalog = [
+          ...(Array.isArray(getCapabilities?.()?.models) ? getCapabilities().models : []),
+          ...(Array.isArray(status?.models) ? status.models : [])
+        ];
+        for (const entry of rawCatalog) {
+          if (!entry) continue;
+          const id = typeof entry === 'string'
+            ? entry.trim()
+            : String(entry.modelId || entry.id || entry.label || '').trim();
+          const label = typeof entry === 'string'
+            ? entry.trim()
+            : String(entry.label || entry.displayName || entry.modelId || entry.id || '').trim();
+          if (!id) continue;
+          const key = id.toLowerCase();
+          if (seen.has(key)) continue;
+          seen.add(key);
+          items.push([id, label || id]);
+        }
+        if (!seen.has(currentPetModel.toLowerCase())) {
+          items.push([currentPetModel, `${currentPetModel} (${text('自定义', 'Custom')})`]);
+        }
+        return items;
+      })();
       const rows = [
         toggle(
           'petBotEnabled',
@@ -908,38 +1113,142 @@
           text('隐藏时立即暂停 WebGL 渲染并卸载视图，保证后台 0 GPU 占用，同时独立对话框与通知照常工作。', 'Pauses WebGL rendering and unloads the pet view when hidden for 0 GPU usage while chat & notifications keep working.')
         ),
         h(UP, {
+          key: 'petScale',
+          label: text('3D 宠物大小', '3D pet size'),
+          description: text('调节桌面像素小狗的显示比例（60% 至 140%），也可在桌宠右键菜单中随时缩放。', 'Adjust desktop puppy scale (60% to 140%), also adjustable from the pet context menu.'),
+          'data-testid': 'agy-setting-row-petScale',
+          rightElement: h('div', { style: { display: 'flex', alignItems: 'center', gap: 6 } },
+            renderBtn(
+              '-',
+              () => {
+                const next = normalizePetScale(scaleInput - PET_SCALE_STEP, 1);
+                setScaleInput(next);
+                void changeFn({ petScale: next });
+              },
+              { testId: 'agy-pet-scale-down', disabled: scaleInput <= PET_SCALE_MIN + 0.001 }
+            ),
+            h('input', {
+              type: 'range',
+              min: PET_SCALE_MIN,
+              max: PET_SCALE_MAX,
+              step: 0.05,
+              value: scaleInput,
+              'aria-label': text('3D 宠物大小', '3D pet size'),
+              'data-testid': 'agy-pet-scale-slider',
+              style: { width: 112, cursor: 'pointer' },
+              onChange: ev => {
+                const next = normalizePetScale(ev?.target?.value, 1);
+                setScaleInput(next);
+                void changeFn({ petScale: next });
+              }
+            }),
+            renderBtn(
+              '+',
+              () => {
+                const next = normalizePetScale(scaleInput + PET_SCALE_STEP, 1);
+                setScaleInput(next);
+                void changeFn({ petScale: next });
+              },
+              { testId: 'agy-pet-scale-up', disabled: scaleInput >= PET_SCALE_MAX - 0.001 }
+            ),
+            renderBtn(
+              `${Math.round(scaleInput * 100)}%`,
+              () => {
+                setScaleInput(1);
+                void changeFn({ petScale: 1 });
+              },
+              { testId: 'agy-pet-scale-value' }
+            )
+          )
+        }),
+        renderSwitch(
+          'petNotifyEnabled',
+          text('启用宠物提醒', 'Enable pet notifications'),
+          bothNotifyOn
+            ? text('开启后，3D 宠物会在任务等待确认、出错或完成时主动推送提醒；当前与 Antigravity 原生通知同时开启，可能重复弹窗，可关闭下方原生通知。', 'Show pet alerts for waiting, failed, or completed tasks. Both pet and native Antigravity notifications are enabled; turn off native alerts below to avoid duplicate popups.')
+            : text('开启后，3D 宠物会在任务等待确认、出错或完成时主动推送提醒；关闭即静音，与托盘及对话框通知开关实时同步。', 'Show pet alerts for waiting, failed, or completed tasks; turning off mutes alerts in sync with tray and chat controls.'),
+          petNotifyEnabled,
+          next => {
+            if (next) {
+              const targetMode = lastNotifyMode && lastNotifyMode !== 'off' ? lastNotifyMode : 'card';
+              return changeFn({ petNotifyMode: targetMode });
+            }
+            if (opts.petNotifyMode && opts.petNotifyMode !== 'off') setLastNotifyMode(opts.petNotifyMode);
+            return changeFn({ petNotifyMode: 'off' });
+          }
+        ),
+        petNotifyEnabled && h(UP, {
           key: 'petNotifyMode',
-          label: text('主动提醒方式', 'Notification mode'),
-          description: text('桌面浮卡由独立透明通知窗承接；系统通知使用 OS 原生横幅；关闭则静音。', 'Card uses the bottom-right overlay; System uses native OS notifications; Off mutes alerts.'),
+          label: text('宠物提醒方式', 'Pet notification style'),
+          description: text('桌面浮卡由独立透明通知窗承接；系统通知使用 OS 原生横幅。', 'Card uses the bottom-right overlay; System uses native OS notifications.'),
           'data-testid': 'agy-setting-row-petNotifyMode',
           rightElement: h(Select, {
-            value: opts.petNotifyMode || 'card',
-            onChange: petNotifyMode => { void changeFn({ petNotifyMode }); },
-            label: text('主动提醒方式', 'Notification mode'),
+            value: opts.petNotifyMode === 'system' ? 'system' : 'card',
+            onChange: petNotifyMode => {
+              if (petNotifyMode && petNotifyMode !== 'off') setLastNotifyMode(petNotifyMode);
+              void changeFn({ petNotifyMode });
+            },
+            label: text('宠物提醒方式', 'Pet notification style'),
             testId: 'agy-pet-notify-mode',
             items: [
               ['card', text('桌面右下角浮卡', 'Bottom-right card')],
-              ['system', text('系统原生通知', 'System notification')],
-              ['off', text('静音关闭', 'Muted (off)')]
+              ['system', text('系统原生通知', 'System notification')]
             ]
           })
         }),
+        renderSwitch(
+          'nativeAgentNotifyEnabled',
+          text('Antigravity 原生智能体通知', 'Antigravity native agent notifications'),
+          !nativeNotifyAvailable
+            ? text('当前环境未检测到 ~/.gemini/config/config.json，无法直接切换。', '~/.gemini/config/config.json is unavailable in this environment.')
+            : text('同步读写 ~/.gemini/config/config.json 中的 userSettings.enableNotificationsForSpecialEvents；开启宠物提醒时建议关闭此项，避免屏幕右下角重复弹窗。', 'Syncs userSettings.enableNotificationsForSpecialEvents in ~/.gemini/config/config.json; disable when using pet notifications to avoid duplicate popups.'),
+          nativeNotifyEnabled,
+          next => runAction(
+            'nativeNotify',
+            () => setNativeNotify(next),
+            next
+              ? text('已开启 Antigravity 原生智能体通知', 'Enabled Antigravity native agent notifications')
+              : text('已关闭 Antigravity 原生智能体通知', 'Disabled Antigravity native agent notifications')
+          ),
+          { disabled: !nativeNotifyAvailable || Boolean(busyAction) }
+        ),
         h(UP, {
           key: 'petModel',
-          label: text('伴侣默认模型', 'Companion default model'),
-          description: text('用于 3D 伴侣独立对话的默认模型偏好（优先推荐轻量快速模型）。', 'Preferred model alias for the dedicated pet conversation (fast lightweight models recommended).'),
+          label: text('伴侣对话模型', 'Companion chat model'),
+          description: text('从 Antigravity 可用模型列表中选择，或输入自定义模型 ID；切换后下一条宠物对话自动生效。', 'Pick from Antigravity models or enter a custom model ID; takes effect on the next pet message.'),
           'data-testid': 'agy-setting-row-petModel',
-          rightElement: h(Select, {
-            value: opts.petModel || 'flash',
-            onChange: petModel => { void changeFn({ petModel }); },
-            label: text('伴侣默认模型', 'Companion default model'),
-            testId: 'agy-pet-model',
-            items: [
-              ['flash', text('Flash (快速低耗)', 'Flash (fast & light)')],
-              ['pro', text('Pro (深度推理)', 'Pro (deep reasoning)')],
-              ['auto', text('跟随客户端默认', 'Client default (auto)')]
-            ]
-          })
+          rightElement: h('div', { style: { display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 6 } },
+            h(Select, {
+              value: currentPetModel,
+              onChange: petModel => {
+                const next = String(petModel || 'flash').trim() || 'flash';
+                setModelInput(next);
+                void runAction('saveModel', () => changeFn({ petModel: next }), text(`已切换伴侣模型：${next}`, `Switched companion model: ${next}`));
+              },
+              label: text('伴侣对话模型', 'Companion chat model'),
+              testId: 'agy-pet-model',
+              items: modelOptions
+            }),
+            h('div', { style: { display: 'flex', alignItems: 'center', gap: 6 } },
+              h('input', {
+                type: 'text',
+                value: modelInput,
+                placeholder: text('自定义模型 ID，如 gemini-2.5-flash', 'Custom model ID'),
+                'aria-label': text('自定义伴侣模型 ID', 'Custom companion model ID'),
+                'data-testid': 'agy-pet-model-input',
+                style: { width: 190, padding: '4px 8px', fontSize: 12 },
+                onChange: ev => setModelInput(String(ev?.target?.value ?? ''))
+              }),
+              renderBtn(
+                text('应用', 'Apply'),
+                () => {
+                  const next = String(modelInput || '').trim() || 'flash';
+                  void runAction('saveModel', () => changeFn({ petModel: next }), text(`已切换伴侣模型：${next}`, `Switched companion model: ${next}`));
+                },
+                { testId: 'agy-pet-save-model', disabled: Boolean(busyAction) }
+              )
+            )
+          )
         }),
         h(UP, {
           key: 'petMaxProactivePerDay',
@@ -990,7 +1299,7 @@
           label: text('宠物独立工作区目录', 'Pet workspace folder'),
           description: status?.workspaceDir
             ? text(`当前路径：${status.workspaceDir}`, `Current: ${status.workspaceDir}`)
-            : text('留空使用默认目录（plugin_data/agy-max/pet-workspace），内含 BOT.md / MEMORY.md / WATCH.md。', 'Leave blank for default (plugin_data/agy-max/pet-workspace) storing BOT.md, MEMORY.md, and WATCH.md.'),
+            : text('留空使用默认目录（plugin_data/agy-max/pet-workspace），内含 BOT.md / SOUL.md / STYLE.md / SELF.md / MEMORY.md / WATCH.md。', 'Leave blank for default (plugin_data/agy-max/pet-workspace) storing BOT.md, SOUL.md, STYLE.md, SELF.md, MEMORY.md, and WATCH.md.'),
           'data-testid': 'agy-setting-row-petWorkspaceDir',
           rightElement: h('div', { style: { display: 'flex', alignItems: 'center', gap: 6 } },
             h('input', {
@@ -1011,7 +1320,7 @@
         })
       ];
 
-      const body = h(R?.Fragment || 'div', null, sshNotice, statusBanner, h(TP, null, ...rows));
+      const body = h(R?.Fragment || 'div', null, sshNotice, statusBanner, h(TP, null, ...rows.filter(Boolean)));
       return typeof settingsSection === 'function'
         ? settingsSection(text('3D 桌面伴侣 Bot', '3D Desktop Companion Bot'), body)
         : body;
@@ -1031,6 +1340,7 @@
       syncWorkspace,
       revealWorkspace,
       testNotify,
+      setNativeNotify,
       fetchStatus,
       syncOptions,
       dispose

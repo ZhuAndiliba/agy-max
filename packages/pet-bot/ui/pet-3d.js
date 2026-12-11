@@ -6,14 +6,15 @@
   // =========================================================================
 
   const VALID_STATES = Object.freeze(['idle', 'working', 'thinking', 'waiting', 'alert', 'happy']);
-  const VALID_SKINS = Object.freeze(['dog', 'fox']);
-  const DEFAULT_SKIN = 'dog';
+  const MIN_PET_SCALE = 0.6;
+  const MAX_PET_SCALE = 1.4;
+  const DEFAULT_PET_SCALE = 1.0;
+  const PET_SCALE_STEP = 0.1;
 
-  function normalizePetSkin(input) {
-    const raw = String(input || '').trim().toLowerCase();
-    if (raw === 'fox' || raw === 'spirit' || raw === 'spirit-fox' || raw === '灵狐') return 'fox';
-    if (raw === 'dog' || raw === 'puppy' || raw === 'shiba' || raw === 'voxel' || raw === 'pixel' || raw === '像素小狗') return 'dog';
-    return DEFAULT_SKIN;
+  function normalizePetScale(input, fallback = DEFAULT_PET_SCALE) {
+    const n = Number(input);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.round(Math.max(MIN_PET_SCALE, Math.min(MAX_PET_SCALE, n)) * 100) / 100;
   }
 
   const STATE_META = Object.freeze({
@@ -318,58 +319,6 @@
     };
   }
 
-  function createConeGeometry(radius = 0.5, height = 1, segments = 8) {
-    const positions = [];
-    const normals = [];
-    const indices = [];
-    const slope = radius / Math.max(height, 0.001);
-
-    // Side faces (faceted low-poly charm)
-    for (let i = 0; i < segments; i++) {
-      const a0 = (i / segments) * Math.PI * 2;
-      const a1 = ((i + 1) / segments) * Math.PI * 2;
-      const am = (a0 + a1) * 0.5;
-      const nx = Math.cos(am);
-      const nz = Math.sin(am);
-      const nLen = Math.hypot(nx, slope, nz) || 1;
-      const fnx = nx / nLen;
-      const fny = slope / nLen;
-      const fnz = nz / nLen;
-
-      const baseIdx = positions.length / 3;
-      // Tip
-      positions.push(0, height * 0.65, 0);
-      normals.push(fnx, fny, fnz);
-      // Base 1
-      positions.push(Math.cos(a1) * radius, -height * 0.35, Math.sin(a1) * radius);
-      normals.push(fnx, fny, fnz);
-      // Base 0
-      positions.push(Math.cos(a0) * radius, -height * 0.35, Math.sin(a0) * radius);
-      normals.push(fnx, fny, fnz);
-
-      indices.push(baseIdx, baseIdx + 1, baseIdx + 2);
-    }
-
-    // Bottom cap
-    const centerIdx = positions.length / 3;
-    positions.push(0, -height * 0.35, 0);
-    normals.push(0, -1, 0);
-    for (let i = 0; i <= segments; i++) {
-      const a = (i / segments) * Math.PI * 2;
-      positions.push(Math.cos(a) * radius, -height * 0.35, Math.sin(a) * radius);
-      normals.push(0, -1, 0);
-    }
-    for (let i = 0; i < segments; i++) {
-      indices.push(centerIdx, centerIdx + 1 + i, centerIdx + 2 + i);
-    }
-
-    return {
-      positions: new Float32Array(positions),
-      normals: new Float32Array(normals),
-      indices: new Uint16Array(indices),
-    };
-  }
-
   function createTorusGeometry(majorR = 0.6, minorR = 0.055, majorSegs = 22, minorSegs = 8) {
     const positions = [];
     const normals = [];
@@ -538,560 +487,764 @@
 
   function buildPetMeshes() {
     return {
-      head: createSphereGeometry(0.68, 10, 14, 1.12, 0.96, 1.0),
-      snout: createSphereGeometry(0.24, 7, 10, 1.18, 0.74, 1.08),
-      cheek: createSphereGeometry(0.23, 6, 8, 1.22, 0.76, 0.72),
-      nose: createSphereGeometry(0.075, 6, 8, 1.25, 0.85, 0.85),
-      earOuter: createConeGeometry(0.28, 0.76, 6),
-      earInner: createConeGeometry(0.16, 0.54, 5),
-      earTip: createConeGeometry(0.11, 0.25, 6),
-      eye: createSphereGeometry(0.115, 7, 10, 0.88, 1.12, 0.65),
-      catchlight: createSphereGeometry(0.036, 5, 6, 1, 1, 1),
-      blush: createSphereGeometry(0.085, 5, 7, 1.4, 0.62, 0.45),
-      body: createSphereGeometry(0.56, 10, 12, 0.94, 1.06, 0.88),
-      collar: createTorusGeometry(0.42, 0.095, 18, 8),
-      gem: createOctahedronGeometry(0.14),
-      paw: createSphereGeometry(0.175, 7, 10, 0.92, 1.16, 0.92),
-      foot: createSphereGeometry(0.18, 7, 10, 1.15, 0.68, 1.28),
-      tailBase: createSphereGeometry(0.26, 7, 10, 0.9, 0.95, 1.35),
-      tailMid: createSphereGeometry(0.30, 8, 10, 0.92, 1.0, 1.38),
-      tailTip: createConeGeometry(0.22, 0.56, 7),
-      halo: createTorusGeometry(0.54, 0.042, 24, 8),
-      ring: createTorusGeometry(0.92, 0.035, 28, 8),
-      orb: createSphereGeometry(0.10, 7, 10, 1, 1, 1),
-      sparkle: createOctahedronGeometry(0.11),
-      holoDeck: createBoxGeometry(1.06, 0.045, 0.48),
-      holoKey: createBoxGeometry(0.16, 0.035, 0.11),
       voxelBox: createBoxGeometry(1, 1, 1),
       voxelPyramid: createPyramidGeometry(1, 1, 1),
       shadow: createDiscGeometry(0.76, 20),
+      holoDeck: createBoxGeometry(1.06, 0.045, 0.48),
+      holoKey: createBoxGeometry(0.16, 0.035, 0.11),
+      orb: createSphereGeometry(0.10, 7, 10, 1, 1, 1),
+      ring: createTorusGeometry(0.92, 0.035, 28, 8),
+      sparkle: createOctahedronGeometry(0.11),
     };
   }
 
   // =========================================================================
-  // 4. Articulated Pose & Draw-List Evaluation (Pure Function)
+  // 4. Articulated Voxel Shiba Pose & Draw-List Evaluation (Pure Function)
   // =========================================================================
 
-  function evaluatePetScene(stateName, tSec, { lookX = 0, lookY = 0, blink = 1, dragTiltX = 0, skin = DEFAULT_SKIN } = {}) {
+  function clampNum(v, lo, hi) {
+    return Math.max(lo, Math.min(hi, v));
+  }
+
+  function lerpNum(a, b, t) {
+    return a + (b - a) * t;
+  }
+
+  function easeOutCubic(t) {
+    const c = clampNum(t, 0, 1);
+    return 1 - Math.pow(1 - c, 3);
+  }
+
+  function strikeCurve(phase) {
+    const s = Math.sin(phase);
+    return s > 0 ? Math.pow(s, 2.2) : 0;
+  }
+
+  function computePuppyPose(stateName, tSec, {
+    lookX = 0,
+    lookY = 0,
+    dragTiltX = 0,
+    dragTiltY = 0,
+    hoverBoost = 0,
+    patBoost = 0,
+    dragging = false,
+  } = {}) {
     const state = normalizePetState(stateName);
-    const activeSkin = normalizePetSkin(skin);
+    const hover = clampNum(Number(hoverBoost) || 0, 0, 1);
+    const pat = clampNum(Number(patBoost) || 0, 0, 1);
+
+    // Gentle organic chest breathing baseline
+    const breath = Math.sin(tSec * 2.3);
+    let rootX = 0;
+    let rootY = Math.sin(tSec * 2.3 - 0.35) * 0.028;
+    let rootYaw = Math.sin(tSec * 0.75) * 0.10 + lookX * 0.24 + dragTiltX * 0.18;
+    let rootPitch = lookY * 0.10 + dragTiltY * 0.08;
+    let rootRoll = Math.sin(tSec * 1.05) * 0.022 - dragTiltX * 0.14;
+
+    let bodyScaleX = 1 + breath * 0.024;
+    let bodyScaleY = 1 - breath * 0.020;
+    let bodyScaleZ = 1 + breath * 0.022;
+
+    let headPitch = Math.sin(tSec * 1.9) * 0.035 + lookY * 0.24;
+    let headYaw = Math.sin(tSec * 0.62) * 0.12 + lookX * 0.34;
+    let headRoll = Math.sin(tSec * 1.15) * 0.028;
+
+    let earLTilt = 0.18 + Math.sin(tSec * 1.7) * 0.028;
+    let earRTilt = -0.18 - Math.sin(tSec * 1.7 + 0.9) * 0.028;
+    let earLPitch = 0.08;
+    let earRPitch = 0.08;
+
+    const restPawBob = breath * 0.008;
+    let pawL = { x: -0.45, y: -0.44 + restPawBob, z: 0.23, rx: 0.26, ry: 0.12, rz: 0.16 };
+    let pawR = { x: 0.45, y: -0.44 + restPawBob, z: 0.23, rx: 0.26, ry: -0.12, rz: -0.16 };
+    let footLiftL = 0;
+    let footLiftR = 0;
+
+    let tailSpeed = 2.6 + hover * 3.8;
+    let tailAmp = 0.32 + hover * 0.20;
+    let tailPitch = 0.46;
+    let tailPhase = tSec * tailSpeed;
+
+    let browLY = 0;
+    let browRY = 0;
+    let browLRoll = 0;
+    let browRRoll = 0;
+    let blushBoost = 1.0 + hover * 0.14;
+    let tongueOut = hover > 0.55 ? (hover - 0.55) / 0.45 : 0;
+    let tongueBob = Math.sin(tSec * 11.0) * 0.012;
+    let eyeMode = 0; // 0: normal, 1: happy ^ ^, 2: alert wide, 3: focused/thinking
+    let mouthStyle = 0; // 0: cute line, 1: joyful smile, 2: surprised 'o'
+    let keyHitL = 0;
+    let keyHitR = 0;
+
+    if (state === 'idle') {
+      // Curious periodic head-tilt & look-around every ~7.2s
+      const cycleLen = 7.2;
+      const cycleIdx = Math.floor(tSec / cycleLen);
+      const cyclePos = tSec % cycleLen;
+      if (cyclePos > 1.2 && cyclePos < 3.4) {
+        const p = (cyclePos - 1.2) / 2.2;
+        const env = Math.sin(p * Math.PI);
+        const dir = cycleIdx % 2 === 0 ? 1 : -1;
+        headRoll += dir * env * 0.21;
+        headPitch -= env * 0.055;
+        headYaw += dir * env * 0.12;
+        if (dir > 0) {
+          earLTilt -= env * 0.08;
+          earLPitch += env * 0.08;
+        } else {
+          earRTilt += env * 0.08;
+          earRPitch += env * 0.08;
+        }
+        browLY += env * 0.016;
+        browRY += env * 0.016;
+      }
+      // Natural alternating independent ear twitches
+      const rTwitch = tSec % 4.4;
+      if (rTwitch < 0.22) {
+        earRTilt -= Math.sin((rTwitch / 0.22) * Math.PI) * 0.22;
+      }
+      const lTwitch = (tSec + 2.3) % 6.1;
+      if (lTwitch < 0.22) {
+        earLTilt += Math.sin((lTwitch / 0.22) * Math.PI) * 0.19;
+      }
+    } else if (state === 'working') {
+      // Focused eager coder leaning forward and tapping mini keyboard rhythmically
+      rootPitch = 0.08 + lookY * 0.05;
+      rootY = Math.sin(tSec * 5.6) * 0.026;
+      bodyScaleY = 1 - Math.sin(tSec * 11.2) * 0.018;
+      bodyScaleX = 1 + Math.sin(tSec * 11.2) * 0.014;
+      headPitch = 0.16 + Math.sin(tSec * 7.2) * 0.045 + lookY * 0.08;
+      headYaw = Math.sin(tSec * 2.8) * 0.16 + lookX * 0.15;
+      headRoll = Math.sin(tSec * 2.8) * 0.04;
+      earLPitch = 0.24 + Math.sin(tSec * 11.2) * 0.03;
+      earRPitch = 0.24 + Math.sin(tSec * 11.2 + Math.PI) * 0.03;
+      earLTilt = 0.14;
+      earRTilt = -0.14;
+
+      keyHitL = strikeCurve(tSec * 11.5);
+      keyHitR = strikeCurve(tSec * 11.5 + Math.PI);
+      const scanX = Math.sin(tSec * 2.8) * 0.06;
+      pawL = {
+        x: -0.27 + scanX,
+        y: -0.37 - keyHitL * 0.11,
+        z: 0.48 + keyHitL * 0.05,
+        rx: -0.36 - keyHitL * 0.48,
+        ry: 0.08,
+        rz: 0.06,
+      };
+      pawR = {
+        x: 0.27 + scanX,
+        y: -0.37 - keyHitR * 0.11,
+        z: 0.48 + keyHitR * 0.05,
+        rx: -0.36 - keyHitR * 0.48,
+        ry: -0.08,
+        rz: -0.06,
+      };
+      tailSpeed = 5.4;
+      tailAmp = 0.30;
+      tailPhase = tSec * tailSpeed;
+      browLY = -0.014;
+      browRY = -0.014;
+      browLRoll = -0.14;
+      browRRoll = 0.14;
+    } else if (state === 'thinking') {
+      // Classic Shiba head tilt, asymmetric ears & brows, paw gently tapping chin
+      rootY = Math.sin(tSec * 1.9) * 0.030;
+      headRoll = 0.24 + Math.sin(tSec * 1.15) * 0.055;
+      headPitch = -0.09 + Math.sin(tSec * 1.5) * 0.035 + lookY * 0.12;
+      headYaw = -0.14 + Math.sin(tSec * 0.85) * 0.11 + lookX * 0.18;
+      earLTilt = 0.09;
+      earLPitch = 0.16;
+      earRTilt = -0.36 - Math.sin(tSec * 1.4) * 0.04;
+      earRPitch = -0.06;
+      const chinTap = Math.sin(tSec * 3.8) * 0.032;
+      pawR = {
+        x: 0.25,
+        y: -0.17 + chinTap,
+        z: 0.46,
+        rx: -0.88 + chinTap * 1.8,
+        ry: -0.24,
+        rz: -0.34,
+      };
+      pawL = { x: -0.44, y: -0.46, z: 0.22, rx: 0.28, ry: 0.10, rz: 0.18 };
+      tailSpeed = 1.7;
+      tailAmp = 0.22;
+      tailPhase = tSec * tailSpeed;
+      browLY = 0.036;
+      browRY = -0.010;
+      browLRoll = 0.10;
+      browRRoll = -0.12;
+      eyeMode = 3;
+    } else if (state === 'waiting') {
+      // Elastic anticipation hops + enthusiastic waving paw + cute panting tongue
+      const phase = tSec * 5.4;
+      const s = Math.sin(phase);
+      const hop = s >= 0 ? Math.pow(s, 0.80) * 0.20 : 0;
+      const stretch = s >= 0 ? s * 0.085 : s * 0.080;
+      rootY = hop - (s < 0 ? -s * 0.035 : 0);
+      bodyScaleY = 1 + stretch;
+      bodyScaleX = 1 - stretch * 0.55;
+      bodyScaleZ = 1 - stretch * 0.45;
+      headPitch = -0.06 + hop * 0.18 + lookY * 0.14;
+      headRoll = Math.sin(phase * 0.5) * 0.06;
+      const earFlop = Math.sin(phase - 0.65) * 0.14;
+      earLTilt = 0.18 + earFlop;
+      earRTilt = -0.18 - earFlop;
+      earLPitch = 0.06 - earFlop * 0.4;
+      earRPitch = 0.06 - earFlop * 0.4;
+      const wave = Math.sin(tSec * 11.2) * 0.36;
+      pawR = {
+        x: 0.54,
+        y: -0.13 + hop * 0.24,
+        z: 0.28,
+        rx: -0.32,
+        ry: -0.10,
+        rz: -1.06 + wave,
+      };
+      pawL = {
+        x: -0.46,
+        y: -0.38 + hop * 0.18,
+        z: 0.24,
+        rx: 0.18,
+        ry: 0.10,
+        rz: 0.24,
+      };
+      tailSpeed = 7.8;
+      tailAmp = 0.52;
+      tailPhase = tSec * tailSpeed;
+      browLY = 0.028;
+      browRY = 0.028;
+      browLRoll = 0.08;
+      browRRoll = -0.08;
+      blushBoost = 1.18;
+      tongueOut = 1;
+      tongueBob = Math.sin(tSec * 13.0) * 0.018;
+      mouthStyle = 1;
+    } else if (state === 'alert') {
+      // Crisp startled jump + taut quiver + rigid perked ears + wide eyes
+      const pop = Math.abs(Math.sin(tSec * 9.5)) * 0.075;
+      rootX = Math.sin(tSec * 30.0) * 0.042;
+      rootY = pop;
+      bodyScaleY = 1.05 + pop * 0.35;
+      bodyScaleX = 0.96;
+      bodyScaleZ = 0.97;
+      headPitch = -0.11;
+      headYaw = Math.sin(tSec * 15.0) * 0.05;
+      const earQuiver = Math.sin(tSec * 32.0) * 0.03;
+      earLTilt = 0.04 + earQuiver;
+      earRTilt = -0.04 - earQuiver;
+      earLPitch = -0.14;
+      earRPitch = -0.14;
+      pawL = { x: -0.48, y: -0.22 + pop * 0.4, z: 0.36, rx: -0.62, ry: 0.18, rz: 0.42 };
+      pawR = { x: 0.48, y: -0.22 + pop * 0.4, z: 0.36, rx: -0.62, ry: -0.18, rz: -0.42 };
+      tailSpeed = 15.0;
+      tailAmp = 0.18;
+      tailPitch = 0.72;
+      tailPhase = tSec * tailSpeed;
+      browLY = 0.052;
+      browRY = 0.052;
+      browLRoll = 0.16;
+      browRRoll = -0.16;
+      eyeMode = 2;
+      mouthStyle = 2;
+    } else if (state === 'happy') {
+      // Elastic joyful leaps + playful shimmy + ^ ^ smiling eyes + alternating paw cheer
+      const phase = tSec * 6.4;
+      const s = Math.sin(phase);
+      const hop = s >= 0 ? Math.pow(s, 0.76) * 0.27 : 0;
+      const stretch = s >= 0 ? s * 0.11 : s * 0.10;
+      rootY = hop - (s < 0 ? -s * 0.04 : 0);
+      rootYaw = Math.sin(tSec * 3.2) * 0.36 + lookX * 0.18;
+      bodyScaleY = 1 + stretch;
+      bodyScaleX = 1 - stretch * 0.58;
+      bodyScaleZ = 1 - stretch * 0.48;
+      headRoll = Math.sin(phase) * 0.14;
+      headPitch = -0.06 + hop * 0.16;
+      const earBounce = Math.sin(phase - 0.5) * 0.16;
+      earLTilt = 0.14 + earBounce;
+      earRTilt = -0.14 - earBounce;
+      earLPitch = 0.04 - earBounce * 0.35;
+      earRPitch = 0.04 - earBounce * 0.35;
+      const cheerL = Math.sin(phase) * 0.09;
+      const cheerR = Math.sin(phase + Math.PI) * 0.09;
+      pawL = {
+        x: -0.52,
+        y: -0.16 + Math.max(0, cheerL) + hop * 0.24,
+        z: 0.24,
+        rx: -0.35,
+        ry: 0.14,
+        rz: 0.90 + cheerL * 1.4,
+      };
+      pawR = {
+        x: 0.52,
+        y: -0.16 + Math.max(0, cheerR) + hop * 0.24,
+        z: 0.24,
+        rx: -0.35,
+        ry: -0.14,
+        rz: -0.90 - cheerR * 1.4,
+      };
+      footLiftL = hop * 0.14 + Math.max(0, cheerL) * 0.3;
+      footLiftR = hop * 0.14 + Math.max(0, cheerR) * 0.3;
+      tailSpeed = 11.5;
+      tailAmp = 0.62;
+      tailPitch = 0.54;
+      tailPhase = tSec * tailSpeed;
+      browLY = 0.036;
+      browRY = 0.036;
+      browLRoll = 0.10;
+      browRRoll = -0.10;
+      blushBoost = 1.24;
+      tongueOut = 1;
+      tongueBob = Math.sin(tSec * 14.0) * 0.018;
+      eyeMode = 1;
+      mouthStyle = 1;
+    }
+
+    // Hover perk-up modulation (subtle friendly alertness when pointer hovers puppy)
+    if (hover > 0.01 && state !== 'alert') {
+      earLPitch += hover * 0.09;
+      earRPitch += hover * 0.09;
+      earLTilt -= hover * 0.04;
+      earRTilt += hover * 0.04;
+      headPitch -= hover * 0.04;
+      rootY += Math.abs(Math.sin(tSec * 5.2)) * 0.025 * hover;
+    }
+
+    // Click / pat damped elastic squish-and-pop reaction
+    if (pat > 0.01) {
+      const spring = Math.sin(pat * Math.PI * 2.5) * pat;
+      bodyScaleY += spring * 0.16;
+      bodyScaleX -= spring * 0.12;
+      bodyScaleZ -= spring * 0.10;
+      rootY += Math.max(0, spring) * 0.12;
+      blushBoost = Math.max(blushBoost, 1.0 + pat * 0.26);
+      if (pat > 0.35 && state !== 'alert') {
+        eyeMode = 1;
+        tongueOut = Math.max(tongueOut, pat);
+        mouthStyle = 1;
+      }
+    }
+
+    // Dragged pickup physics: feet dangle gently, paws relax outward
+    if (dragging) {
+      footLiftL -= 0.06;
+      footLiftR -= 0.06;
+      pawL.y -= 0.04;
+      pawR.y -= 0.04;
+      pawL.rz += dragTiltX * 0.18;
+      pawR.rz += dragTiltX * 0.18;
+    }
+
+    const tailSwingBase = Math.sin(tailPhase) * tailAmp;
+    const tailSwingMid = Math.sin(tailPhase - 0.52) * tailAmp * 0.86;
+    const tailSwingTip = Math.sin(tailPhase - 1.04) * tailAmp * 0.72;
+    const bellSwing = -rootRoll * 1.4 - tailSwingBase * 0.18 + Math.sin(tSec * 3.1) * 0.08;
+
+    return {
+      rootX,
+      rootY,
+      rootYaw,
+      rootPitch,
+      rootRoll,
+      bodyScaleX,
+      bodyScaleY,
+      bodyScaleZ,
+      headPitch,
+      headYaw,
+      headRoll,
+      earLTilt,
+      earRTilt,
+      earLPitch,
+      earRPitch,
+      pawL,
+      pawR,
+      footLiftL,
+      footLiftR,
+      tailSwingBase,
+      tailSwingMid,
+      tailSwingTip,
+      tailPitch,
+      browLY,
+      browRY,
+      browLRoll,
+      browRRoll,
+      blushBoost,
+      tongueOut,
+      tongueBob,
+      eyeMode,
+      mouthStyle,
+      bellSwing,
+      keyHitL,
+      keyHitR,
+    };
+  }
+
+  function lerpPaw(a, b, t) {
+    return {
+      x: lerpNum(a.x, b.x, t),
+      y: lerpNum(a.y, b.y, t),
+      z: lerpNum(a.z, b.z, t),
+      rx: lerpNum(a.rx, b.rx, t),
+      ry: lerpNum(a.ry, b.ry, t),
+      rz: lerpNum(a.rz, b.rz, t),
+    };
+  }
+
+  function blendPuppyPose(a, b, t) {
+    const k = easeOutCubic(t);
+    return {
+      rootX: lerpNum(a.rootX, b.rootX, k),
+      rootY: lerpNum(a.rootY, b.rootY, k),
+      rootYaw: lerpNum(a.rootYaw, b.rootYaw, k),
+      rootPitch: lerpNum(a.rootPitch, b.rootPitch, k),
+      rootRoll: lerpNum(a.rootRoll, b.rootRoll, k),
+      bodyScaleX: lerpNum(a.bodyScaleX, b.bodyScaleX, k),
+      bodyScaleY: lerpNum(a.bodyScaleY, b.bodyScaleY, k),
+      bodyScaleZ: lerpNum(a.bodyScaleZ, b.bodyScaleZ, k),
+      headPitch: lerpNum(a.headPitch, b.headPitch, k),
+      headYaw: lerpNum(a.headYaw, b.headYaw, k),
+      headRoll: lerpNum(a.headRoll, b.headRoll, k),
+      earLTilt: lerpNum(a.earLTilt, b.earLTilt, k),
+      earRTilt: lerpNum(a.earRTilt, b.earRTilt, k),
+      earLPitch: lerpNum(a.earLPitch, b.earLPitch, k),
+      earRPitch: lerpNum(a.earRPitch, b.earRPitch, k),
+      pawL: lerpPaw(a.pawL, b.pawL, k),
+      pawR: lerpPaw(a.pawR, b.pawR, k),
+      footLiftL: lerpNum(a.footLiftL, b.footLiftL, k),
+      footLiftR: lerpNum(a.footLiftR, b.footLiftR, k),
+      tailSwingBase: lerpNum(a.tailSwingBase, b.tailSwingBase, k),
+      tailSwingMid: lerpNum(a.tailSwingMid, b.tailSwingMid, k),
+      tailSwingTip: lerpNum(a.tailSwingTip, b.tailSwingTip, k),
+      tailPitch: lerpNum(a.tailPitch, b.tailPitch, k),
+      browLY: lerpNum(a.browLY, b.browLY, k),
+      browRY: lerpNum(a.browRY, b.browRY, k),
+      browLRoll: lerpNum(a.browLRoll, b.browLRoll, k),
+      browRRoll: lerpNum(a.browRRoll, b.browRRoll, k),
+      blushBoost: lerpNum(a.blushBoost, b.blushBoost, k),
+      tongueOut: lerpNum(a.tongueOut, b.tongueOut, k),
+      tongueBob: lerpNum(a.tongueBob, b.tongueBob, k),
+      eyeMode: k >= 0.45 ? b.eyeMode : a.eyeMode,
+      mouthStyle: k >= 0.45 ? b.mouthStyle : a.mouthStyle,
+      bellSwing: lerpNum(a.bellSwing, b.bellSwing, k),
+      keyHitL: lerpNum(a.keyHitL, b.keyHitL, k),
+      keyHitR: lerpNum(a.keyHitR, b.keyHitR, k),
+    };
+  }
+
+  function evaluatePetScene(stateName, tSec, {
+    lookX = 0,
+    lookY = 0,
+    blink = 1,
+    dragTiltX = 0,
+    dragTiltY = 0,
+    scale = DEFAULT_PET_SCALE,
+    hoverBoost = 0,
+    patBoost = 0,
+    dragging = false,
+    prevState = null,
+    transition = 1,
+  } = {}) {
+    const state = normalizePetState(stateName);
+    const petScale = normalizePetScale(scale);
     const meta = STATE_META[state];
     const items = [];
 
-    // Base procedural animation curves per state
-    let rootY = Math.sin(tSec * 2.1) * 0.065;
-    let rootX = 0;
-    let rootYaw = Math.sin(tSec * 0.8) * 0.12 + lookX * 0.28 + dragTiltX * 0.16;
-    let rootPitch = lookY * 0.14;
-    let rootRoll = Math.sin(tSec * 1.1) * 0.025 - dragTiltX * 0.10;
-    let headPitch = Math.sin(tSec * 1.8) * 0.04 + lookY * 0.24;
-    let headYaw = Math.sin(tSec * 0.65) * 0.14 + lookX * 0.34;
-    let headRoll = Math.sin(tSec * 1.2) * 0.03;
-
-    let earLTilt = 0.26 + Math.sin(tSec * 1.7) * 0.04;
-    let earRTilt = -0.26 - Math.sin(tSec * 1.7 + 0.8) * 0.04;
-    let earPitch = 0.08;
-    let pawL = { pos: [-0.46, -0.44, 0.34], rot: [0.35, 0.15, 0.22] };
-    let pawR = { pos: [0.46, -0.44, 0.34], rot: [0.35, -0.15, -0.22] };
-    let tailSwing = Math.sin(tSec * 2.4) * 0.34;
-    let haloY = 1.24 + Math.sin(tSec * 2.6) * 0.05;
-    let haloTilt = Math.sin(tSec * 1.4) * 0.14;
-    let haloScale = 1.0;
-    let showBlush = false;
-
-    if (state === 'idle') {
-      // Periodic subtle ear twitch
-      const twitchPhase = tSec % 4.5;
-      if (twitchPhase < 0.24) {
-        earRTilt -= Math.sin((twitchPhase / 0.24) * Math.PI) * 0.24;
-      }
-    } else if (state === 'working') {
-      rootY = Math.sin(tSec * 5.2) * 0.045;
-      headPitch = 0.18 + Math.sin(tSec * 7.6) * 0.065;
-      headYaw = Math.sin(tSec * 3.1) * 0.14;
-      earPitch = 0.26;
-      const tapL = Math.sin(tSec * 14.0) * 0.09;
-      const tapR = Math.sin(tSec * 14.0 + Math.PI) * 0.09;
-      pawL = { pos: [-0.34, -0.42 + tapL, 0.56], rot: [-0.45 + tapL * 2, 0.12, 0.08] };
-      pawR = { pos: [0.34, -0.42 + tapR, 0.56], rot: [-0.45 + tapR * 2, -0.12, -0.08] };
-      tailSwing = Math.sin(tSec * 4.4) * 0.25;
-      haloTilt = 0.22;
-    } else if (state === 'thinking') {
-      rootY = Math.sin(tSec * 1.9) * 0.05;
-      headRoll = 0.25 + Math.sin(tSec * 1.2) * 0.05;
-      headPitch = -0.08 + Math.sin(tSec * 1.6) * 0.04;
-      headYaw = -0.16 + Math.sin(tSec * 0.9) * 0.12;
-      earLTilt = 0.42;
-      earRTilt = -0.18;
-      pawR = { pos: [0.24, -0.14, 0.58], rot: [-0.92, -0.35, -0.42] };
-      pawL = { pos: [-0.44, -0.48, 0.30], rot: [0.3, 0.1, 0.2] };
-      tailSwing = Math.sin(tSec * 1.5) * 0.22;
-      haloY = 1.32 + Math.sin(tSec * 2.0) * 0.04;
-    } else if (state === 'waiting') {
-      const bounce = Math.abs(Math.sin(tSec * 5.2));
-      rootY = bounce * 0.22 - 0.04;
-      headPitch = -0.06 + bounce * 0.08;
-      earLTilt = 0.22 - bounce * 0.08;
-      earRTilt = -0.22 + bounce * 0.08;
-      const wave = Math.sin(tSec * 11.5) * 0.42;
-      pawR = { pos: [0.58, 0.14 + bounce * 0.08, 0.36], rot: [-0.4, -0.15, -1.25 + wave] };
-      pawL = { pos: [-0.46, -0.40 + bounce * 0.06, 0.36], rot: [0.25, 0.15, 0.28] };
-      tailSwing = Math.sin(tSec * 6.8) * 0.48;
-      haloScale = 1.08 + Math.sin(tSec * 6.0) * 0.12;
-      showBlush = true;
-    } else if (state === 'alert') {
-      rootX = Math.sin(tSec * 28.0) * 0.085;
-      rootY = Math.abs(Math.sin(tSec * 11.0)) * 0.08;
-      headPitch = -0.10;
-      earLTilt = 0.62;
-      earRTilt = -0.62;
-      earPitch = -0.35;
-      pawL = { pos: [-0.54, -0.12, 0.46], rot: [-0.72, 0.25, 0.42] };
-      pawR = { pos: [0.54, -0.12, 0.46], rot: [-0.72, -0.25, -0.42] };
-      tailSwing = Math.sin(tSec * 14.0) * 0.18;
-      haloScale = 1.15 + Math.sin(tSec * 12.0) * 0.10;
-    } else if (state === 'happy') {
-      const hop = Math.abs(Math.sin(tSec * 6.2));
-      rootY = hop * 0.34 - 0.04;
-      rootYaw = Math.sin(tSec * 3.1) * 0.42;
-      headRoll = Math.sin(tSec * 6.2) * 0.14;
-      earLTilt = 0.16 + hop * 0.12;
-      earRTilt = -0.16 - hop * 0.12;
-      pawL = { pos: [-0.56, 0.12 + hop * 0.14, 0.32], rot: [-0.3, 0.2, 1.18] };
-      pawR = { pos: [0.56, 0.12 + hop * 0.14, 0.32], rot: [-0.3, -0.2, -1.18] };
-      tailSwing = Math.sin(tSec * 9.5) * 0.56;
-      haloY = 1.32 + hop * 0.14;
-      haloScale = 1.12 + hop * 0.12;
-      showBlush = true;
+    const poseOpts = { lookX, lookY, dragTiltX, dragTiltY, hoverBoost, patBoost, dragging };
+    let pose = computePuppyPose(state, tSec, poseOpts);
+    if (prevState && prevState !== state && transition < 0.999) {
+      const fromPose = computePuppyPose(prevState, tSec, poseOpts);
+      pose = blendPuppyPose(fromPose, pose, transition);
     }
 
-    // Palette (warm ceramic white fox + slate-jade accents + coral inner ears)
-    const furMain = [0.97, 0.95, 0.91];
-    const furWarm = [0.94, 0.89, 0.82];
-    const earCoral = [0.95, 0.54, 0.52];
-    const earTipDark = [0.16, 0.24, 0.28];
-    const collarCol = [0.15, 0.22, 0.26];
-    const noseCol = [0.14, 0.13, 0.15];
+    const scaleAnchorY = -0.04;
+    const scaleM = mat4Compose({ pos: [0, scaleAnchorY, 0], scale: [petScale, petScale, petScale] });
+    const rootM = mat4Multiply(
+      scaleM,
+      mat4Compose({
+        pos: [pose.rootX, pose.rootY - 0.08, 0],
+        rot: [pose.rootPitch, pose.rootYaw, pose.rootRoll],
+      })
+    );
+    const bodyM = mat4Multiply(
+      rootM,
+      mat4Compose({
+        pos: [0, -0.44, -0.02],
+        scale: [pose.bodyScaleX, pose.bodyScaleY, pose.bodyScaleZ],
+      })
+    );
 
-    const rootM = mat4Compose({
-      pos: [rootX, rootY - 0.12, 0],
-      rot: [rootPitch, rootYaw, rootRoll],
-    });
-
-    // Ground soft contact shadow (independent of jump height, shrinks when jumping)
-    const shadowScale = Math.max(0.55, 1.0 - Math.max(0, rootY) * 0.9);
+    // Ground soft contact shadow anchored cleanly underneath seated paws
+    const shadowScale = Math.max(0.54, 1.0 - Math.max(0, pose.rootY) * 0.85);
     items.push({
       mesh: 'shadow',
-      matrix: mat4Compose({ pos: [rootX, -1.16, 0], scale: [shadowScale, 1, shadowScale * 0.85] }),
+      matrix: mat4Multiply(
+        scaleM,
+        mat4Compose({ pos: [pose.rootX, -0.93, 0], scale: [shadowScale, 1, shadowScale * 0.84] })
+      ),
       color: [0.06, 0.09, 0.12],
       emissive: [0, 0, 0],
       alpha: 0.22 * shadowScale,
       rim: [0, 0, 0],
     });
 
-    if (activeSkin === 'dog') {
-      // =====================================================================
-      // Cozy Chibi Voxel Shiba Inu Puppy (warm honey-apricot coat + cream face mask)
-      // Stepped-voxel soft silhouette, chibi 1.4:1 head-to-body, warm matte plush lighting
-      // =====================================================================
-      const shibaGold = [0.92, 0.62, 0.32];
-      const shibaGoldDeep = [0.85, 0.52, 0.25];
-      const shibaCream = [0.99, 0.95, 0.88];
-      const shibaEarInner = [0.97, 0.76, 0.68];
-      const shibaPaw = [0.98, 0.92, 0.82];
-      const shibaEye = [0.16, 0.11, 0.10];
-      const shibaNose = [0.20, 0.14, 0.13];
-      const shibaBlush = [0.96, 0.58, 0.62];
-      const shibaTongue = [0.95, 0.48, 0.54];
-      const shibaBandana = [0.86, 0.33, 0.34];
-      const shibaBell = [0.97, 0.80, 0.34];
-      const matteRim = [0.12, 0.08, 0.05];
-      const softAccent = [
-        meta.accent[0] * 0.68 + 0.22,
-        meta.accent[1] * 0.68 + 0.22,
-        meta.accent[2] * 0.68 + 0.22,
-      ];
+    // =====================================================================
+    // Cozy Chibi Voxel Shiba Inu Puppy (warm honey-apricot coat + cream face mask)
+    // =====================================================================
+    const shibaGold = [0.92, 0.62, 0.32];
+    const shibaGoldDeep = [0.85, 0.52, 0.25];
+    const shibaCream = [0.99, 0.95, 0.88];
+    const shibaEarInner = [0.97, 0.76, 0.68];
+    const shibaPaw = [0.98, 0.92, 0.82];
+    const shibaEye = [0.16, 0.11, 0.10];
+    const shibaNose = [0.20, 0.14, 0.13];
+    const shibaBlush = [0.96, 0.58, 0.62];
+    const shibaTongue = [0.95, 0.48, 0.54];
+    const shibaBandana = [0.86, 0.33, 0.34];
+    const shibaBell = [0.97, 0.80, 0.34];
+    const matteRim = [0.12, 0.08, 0.05];
+    const softAccent = [
+      meta.accent[0] * 0.68 + 0.22,
+      meta.accent[1] * 0.68 + 0.22,
+      meta.accent[2] * 0.68 + 0.22,
+    ];
 
-      const pushBox = (parent, spec, color, { emissive = [0, 0, 0], alpha = 1, rim = matteRim, gloss = 0.0 } = {}) => {
-        items.push({
-          mesh: 'voxelBox',
-          matrix: mat4Multiply(parent, mat4Compose(spec)),
-          color,
-          emissive,
-          alpha,
-          rim,
-          spec: gloss,
-        });
-      };
+    const pushBox = (parent, spec, color, { emissive = [0, 0, 0], alpha = 1, rim = matteRim, gloss = 0.0 } = {}) => {
+      items.push({
+        mesh: 'voxelBox',
+        matrix: mat4Multiply(parent, mat4Compose(spec)),
+        color,
+        emissive,
+        alpha,
+        rim,
+        spec: gloss,
+      });
+    };
 
-      // Chibi chubby torso (smaller than head for cute 1.4:1 plush ratio)
-      pushBox(rootM, { pos: [0, -0.44, -0.02], scale: [0.78, 0.58, 0.68] }, shibaGold);
-      // Soft stepped side/back fur rounds out the silhouette
-      pushBox(rootM, { pos: [0, -0.44, -0.02], scale: [0.84, 0.46, 0.56] }, shibaGold);
-      // Cream chest/belly patch
-      pushBox(rootM, { pos: [0, -0.46, 0.29], scale: [0.52, 0.44, 0.12] }, shibaCream);
+    // Chibi chubby torso with organic squash-and-stretch breathing
+    pushBox(bodyM, { pos: [0, 0, 0], scale: [0.78, 0.58, 0.68] }, shibaGold);
+    pushBox(bodyM, { pos: [0, 0, 0], scale: [0.84, 0.46, 0.56] }, shibaGold);
+    pushBox(bodyM, { pos: [0, -0.02, 0.31], scale: [0.52, 0.44, 0.12] }, shibaCream);
 
-      // Cozy red bandana scarf snugly joining head and body (zero floating neck gap)
-      pushBox(rootM, { pos: [0, -0.14, 0.02], scale: [0.76, 0.16, 0.68] }, shibaBandana);
-      pushBox(rootM, { pos: [0, -0.24, 0.35], rot: [0, 0, Math.PI * 0.25], scale: [0.22, 0.22, 0.08] }, shibaBandana);
-      // Little warm golden bell / state charm on bandana
+    // Cozy red bandana scarf snugly joining head and body
+    const collarY = -0.14 + (pose.bodyScaleY - 1) * 0.24;
+    pushBox(rootM, { pos: [0, collarY, 0.02], scale: [0.76, 0.16, 0.68] }, shibaBandana);
+    pushBox(rootM, { pos: [0, collarY - 0.10, 0.35], rot: [0, 0, Math.PI * 0.25], scale: [0.22, 0.22, 0.08] }, shibaBandana);
+    // Swinging golden bell / state charm on bandana
+    pushBox(
+      rootM,
+      {
+        pos: [Math.sin(pose.bellSwing) * 0.04, collarY - 0.08, 0.41],
+        rot: [0, tSec * 1.1, pose.bellSwing],
+        scale: [0.13, 0.13, 0.11],
+      },
+      state === 'idle' ? shibaBell : softAccent,
+      { emissive: [0.14, 0.11, 0.04], gloss: 0.25 }
+    );
+
+    // Seated chubby cream voxel feet (kick slightly on happy hops, dangle on drag)
+    pushBox(rootM, { pos: [-0.23, -0.76 + pose.footLiftL, 0.22], rot: [pose.footLiftL * 1.2, 0.16, 0], scale: [0.24, 0.17, 0.32] }, shibaPaw);
+    pushBox(rootM, { pos: [0.23, -0.76 + pose.footLiftR, 0.22], rot: [pose.footLiftR * 1.2, -0.16, 0], scale: [0.24, 0.17, 0.32] }, shibaPaw);
+
+    // Articulated chubby paws
+    pushBox(
+      rootM,
+      { pos: [pose.pawL.x, pose.pawL.y, pose.pawL.z], rot: [pose.pawL.rx, pose.pawL.ry, pose.pawL.rz], scale: [0.21, 0.30, 0.21] },
+      shibaPaw
+    );
+    pushBox(
+      rootM,
+      { pos: [pose.pawR.x, pose.pawR.y, pose.pawR.z], rot: [pose.pawR.rx, pose.pawR.ry, pose.pawR.rz], scale: [0.21, 0.30, 0.21] },
+      shibaPaw
+    );
+
+    // 3-segment curled fluffy Shiba tail with delayed wave follow-through
+    const tailBaseM = mat4Multiply(rootM, mat4Compose({ pos: [0, -0.42, -0.38], rot: [pose.tailPitch, pose.tailSwingBase, 0] }));
+    pushBox(tailBaseM, { pos: [0, 0.08, -0.14], scale: [0.32, 0.32, 0.36] }, shibaGold);
+    const tailMidM = mat4Multiply(tailBaseM, mat4Compose({ pos: [0, 0.24, -0.24], rot: [0.58, pose.tailSwingMid * 0.55, 0] }));
+    pushBox(tailMidM, { pos: [0, 0.04, -0.06], scale: [0.29, 0.29, 0.29] }, shibaGoldDeep);
+    const tailTipM = mat4Multiply(tailMidM, mat4Compose({ pos: [0, 0.20, 0.06], rot: [0.52, pose.tailSwingTip * 0.48, 0] }));
+    pushBox(tailTipM, { pos: [0, 0, 0], scale: [0.24, 0.24, 0.24] }, shibaCream);
+
+    // Articulated Chibi Stepped-Voxel Shiba Head (rides breathing bounce subtly)
+    const headM = mat4Multiply(rootM, mat4Compose({
+      pos: [0, 0.29 + (pose.bodyScaleY - 1) * 0.22, 0.04],
+      rot: [pose.headPitch, pose.headYaw, pose.headRoll],
+    }));
+    pushBox(headM, { pos: [0, 0.03, 0], scale: [1.04, 0.80, 0.88] }, shibaGold);
+    pushBox(headM, { pos: [0, 0.44, -0.01], scale: [0.88, 0.10, 0.74] }, shibaGold);
+    pushBox(headM, { pos: [0, -0.02, 0.01], scale: [1.14, 0.62, 0.74] }, shibaGold);
+
+    // Classic Shiba cream face mask: plump lower cheeks + chin + nose bridge + snout
+    pushBox(headM, { pos: [0, -0.18, 0.22], scale: [1.07, 0.40, 0.50] }, shibaCream);
+    pushBox(headM, { pos: [-0.47, -0.15, 0.16], scale: [0.26, 0.34, 0.48] }, shibaCream);
+    pushBox(headM, { pos: [0.47, -0.15, 0.16], scale: [0.26, 0.34, 0.48] }, shibaCream);
+    pushBox(headM, { pos: [0, -0.09, 0.42], scale: [0.44, 0.28, 0.12] }, shibaCream);
+    pushBox(headM, { pos: [0, -0.18, 0.50], scale: [0.44, 0.24, 0.24] }, shibaCream);
+    pushBox(headM, { pos: [0, -0.12, 0.63], scale: [0.16, 0.10, 0.08] }, shibaNose, { gloss: 0.22 });
+
+    // Expressive cocoa mouth + happy/waiting panting pink tongue
+    if (pose.mouthStyle === 2) {
+      // Surprised 'o' mouth in alert state
+      pushBox(headM, { pos: [0, -0.23, 0.628], scale: [0.09, 0.085, 0.04] }, shibaNose);
+    } else if (pose.mouthStyle === 1) {
+      // Joyful upturned voxel smile
+      pushBox(headM, { pos: [0, -0.225, 0.625], scale: [0.14, 0.032, 0.03] }, shibaNose);
+      pushBox(headM, { pos: [-0.08, -0.21, 0.625], rot: [0, 0, -0.35], scale: [0.06, 0.028, 0.03] }, shibaNose);
+      pushBox(headM, { pos: [0.08, -0.21, 0.625], rot: [0, 0, 0.35], scale: [0.06, 0.028, 0.03] }, shibaNose);
+    } else {
+      pushBox(headM, { pos: [0, -0.22, 0.625], scale: [0.14, 0.035, 0.03] }, shibaNose);
+    }
+
+    if (pose.tongueOut > 0.15) {
+      const tScale = Math.min(1, pose.tongueOut);
       pushBox(
-        rootM,
-        { pos: [0, -0.22, 0.41], rot: [0, tSec * 1.1, 0], scale: [0.13, 0.13, 0.11] },
-        state === 'idle' ? shibaBell : softAccent,
-        { emissive: [0.14, 0.11, 0.04], gloss: 0.25 }
+        headM,
+        { pos: [0, -0.275 + pose.tongueBob, 0.60], scale: [0.12 * tScale, 0.095 * tScale, 0.05] },
+        shibaTongue
+      );
+    }
+
+    // Expressive chibi eyes + animated Shiba cream "豆眉" eyebrow dots + rosy cheeks
+    const gazeShiftX = clampNum(lookX * 0.022 + (state === 'working' ? Math.sin(tSec * 2.8) * 0.015 : 0), -0.028, 0.028);
+    const gazeShiftY = clampNum(-lookY * 0.016 + (pose.eyeMode === 3 ? 0.016 : 0), -0.022, 0.022);
+    const isHappyArc = pose.eyeMode === 1;
+    const isWideAlert = pose.eyeMode === 2;
+    const isFocused = pose.eyeMode === 3;
+    const baseEyeH = isWideAlert ? 1.18 : (isFocused ? 0.84 : 1.0);
+    const eyeScaleY = isHappyArc ? 0.26 : Math.max(0.14, blink * baseEyeH);
+
+    for (const side of [-1, 1]) {
+      const browY = side < 0 ? pose.browLY : pose.browRY;
+      const browRoll = side < 0 ? pose.browLRoll : pose.browRRoll;
+      // Animated iconic cream Shiba "豆眉" eyebrow dots
+      pushBox(
+        headM,
+        { pos: [side * 0.24, 0.23 + browY, 0.445], rot: [0, 0, browRoll], scale: [0.135, 0.085, 0.04] },
+        shibaCream
       );
 
-      // Seated chubby cream voxel feet
-      pushBox(rootM, { pos: [-0.23, -0.78, 0.22], rot: [0, 0.16, 0], scale: [0.24, 0.17, 0.32] }, shibaPaw);
-      pushBox(rootM, { pos: [0.23, -0.78, 0.22], rot: [0, -0.16, 0], scale: [0.24, 0.17, 0.32] }, shibaPaw);
-
-      // Chubby paws positioned cleanly outside torso & below head (never clipping cheeks!)
-      const dogPawL = state === 'happy'
-        ? { pos: [-0.52, -0.22 + Math.abs(Math.sin(tSec * 6.2)) * 0.10, 0.22], rot: [-0.35, 0.15, 0.85] }
-        : state === 'waiting'
-          ? { pos: [-0.46, -0.40, 0.24], rot: [0.20, 0.10, 0.18] }
-          : state === 'working'
-            ? { pos: [-0.28, -0.44 + Math.sin(tSec * 14.0) * 0.07, 0.48], rot: [-0.45, 0.10, 0.08] }
-            : state === 'alert'
-              ? { pos: [-0.52, -0.26, 0.32], rot: [-0.55, 0.20, 0.45] }
-              : { pos: [-0.46, -0.44, 0.22], rot: [0.28, 0.12, 0.16] };
-      const dogPawR = state === 'happy'
-        ? { pos: [0.52, -0.22 + Math.abs(Math.sin(tSec * 6.2)) * 0.10, 0.22], rot: [-0.35, -0.15, -0.85] }
-        : state === 'waiting'
-          ? { pos: [0.54, -0.18, 0.28], rot: [-0.35, -0.10, -0.92 + Math.sin(tSec * 11.5) * 0.32] }
-          : state === 'working'
-            ? { pos: [0.28, -0.44 + Math.sin(tSec * 14.0 + Math.PI) * 0.07, 0.48], rot: [-0.45, -0.10, -0.08] }
-            : state === 'thinking'
-              ? { pos: [0.24, -0.22, 0.46], rot: [-0.85, -0.25, -0.35] }
-              : state === 'alert'
-                ? { pos: [0.52, -0.26, 0.32], rot: [-0.55, -0.20, -0.45] }
-                : { pos: [0.46, -0.44, 0.22], rot: [0.28, -0.12, -0.16] };
-
-      pushBox(rootM, { pos: dogPawL.pos, rot: dogPawL.rot, scale: [0.21, 0.30, 0.21] }, shibaPaw);
-      pushBox(rootM, { pos: dogPawR.pos, rot: dogPawR.rot, scale: [0.21, 0.30, 0.21] }, shibaPaw);
-
-      // Curled fluffy Shiba tail wagging behind torso
-      const tailBaseM = mat4Multiply(rootM, mat4Compose({ pos: [0, -0.42, -0.40], rot: [0.45, tailSwing * 0.78, 0] }));
-      pushBox(tailBaseM, { pos: [0, 0.10, -0.14], scale: [0.34, 0.34, 0.44] }, shibaGold);
-      const tailTipM = mat4Multiply(tailBaseM, mat4Compose({ pos: [0, 0.28, -0.26], rot: [0.55, tailSwing * 0.45, 0] }));
-      pushBox(tailTipM, { pos: [0, 0, 0], scale: [0.25, 0.25, 0.25] }, shibaCream);
-
-      // Articulated Chibi Stepped-Voxel Shiba Head (tucked snugly onto bandana collar)
-      const headM = mat4Multiply(rootM, mat4Compose({
-        pos: [0, 0.29, 0.04],
-        rot: [headPitch, headYaw, headRoll],
-      }));
-      // Main golden Shiba head core + stepped top/side bevels for plush softness
-      pushBox(headM, { pos: [0, 0.03, 0], scale: [1.04, 0.80, 0.88] }, shibaGold);
-      pushBox(headM, { pos: [0, 0.44, -0.01], scale: [0.88, 0.10, 0.74] }, shibaGold);
-      pushBox(headM, { pos: [0, -0.02, 0.01], scale: [1.14, 0.62, 0.74] }, shibaGold);
-
-      // Classic Shiba cream face mask: plump cream lower cheeks + chin + cute nose bridge
-      pushBox(headM, { pos: [0, -0.18, 0.22], scale: [1.07, 0.40, 0.50] }, shibaCream);
-      pushBox(headM, { pos: [-0.47, -0.15, 0.16], scale: [0.26, 0.34, 0.48] }, shibaCream);
-      pushBox(headM, { pos: [0.47, -0.15, 0.16], scale: [0.26, 0.34, 0.48] }, shibaCream);
-      // Center cream muzzle bridge reaching softly between eyes
-      pushBox(headM, { pos: [0, -0.09, 0.42], scale: [0.44, 0.28, 0.12] }, shibaCream);
-      // Cute protruding rounded-stepped snout + warm espresso button nose
-      pushBox(headM, { pos: [0, -0.18, 0.50], scale: [0.44, 0.24, 0.24] }, shibaCream);
-      pushBox(headM, { pos: [0, -0.12, 0.63], scale: [0.16, 0.10, 0.08] }, shibaNose, { gloss: 0.22 });
-      // Subtle cute little cocoa mouth line under nose
-      pushBox(headM, { pos: [0, -0.22, 0.625], scale: [0.14, 0.035, 0.03] }, shibaNose);
-
-      // Tiny happy/waiting pink tongue peeking below smile
-      if (state === 'happy' || state === 'waiting') {
-        const tongueBob = Math.sin(tSec * 12.0) * 0.015;
-        pushBox(headM, { pos: [0, -0.275 + tongueBob, 0.60], scale: [0.12, 0.095, 0.05] }, shibaTongue);
-      }
-
-      // Expressive chibi eyes + crisp white catchlight (ONLY when open!) + Shiba cream brow dots ("豆眉")
-      const isSquintHappy = state === 'happy';
-      const eyeScaleY = isSquintHappy ? 0.26 : Math.max(0.14, blink);
-      for (const side of [-1, 1]) {
-        // Iconic cream Shiba "豆眉" eyebrow dots popping clearly against the golden forehead
+      if (isHappyArc) {
+        // Adorable ^ ^ arched smiling eyes (two angled espresso voxel bars per eye)
         pushBox(
           headM,
-          { pos: [side * 0.24, 0.23, 0.445], scale: [0.13, 0.085, 0.04] },
-          shibaCream
-        );
-        // Cute espresso eyes
-        pushBox(
-          headM,
-          { pos: [side * 0.26, 0.03, 0.455], scale: [0.17, 0.20 * eyeScaleY, 0.06] },
+          { pos: [side * 0.26 - 0.042, 0.045, 0.462], rot: [0, 0, 0.48], scale: [0.105, 0.046, 0.05] },
           shibaEye,
-          { gloss: isSquintHappy ? 0.08 : 0.24 }
+          { gloss: 0.10 }
         );
-        // Inner sparkle catchlight only when eye is open (never floats above squinting eyes!)
-        if (eyeScaleY > 0.60) {
+        pushBox(
+          headM,
+          { pos: [side * 0.26 + 0.042, 0.045, 0.462], rot: [0, 0, -0.48], scale: [0.105, 0.046, 0.05] },
+          shibaEye,
+          { gloss: 0.10 }
+        );
+      } else {
+        // Espresso eyes with natural blinking & startled/focused shape
+        pushBox(
+          headM,
+          { pos: [side * 0.26, 0.03, 0.455], scale: [isWideAlert ? 0.185 : 0.17, 0.20 * eyeScaleY, 0.06] },
+          shibaEye,
+          { gloss: 0.24 }
+        );
+        if (eyeScaleY > 0.58) {
+          const bigSpark = isWideAlert ? 0.068 : 0.058;
           pushBox(
             headM,
-            { pos: [side * 0.26 - 0.035, 0.075, 0.49], scale: [0.058, 0.058, 0.02] },
+            { pos: [side * 0.26 - 0.032 + gazeShiftX, 0.072 + gazeShiftY, 0.49], scale: [bigSpark, bigSpark, 0.02] },
             [1.0, 0.99, 0.96],
-            { emissive: [0.22, 0.21, 0.20] }
+            { emissive: [0.24, 0.23, 0.22] }
           );
           pushBox(
             headM,
-            { pos: [side * 0.26 + 0.04, -0.01, 0.49], scale: [0.032, 0.032, 0.02] },
+            { pos: [side * 0.26 + 0.038 + gazeShiftX * 0.6, -0.012 + gazeShiftY * 0.6, 0.49], scale: [0.032, 0.032, 0.02] },
             [1.0, 0.99, 0.96],
             { emissive: [0.16, 0.16, 0.15] }
           );
         }
-        // Soft warm rosy cheek blushes tucked nicely on the cream cheek puffs
-        const blushBoost = showBlush ? 1.15 : 1.0;
-        pushBox(
-          headM,
-          { pos: [side * 0.40, -0.14, 0.472], scale: [0.16 * blushBoost, 0.08 * blushBoost, 0.035] },
-          shibaBlush,
-          { alpha: 0.85 }
-        );
       }
 
-      // Perky Shiba triangular voxel ears (warm gold outer, soft coral-cream inner)
-      const dogEars = [
-        { side: -1, tilt: 0.18 + (earLTilt - 0.26) * 0.7 },
-        { side: 1, tilt: -0.18 + (earRTilt + 0.26) * 0.7 },
-      ];
-      for (const ear of dogEars) {
-        const earM = mat4Multiply(headM, mat4Compose({
-          pos: [ear.side * 0.35, 0.56, 0.02],
-          rot: [earPitch, ear.side * 0.10, ear.tilt],
-        }));
-        items.push({
-          mesh: 'voxelPyramid',
-          matrix: mat4Multiply(earM, mat4Compose({ scale: [0.40, 0.48, 0.38] })),
-          color: shibaGoldDeep,
-          emissive: [0, 0, 0],
-          alpha: 1,
-          rim: matteRim,
-          spec: 0.0,
-        });
-        items.push({
-          mesh: 'voxelPyramid',
-          matrix: mat4Multiply(earM, mat4Compose({ pos: [0, -0.04, 0.09], scale: [0.22, 0.28, 0.16] })),
-          color: shibaEarInner,
-          emissive: [0, 0, 0],
-          alpha: 1,
-          rim: matteRim,
-          spec: 0.0,
-        });
-      }
-
-      // Tiny soft pastel floating status charm orbiting gently above ear height
-      const orbitA = tSec * (state === 'thinking' ? 2.8 : 1.5);
+      // Soft warm rosy cheek blushes
       pushBox(
-        rootM,
-        {
-          pos: [Math.cos(orbitA) * 0.82, 1.02 + Math.sin(tSec * 2.5) * 0.05, Math.sin(orbitA) * 0.38],
-          rot: [tSec * 1.1, tSec * 1.6, 0],
-          scale: [0.12, 0.12, 0.12],
-        },
-        softAccent,
-        {
-          emissive: [softAccent[0] * 0.14, softAccent[1] * 0.14, softAccent[2] * 0.14],
-          alpha: 0.88,
-          gloss: 0.14,
-        }
+        headM,
+        { pos: [side * 0.40, -0.14, 0.472], scale: [0.16 * pose.blushBoost, 0.08 * pose.blushBoost, 0.035] },
+        shibaBlush,
+        { alpha: Math.min(0.95, 0.80 + (pose.blushBoost - 1) * 0.45) }
       );
-    } else {
-      // =====================================================================
-      // Luminous Spirit Fox Skin
-      // =====================================================================
-      // Torso & collar & spirit gem
-      const bodyM = mat4Multiply(rootM, mat4Compose({ pos: [0, -0.46, 0] }));
-      items.push({ mesh: 'body', matrix: bodyM, color: furMain, emissive: [0.03, 0.03, 0.03], alpha: 1, rim: meta.rim });
-      items.push({
-        mesh: 'collar',
-        matrix: mat4Multiply(rootM, mat4Compose({ pos: [0, -0.02, 0.02], rot: [0.14, 0, 0] })),
-        color: collarCol,
-        emissive: [0.02, 0.04, 0.05],
-        alpha: 1,
-        rim: meta.accent,
-      });
-      items.push({
-        mesh: 'gem',
-        matrix: mat4Multiply(rootM, mat4Compose({ pos: [0, -0.14, 0.52], rot: [0, tSec * 1.4, 0] })),
-        color: meta.accent,
-        emissive: [meta.accent[0] * 0.65, meta.accent[1] * 0.65, meta.accent[2] * 0.65],
-        alpha: 0.96,
-        rim: [1, 1, 1],
-      });
+    }
 
-      // Seated little feet
-      items.push({
-        mesh: 'foot',
-        matrix: mat4Multiply(rootM, mat4Compose({ pos: [-0.26, -0.94, 0.22], rot: [0, 0.18, 0] })),
-        color: furWarm,
-        emissive: [0.02, 0.02, 0.02],
-        alpha: 1,
-        rim: meta.rim,
-      });
-      items.push({
-        mesh: 'foot',
-        matrix: mat4Multiply(rootM, mat4Compose({ pos: [0.26, -0.94, 0.22], rot: [0, -0.18, 0] })),
-        color: furWarm,
-        emissive: [0.02, 0.02, 0.02],
-        alpha: 1,
-        rim: meta.rim,
-      });
-
-      // Articulated Paws
-      items.push({
-        mesh: 'paw',
-        matrix: mat4Multiply(rootM, mat4Compose(pawL)),
-        color: furWarm,
-        emissive: [0.02, 0.02, 0.02],
-        alpha: 1,
-        rim: meta.rim,
-      });
-      items.push({
-        mesh: 'paw',
-        matrix: mat4Multiply(rootM, mat4Compose(pawR)),
-        color: furWarm,
-        emissive: [0.02, 0.02, 0.02],
-        alpha: 1,
-        rim: meta.rim,
-      });
-
-      // Articulated 3-segment Fluffy Spirit Tail
-      const tailBaseM = mat4Multiply(rootM, mat4Compose({ pos: [0, -0.68, -0.52], rot: [0.35, tailSwing * 0.55, 0] }));
-      items.push({ mesh: 'tailBase', matrix: tailBaseM, color: furMain, emissive: [0.03, 0.03, 0.03], alpha: 1, rim: meta.rim });
-      const tailMidM = mat4Multiply(tailBaseM, mat4Compose({ pos: [0, 0.18, -0.36], rot: [0.46, tailSwing * 0.72, 0] }));
-      items.push({ mesh: 'tailMid', matrix: tailMidM, color: furMain, emissive: [0.04, 0.04, 0.04], alpha: 1, rim: meta.rim });
-      const tailTipM = mat4Multiply(tailMidM, mat4Compose({ pos: [0, 0.34, -0.26], rot: [-0.42, tailSwing * 0.5, 0] }));
-      items.push({
-        mesh: 'tailTip',
-        matrix: tailTipM,
-        color: meta.accent,
-        emissive: [meta.accent[0] * 0.45, meta.accent[1] * 0.45, meta.accent[2] * 0.45],
-        alpha: 1,
-        rim: [1, 1, 1],
-      });
-
-      // Articulated Head Assembly
-      const headM = mat4Multiply(rootM, mat4Compose({
-        pos: [0, 0.46, 0.06],
-        rot: [headPitch, headYaw, headRoll],
-      }));
-
-      items.push({ mesh: 'head', matrix: headM, color: furMain, emissive: [0.04, 0.04, 0.04], alpha: 1, rim: meta.rim });
-      items.push({
-        mesh: 'snout',
-        matrix: mat4Multiply(headM, mat4Compose({ pos: [0, -0.13, 0.58] })),
-        color: [1.0, 0.98, 0.95],
-        emissive: [0.04, 0.04, 0.04],
-        alpha: 1,
-        rim: meta.rim,
-      });
-      items.push({
-        mesh: 'nose',
-        matrix: mat4Multiply(headM, mat4Compose({ pos: [0, -0.07, 0.80] })),
-        color: noseCol,
-        emissive: [0.02, 0.02, 0.02],
-        alpha: 1,
-        rim: [0.6, 0.6, 0.6],
-      });
-
-      // Soft Fox Cheek Tufts
-      items.push({
-        mesh: 'cheek',
-        matrix: mat4Multiply(headM, mat4Compose({ pos: [-0.62, -0.14, 0.14], rot: [0, 0.25, -0.28] })),
-        color: furMain,
-        emissive: [0.03, 0.03, 0.03],
-        alpha: 1,
-        rim: meta.rim,
-      });
-      items.push({
-        mesh: 'cheek',
-        matrix: mat4Multiply(headM, mat4Compose({ pos: [0.62, -0.14, 0.14], rot: [0, -0.25, 0.28] })),
-        color: furMain,
-        emissive: [0.03, 0.03, 0.03],
-        alpha: 1,
-        rim: meta.rim,
-      });
-
-      // Expressive Blinking Eyes + Catchlights
-      const eyeScaleY = state === 'happy' ? 0.52 : Math.max(0.12, blink);
-      const eyeEmissive = [meta.eye[0] * 0.58, meta.eye[1] * 0.58, meta.eye[2] * 0.58];
-      for (const side of [-1, 1]) {
-        const eyeM = mat4Multiply(headM, mat4Compose({
-          pos: [side * 0.27, 0.05, 0.59],
-          rot: [0, side * 0.18, 0],
-          scale: [1, eyeScaleY, 1],
-        }));
-        items.push({ mesh: 'eye', matrix: eyeM, color: meta.eye, emissive: eyeEmissive, alpha: 1, rim: [1, 1, 1] });
-        if (eyeScaleY > 0.35) {
-          items.push({
-            mesh: 'catchlight',
-            matrix: mat4Multiply(headM, mat4Compose({ pos: [side * 0.24 + 0.035, 0.10, 0.67] })),
-            color: [1, 1, 1],
-            emissive: [0.95, 0.98, 1],
-            alpha: 1,
-            rim: [1, 1, 1],
-          });
-        }
-        if (showBlush) {
-          items.push({
-            mesh: 'blush',
-            matrix: mat4Multiply(headM, mat4Compose({ pos: [side * 0.39, -0.12, 0.55], rot: [0, side * 0.35, 0] })),
-            color: [0.98, 0.48, 0.54],
-            emissive: [0.42, 0.14, 0.18],
-            alpha: 0.78,
-            rim: [1, 0.7, 0.7],
-          });
-        }
-      }
-
-      // Left & Right Articulated Fox Ears
-      const ears = [
-        { side: -1, tilt: earLTilt },
-        { side: 1, tilt: earRTilt },
-      ];
-      for (const ear of ears) {
-        const earBaseM = mat4Multiply(headM, mat4Compose({
-          pos: [ear.side * 0.44, 0.62, -0.02],
-          rot: [earPitch, ear.side * 0.12, ear.tilt],
-        }));
-        items.push({ mesh: 'earOuter', matrix: earBaseM, color: furMain, emissive: [0.03, 0.03, 0.03], alpha: 1, rim: meta.rim });
-        items.push({
-          mesh: 'earInner',
-          matrix: mat4Multiply(earBaseM, mat4Compose({ pos: [0, -0.04, 0.12] })),
-          color: earCoral,
-          emissive: [0.16, 0.05, 0.05],
-          alpha: 1,
-          rim: [1, 0.8, 0.75],
-        });
-        items.push({
-          mesh: 'earTip',
-          matrix: mat4Multiply(earBaseM, mat4Compose({ pos: [0, 0.44, 0] })),
-          color: earTipDark,
-          emissive: [meta.accent[0] * 0.18, meta.accent[1] * 0.18, meta.accent[2] * 0.18],
-          alpha: 1,
-          rim: meta.accent,
-        });
-      }
-
-      // Floating Crown Halo
-      const haloM = mat4Multiply(rootM, mat4Compose({
-        pos: [0, haloY, -0.04],
-        rot: [haloTilt, tSec * 0.9, Math.sin(tSec * 1.1) * 0.08],
-        scale: [haloScale, haloScale, haloScale],
+    // Perky independent Shiba triangular voxel ears pivoting cleanly from ear base
+    const dogEars = [
+      { side: -1, tilt: pose.earLTilt, pitch: pose.earLPitch },
+      { side: 1, tilt: pose.earRTilt, pitch: pose.earRPitch },
+    ];
+    for (const ear of dogEars) {
+      const earPivotM = mat4Multiply(headM, mat4Compose({
+        pos: [ear.side * 0.34, 0.46, 0.02],
+        rot: [ear.pitch, ear.side * 0.10, ear.tilt],
       }));
       items.push({
-        mesh: 'halo',
-        matrix: haloM,
-        color: meta.halo,
-        emissive: [meta.halo[0] * 0.68, meta.halo[1] * 0.68, meta.halo[2] * 0.68],
-        alpha: 0.92,
-        rim: [1, 1, 1],
+        mesh: 'voxelPyramid',
+        matrix: mat4Multiply(earPivotM, mat4Compose({ pos: [0, 0.13, 0], scale: [0.40, 0.48, 0.38] })),
+        color: shibaGoldDeep,
+        emissive: [0, 0, 0],
+        alpha: 1,
+        rim: matteRim,
+        spec: 0.0,
+      });
+      items.push({
+        mesh: 'voxelPyramid',
+        matrix: mat4Multiply(earPivotM, mat4Compose({ pos: [0, 0.09, 0.09], scale: [0.22, 0.28, 0.16] })),
+        color: shibaEarInner,
+        emissive: [0, 0, 0],
+        alpha: 1,
+        rim: matteRim,
+        spec: 0.0,
       });
     }
 
-    // State-Specific Live 3D Props (gentle pastel illumination, no blinding neon)
+    // Tiny soft pastel floating status charm orbiting gently above ear height
+    const orbitA = tSec * (state === 'thinking' ? 2.8 : 1.5);
+    pushBox(
+      rootM,
+      {
+        pos: [Math.cos(orbitA) * 0.80, 1.00 + Math.sin(tSec * 2.5) * 0.05, Math.sin(orbitA) * 0.36],
+        rot: [tSec * 1.1, tSec * 1.6, 0],
+        scale: [0.12, 0.12, 0.12],
+      },
+      softAccent,
+      {
+        emissive: [softAccent[0] * 0.14, softAccent[1] * 0.14, softAccent[2] * 0.14],
+        alpha: 0.88,
+        gloss: 0.14,
+      }
+    );
+
+    // Extra joyful pop sparkles when user pats/clicks the puppy
+    if (patBoost > 0.08) {
+      for (let i = 0; i < 3; i++) {
+        const lift = (1 - patBoost) * 0.55;
+        const px = (i - 1) * 0.42;
+        const sc = patBoost * 0.65;
+        items.push({
+          mesh: 'sparkle',
+          matrix: mat4Multiply(rootM, mat4Compose({
+            pos: [px, 0.96 + lift + (i === 1 ? 0.14 : 0), 0.28],
+            rot: [tSec * 4 + i, tSec * 5, 0],
+            scale: [sc, sc, sc],
+          })),
+          color: [0.98, 0.62, 0.70],
+          emissive: [0.35, 0.14, 0.18],
+          alpha: Math.min(0.92, patBoost),
+          rim: [0.9, 0.7, 0.75],
+          spec: 0.12,
+        });
+      }
+    }
+
+    // State-Specific Live 3D Props (gentle pastel illumination, synchronized to puppy actions)
     if (state === 'working') {
-      // Soft floating mini keyboard + gentle rising sparkles
       const deckM = mat4Multiply(rootM, mat4Compose({
-        pos: [0, -0.62, 0.78],
+        pos: [0, -0.60, 0.74],
         rot: [0.28, 0, 0],
       }));
       items.push({
@@ -1105,26 +1258,28 @@
       });
       for (let i = 0; i < 4; i++) {
         const kx = -0.33 + i * 0.22;
-        const glow = 0.5 + 0.5 * Math.sin(tSec * 11 + i * 1.7);
+        const isLeft = i < 2;
+        const press = isLeft ? pose.keyHitL : pose.keyHitR;
+        const wave = 0.25 + 0.75 * press * (i % 2 === 0 ? 1 : 0.72);
         items.push({
           mesh: 'holoKey',
-          matrix: mat4Multiply(deckM, mat4Compose({ pos: [kx, 0.045 + glow * 0.02, 0.02] })),
+          matrix: mat4Multiply(deckM, mat4Compose({ pos: [kx, 0.048 - wave * 0.018, 0.02] })),
           color: [0.76, 0.90, 0.96],
-          emissive: [0.10 * glow, 0.22 * glow, 0.28 * glow],
-          alpha: 0.86,
+          emissive: [0.12 * wave, 0.26 * wave, 0.34 * wave],
+          alpha: 0.88,
           rim: [0.4, 0.65, 0.75],
           spec: 0.08,
         });
       }
       for (let i = 0; i < 4; i++) {
-        const pPhase = (tSec * 0.9 + i * 0.25) % 1;
+        const pPhase = (tSec * 0.95 + i * 0.25) % 1;
         const angle = tSec * 2.1 + i * 1.57;
         items.push({
           mesh: 'sparkle',
           matrix: mat4Multiply(rootM, mat4Compose({
-            pos: [Math.cos(angle) * 0.72, -0.3 + pPhase * 1.25, Math.sin(angle) * 0.52 + 0.25],
+            pos: [Math.cos(angle) * 0.70, -0.26 + pPhase * 1.18, Math.sin(angle) * 0.48 + 0.22],
             rot: [tSec * 2, tSec * 3, 0],
-            scale: [0.52 * (1 - pPhase * 0.5), 0.52 * (1 - pPhase * 0.5), 0.52 * (1 - pPhase * 0.5)],
+            scale: [0.50 * (1 - pPhase * 0.5), 0.50 * (1 - pPhase * 0.5), 0.50 * (1 - pPhase * 0.5)],
           })),
           color: [0.55, 0.82, 0.94],
           emissive: [0.14, 0.24, 0.30],
@@ -1134,14 +1289,13 @@
         });
       }
     } else if (state === 'thinking') {
-      // Orbiting luminous thought dots
       for (let i = 0; i < 3; i++) {
-        const a = tSec * 2.4 + (i * Math.PI * 2) / 3;
-        const sc = 0.78 + i * 0.22;
+        const a = tSec * 2.3 + (i * Math.PI * 2) / 3;
+        const sc = 0.74 + i * 0.20;
         items.push({
           mesh: 'orb',
           matrix: mat4Multiply(rootM, mat4Compose({
-            pos: [Math.cos(a) * 0.74, 1.18 + Math.sin(tSec * 3 + i) * 0.12 + i * 0.07, Math.sin(a) * 0.44],
+            pos: [Math.cos(a) * 0.72, 1.12 + Math.sin(tSec * 2.8 + i) * 0.10 + i * 0.06, Math.sin(a) * 0.40],
             scale: [sc, sc, sc],
           })),
           color: meta.accent,
@@ -1151,13 +1305,12 @@
         });
       }
     } else if (state === 'waiting') {
-      // Pulsing golden attention ring
       const pulse = (tSec * 1.2) % 1;
-      const rScale = 0.86 + pulse * 0.52;
+      const rScale = 0.84 + pulse * 0.46;
       items.push({
         mesh: 'ring',
         matrix: mat4Multiply(rootM, mat4Compose({
-          pos: [0, 0.2, 0],
+          pos: [0, 0.16, 0],
           rot: [Math.PI * 0.42, 0, Math.sin(tSec * 3) * 0.1],
           scale: [rScale, rScale, rScale],
         })),
@@ -1167,12 +1320,11 @@
         rim: [1, 1, 1],
       });
     } else if (state === 'alert') {
-      // Warning amber/red ring + alert exclamation crystal
-      const pulse = 0.95 + Math.sin(tSec * 14) * 0.14;
+      const pulse = 0.92 + Math.sin(tSec * 14) * 0.12;
       items.push({
         mesh: 'ring',
         matrix: mat4Multiply(rootM, mat4Compose({
-          pos: [0, 0.16, 0],
+          pos: [0, 0.14, 0],
           rot: [Math.PI * 0.36, 0, 0],
           scale: [pulse, pulse, pulse],
         })),
@@ -1181,31 +1333,37 @@
         alpha: 0.88,
         rim: [1, 0.85, 0.5],
       });
+      const exY = 1.24 + Math.sin(tSec * 14) * 0.06;
       items.push({
         mesh: 'sparkle',
         matrix: mat4Multiply(rootM, mat4Compose({
-          pos: [0, 1.54 + Math.sin(tSec * 14) * 0.08, 0.12],
-          rot: [0, tSec * 4.5, 0],
-          scale: [1.1, 1.8, 1.1],
+          pos: [0, exY + 0.10, 0.12],
+          rot: [0, tSec * 4.2, 0],
+          scale: [0.92, 1.45, 0.92],
         })),
         color: [1.0, 0.52, 0.22],
         emissive: [1.0, 0.42, 0.18],
         alpha: 0.98,
         rim: [1, 1, 1],
       });
+      pushBox(
+        rootM,
+        { pos: [0, exY - 0.11, 0.12], rot: [0, tSec * 4.2, 0], scale: [0.09, 0.09, 0.09] },
+        [1.0, 0.62, 0.26],
+        { emissive: [0.85, 0.36, 0.14], gloss: 0.2 }
+      );
     } else if (state === 'happy') {
-      // Soft pastel celebratory sparkle burst
       for (let i = 0; i < 7; i++) {
         const a = tSec * 2.6 + (i * Math.PI * 2) / 7;
         const burst = (tSec * 1.2 + i * 0.19) % 1;
-        const r = 0.72 + burst * 0.48;
-        const y = 0.25 + Math.sin(burst * Math.PI) * 1.10;
-        const sc = Math.sin(burst * Math.PI) * 0.82;
-        const col = i % 3 === 0 ? [0.98, 0.85, 0.46] : (i % 3 === 1 ? [0.56, 0.88, 0.76] : [0.98, 0.72, 0.78]);
+        const r = 0.68 + burst * 0.44;
+        const y = 0.22 + Math.sin(burst * Math.PI) * 1.02;
+        const sc = Math.sin(burst * Math.PI) * 0.78;
+        const col = i % 3 === 0 ? [0.98, 0.85, 0.46] : (i % 3 === 1 ? [0.56, 0.88, 0.76] : [0.98, 0.70, 0.78]);
         items.push({
           mesh: 'sparkle',
           matrix: mat4Multiply(rootM, mat4Compose({
-            pos: [Math.cos(a) * r, y, Math.sin(a) * r * 0.55],
+            pos: [Math.cos(a) * r, y, Math.sin(a) * r * 0.52],
             rot: [tSec * 3 + i, tSec * 4, i],
             scale: [sc, sc, sc],
           })),
@@ -1248,12 +1406,15 @@
   }
 
   function computePetScreenBounds(width, height, { offsetX = 0, offsetY = 0, radiusScale = 1 } = {}) {
-    const minDim = Math.min(width || 280, height || 280);
-    const rx = Math.max(46, minDim * 0.30 * radiusScale);
-    const ry = Math.max(58, minDim * 0.38 * radiusScale);
+    const w = width || 280;
+    const h = height || 280;
+    const minDim = Math.min(w, h);
+    const scale = normalizePetScale(radiusScale, 1);
+    const rx = Math.min(w * 0.48, Math.max(28, minDim * 0.30 * scale));
+    const ry = Math.min(h * 0.48, Math.max(34, minDim * 0.38 * scale));
     return {
-      cx: (width || 280) * 0.5 + offsetX,
-      cy: (height || 280) * 0.54 + offsetY,
+      cx: w * 0.5 + offsetX,
+      cy: h * 0.54 + offsetY,
       rx,
       ry,
     };
@@ -1520,15 +1681,18 @@
   // Expose pure core for unit testing
   const pet3dCore = Object.freeze({
     VALID_STATES,
-    VALID_SKINS,
-    DEFAULT_SKIN,
+    MIN_PET_SCALE,
+    MAX_PET_SCALE,
+    DEFAULT_PET_SCALE,
+    PET_SCALE_STEP,
     STATE_META,
     normalizePetState,
-    normalizePetSkin,
+    normalizePetScale,
     resolveNotifyEmote,
     computeFrameBudget,
     shouldRenderLoopRun,
     createPetStateMachine,
+    computePuppyPose,
     mat4Identity,
     mat4Multiply,
     mat4Perspective,
@@ -1576,25 +1740,29 @@
     const menuEl = document.getElementById('pet-context-menu');
     const previewBarEl = document.getElementById('pet-preview-bar');
     const notifyLabelEl = document.getElementById('ctx-toggle-notify-label');
-    const skinLabelEl = document.getElementById('ctx-toggle-skin-label');
+    const ctxScaleValueEl = document.getElementById('ctx-scale-value');
+    const ctxScaleDownEl = document.getElementById('ctx-scale-down');
+    const ctxScaleUpEl = document.getElementById('ctx-scale-up');
+    const previewScaleValueEl = document.getElementById('preview-scale-value');
     const toastEl = document.getElementById('pet-toast');
 
     const meshes = buildPetMeshes();
     const renderer = createWebGLRenderer(canvas, meshes) || createCanvas2DFallbackRenderer(canvas, meshes);
     const stateMachine = createPetStateMachine('idle');
 
-    const savedSkin = (() => {
-      const fromParam = params.get('skin');
-      if (fromParam) return normalizePetSkin(fromParam);
+    const savedScale = (() => {
+      const fromParam = params.get('scale');
+      if (fromParam) return normalizePetScale(fromParam);
       try {
-        const stored = window.localStorage?.getItem('agy-pet-skin');
-        if (stored) return normalizePetSkin(stored);
+        const stored = window.localStorage?.getItem('agy-pet-scale');
+        if (stored) return normalizePetScale(stored);
       } catch {}
-      return DEFAULT_SKIN;
+      return DEFAULT_PET_SCALE;
     })();
 
     let petName = '旺财';
-    let petSkin = savedSkin;
+    let petScale = savedScale;
+    let renderedScale = savedScale;
     let petVisible = true;
     let notifyPaused = false;
     let workspaceDir = '';
@@ -1611,8 +1779,16 @@
     let dragOffsetX = 0;
     let dragOffsetY = 0;
     let dragVelocityX = 0;
+    let dragVelocityY = 0;
+    let hovered = false;
+    let hoverBoost = 0;
+    let patBoost = 0;
+    let lastMoodState = 'idle';
+    let prevMoodState = 'idle';
+    let stateTransitionStart = 0;
     let nextBlinkAt = performance.now() + 2600;
     let blinkEndAt = 0;
+    let pendingDoubleBlink = false;
 
     let bubbleTimer = 0;
     let toastTimer = 0;
@@ -1624,7 +1800,7 @@
     let dragStartOffX = 0;
     let dragStartOffY = 0;
     let lastPassthrough = null;
-    let currentBounds = computePetScreenBounds(window.innerWidth, window.innerHeight);
+    let currentBounds = computePetScreenBounds(window.innerWidth, window.innerHeight, { radiusScale: petScale });
 
     function authHeaders(extra = {}) {
       const headers = { ...extra };
@@ -1676,9 +1852,20 @@
       }, 2400);
     }
 
+    const REPLY_SUGGESTION_RE = /[ \t]*\[next-button:[^\]\r\n]*\]?/gi;
+
+    function stripReplySuggestions(raw) {
+      return String(raw || '')
+        .replace(/\r\n?/g, '\n')
+        .replace(REPLY_SUGGESTION_RE, '')
+        .replace(/[ \t]+$/gm, '')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim();
+    }
+
     function showBubble(text, durationMs = 5200) {
       if (!speechEl || !speechTextEl) return;
-      const clean = String(text || '').trim();
+      const clean = stripReplySuggestions(text);
       clearTimeout(bubbleTimer);
       if (!clean) {
         speechEl.classList.remove('is-visible');
@@ -1702,20 +1889,34 @@
       }
     }
 
-    function updateSkinMenuLabel() {
-      if (skinLabelEl) {
-        skinLabelEl.textContent = petSkin === 'dog' ? '切换外观：灵狐' : '切换外观：像素小狗';
-      }
+    function updateScaleLabels() {
+      const pct = `${Math.round(petScale * 100)}%`;
+      if (ctxScaleValueEl) ctxScaleValueEl.textContent = pct;
+      if (previewScaleValueEl) previewScaleValueEl.textContent = pct;
+      if (ctxScaleDownEl) ctxScaleDownEl.disabled = petScale <= MIN_PET_SCALE + 0.001;
+      if (ctxScaleUpEl) ctxScaleUpEl.disabled = petScale >= MAX_PET_SCALE - 0.001;
     }
 
-    function setPetSkin(nextSkin, { persist = true, notifyUser = false } = {}) {
-      petSkin = normalizePetSkin(nextSkin);
-      updateSkinMenuLabel();
+    function setPetScale(nextScale, { persist = true, syncRemote = false, notifyUser = false } = {}) {
+      const normalized = normalizePetScale(nextScale, petScale);
+      petScale = normalized;
+      updateScaleLabels();
+      currentBounds = computePetScreenBounds(window.innerWidth, window.innerHeight, {
+        offsetX: dragOffsetX,
+        offsetY: dragOffsetY,
+        radiusScale: petScale,
+      });
       if (persist) {
-        try { window.localStorage?.setItem('agy-pet-skin', petSkin); } catch {}
+        try { window.localStorage?.setItem('agy-pet-scale', String(petScale)); } catch {}
+      }
+      if (syncRemote) {
+        void apiFetch('/api/pet/settings', {
+          method: 'POST',
+          body: JSON.stringify({ petScale }),
+        }).catch(() => {});
       }
       if (notifyUser) {
-        showToast(petSkin === 'dog' ? '已切换为像素小狗' : '已切换为白色灵狐');
+        showToast(`小狗大小：${Math.round(petScale * 100)}%`);
       }
     }
 
@@ -1729,7 +1930,7 @@
       if (!menuEl) return;
       menuOpen = true;
       updateNotifyMenuLabel();
-      updateSkinMenuLabel();
+      updateScaleLabels();
       menuEl.classList.add('is-open');
       const rect = menuEl.getBoundingClientRect();
       const maxX = Math.max(8, window.innerWidth - rect.width - 8);
@@ -1805,25 +2006,52 @@
       rafId = requestAnimationFrame(tick);
 
       const state = stateMachine.getState(now);
+      if (state !== lastMoodState) {
+        prevMoodState = lastMoodState;
+        lastMoodState = state;
+        stateTransitionStart = now;
+      }
+      const transition = stateTransitionStart > 0
+        ? clampNum((now - stateTransitionStart) / 240, 0, 1)
+        : 1;
+
       const budget = computeFrameBudget(state);
-      if (lastRenderTs > 0 && (now - lastRenderTs) < budget.intervalMs - 1.5) {
+      const needsSmoothFrame = transition < 1 || patBoost > 0.02 || Math.abs(petScale - renderedScale) > 0.005 || Math.abs((hovered ? 1 : 0) - hoverBoost) > 0.02;
+      const effectiveInterval = needsSmoothFrame ? Math.min(budget.intervalMs, 17) : budget.intervalMs;
+      if (lastRenderTs > 0 && (now - lastRenderTs) < effectiveInterval - 1.5) {
         return;
       }
+      const dtSec = lastRenderTs > 0 ? clampNum((now - lastRenderTs) / 1000, 0.008, 0.1) : 0.016;
       lastRenderTs = now;
 
-      // Smooth gaze & drag inertia
-      lookX += (targetLookX - lookX) * 0.14;
-      lookY += (targetLookY - lookY) * 0.14;
-      dragVelocityX *= 0.82;
+      // Smooth gaze, hover perk, pat elastic spring, drag inertia & size easing
+      const gazeRate = 1 - Math.exp(-dtSec * 9.5);
+      lookX += (targetLookX - lookX) * gazeRate;
+      lookY += (targetLookY - lookY) * gazeRate;
+      const decay = Math.exp(-dtSec * 11.0);
+      dragVelocityX *= decay;
+      dragVelocityY *= decay;
+      hoverBoost += ((hovered ? 1 : 0) - hoverBoost) * (1 - Math.exp(-dtSec * 8.0));
+      patBoost = patBoost > 0.005 ? patBoost * Math.exp(-dtSec * 3.8) : 0;
+      renderedScale += (petScale - renderedScale) * (1 - Math.exp(-dtSec * 12.0));
+      if (Math.abs(petScale - renderedScale) < 0.002) renderedScale = petScale;
 
-      // Natural blinking cycle
+      // Natural blinking cycle with occasional cute double-blink
       let blink = 1;
       if (now >= nextBlinkAt) {
-        blinkEndAt = now + 150;
-        nextBlinkAt = now + 2800 + Math.random() * 2600;
+        blinkEndAt = now + 140;
+        if (pendingDoubleBlink) {
+          pendingDoubleBlink = false;
+          nextBlinkAt = now + 2600 + Math.random() * 2600;
+        } else if (Math.random() < 0.24) {
+          pendingDoubleBlink = true;
+          nextBlinkAt = now + 220;
+        } else {
+          nextBlinkAt = now + 2600 + Math.random() * 2600;
+        }
       }
       if (now < blinkEndAt) {
-        const phase = 1 - (blinkEndAt - now) / 150;
+        const phase = 1 - (blinkEndAt - now) / 140;
         blink = Math.abs(Math.cos(phase * Math.PI));
       }
 
@@ -1834,9 +2062,9 @@
       // Map browser drag offset cleanly into camera world shift
       const shiftX = (dragOffsetX / width) * 3.8;
       const shiftY = -(dragOffsetY / height) * 3.8;
-      const cameraPos = [0, 0.25, 4.9];
+      const cameraPos = [0, 0.24, 5.10];
       const proj = mat4Perspective((38 * Math.PI) / 180, width / height, 0.2, 30);
-      const view = mat4Compose({ pos: [shiftX, -0.18 + shiftY, -4.9], rot: [0.06, 0, 0] });
+      const view = mat4Compose({ pos: [shiftX, -0.14 + shiftY, -5.10], rot: [0.06, 0, 0] });
       const viewProj = mat4Multiply(proj, view);
 
       const tSec = (now - startTs) / 1000;
@@ -1845,11 +2073,21 @@
         lookY,
         blink,
         dragTiltX: dragVelocityX,
-        skin: petSkin,
+        dragTiltY: dragVelocityY,
+        scale: renderedScale,
+        hoverBoost,
+        patBoost,
+        dragging,
+        prevState: prevMoodState,
+        transition,
       });
 
       renderer.render(sceneItems, { width, height, dpr, cameraPos, viewProj });
-      currentBounds = computePetScreenBounds(width, height, { offsetX: dragOffsetX, offsetY: dragOffsetY });
+      currentBounds = computePetScreenBounds(width, height, {
+        offsetX: dragOffsetX,
+        offsetY: dragOffsetY,
+        radiusScale: renderedScale,
+      });
 
       if (speechEl && speechEl.classList.contains('is-visible')) {
         speechEl.style.left = `${Math.min(width - 90, Math.max(90, currentBounds.cx))}px`;
@@ -1872,6 +2110,12 @@
       if (pet.settings && typeof pet.settings === 'object') {
         notifyPaused = pet.settings.petNotifyMode === 'off' || pet.settings.petNotifyMode === 'mute';
         updateNotifyMenuLabel();
+        if (pet.settings.petScale !== undefined) {
+          setPetScale(pet.settings.petScale, { persist: true, syncRemote: false, notifyUser: false });
+        }
+      }
+      if (pet.scale !== undefined) {
+        setPetScale(pet.scale, { persist: true, syncRemote: false, notifyUser: false });
       }
       const nextMood = pet.anim || pet.mood;
       if (nextMood) {
@@ -1922,10 +2166,9 @@
         } else if (data.action === 'toggle_notify_mute') {
           notifyPaused = typeof data.muted === 'boolean' ? data.muted : !notifyPaused;
           updateNotifyMenuLabel();
-        } else if (data.action === 'set_skin' && data.skin) {
-          setPetSkin(data.skin, { persist: true, notifyUser: true });
-        } else if (data.action === 'toggle_skin') {
-          setPetSkin(petSkin === 'dog' ? 'fox' : 'dog', { persist: true, notifyUser: true });
+        } else if (data.action === 'set_scale' && (data.scale !== undefined || data.delta !== undefined)) {
+          const next = data.delta !== undefined ? petScale + Number(data.delta || 0) : data.scale;
+          setPetScale(next, { persist: true, syncRemote: false, notifyUser: false });
         }
       }
     }
@@ -1985,6 +2228,7 @@
     // Pointer interaction, drag, click, hit-test & passthrough updates
     window.addEventListener('pointermove', (ev) => {
       const hit = performHitTest(ev.clientX, ev.clientY);
+      hovered = hit && !menuOpen;
       canvas.classList.toggle('is-hit', hit);
       postPassthrough(!hit);
 
@@ -2003,11 +2247,13 @@
         }
         if (dragging) {
           const prevX = dragOffsetX;
+          const prevY = dragOffsetY;
           const limitX = Math.max(40, window.innerWidth * 0.36);
           const limitY = Math.max(40, window.innerHeight * 0.36);
           dragOffsetX = Math.max(-limitX, Math.min(limitX, dragStartOffX + dx));
           dragOffsetY = Math.max(-limitY, Math.min(limitY, dragStartOffY + dy));
           dragVelocityX = Math.max(-1.5, Math.min(1.5, (dragOffsetX - prevX) * 0.12));
+          dragVelocityY = Math.max(-1.2, Math.min(1.2, (dragOffsetY - prevY) * 0.10));
         }
       }
     });
@@ -2058,13 +2304,15 @@
       canvas.classList.remove('is-dragging');
 
       if (!wasDragging && ev.button === 0 && performHitTest(ev.clientX, ev.clientY)) {
-        stateMachine.setState('happy', { durationMs: 1400 });
+        patBoost = 1.0;
+        stateMachine.setState('happy', { durationMs: 1500 });
         showBubble('来啦来啦，对话框马上开~', 2400);
         void openChatDialog();
       }
     });
 
     window.addEventListener('pointerleave', () => {
+      hovered = false;
       targetLookX = 0;
       targetLookY = 0;
       if (!menuOpen && !dragging) {
@@ -2099,6 +2347,18 @@
       const btn = ev.target.closest('[data-action]');
       if (!btn) return;
       const action = btn.getAttribute('data-action');
+      if (action === 'scale_down') {
+        setPetScale(petScale - PET_SCALE_STEP, { persist: true, syncRemote: true, notifyUser: true });
+        return;
+      }
+      if (action === 'scale_up') {
+        setPetScale(petScale + PET_SCALE_STEP, { persist: true, syncRemote: true, notifyUser: true });
+        return;
+      }
+      if (action === 'scale_reset') {
+        setPetScale(DEFAULT_PET_SCALE, { persist: true, syncRemote: true, notifyUser: true });
+        return;
+      }
       closeContextMenu();
 
       if (action === 'open_chat') {
@@ -2111,9 +2371,6 @@
           apiFetch('/api/shell/command', { method: 'POST', body: JSON.stringify({ action: 'hide_pet' }) }),
         ]);
         showToast('已隐藏 3D 宠物（GPU 渲染已暂停）');
-      } else if (action === 'toggle_skin') {
-        setPetSkin(petSkin === 'dog' ? 'fox' : 'dog', { persist: true, notifyUser: true });
-        stateMachine.setState('happy', { durationMs: 1200 });
       } else if (action === 'toggle_notify') {
         notifyPaused = !notifyPaused;
         updateNotifyMenuLabel();
@@ -2148,6 +2405,12 @@
         const next = cur === 'dark' ? 'light' : 'dark';
         document.documentElement.setAttribute('data-theme', next);
         try { window.localStorage?.setItem('agy-pet-theme', next); } catch {}
+      } else if (ev.target.closest('#preview-scale-down')) {
+        setPetScale(petScale - PET_SCALE_STEP, { persist: true, syncRemote: true, notifyUser: true });
+      } else if (ev.target.closest('#preview-scale-up')) {
+        setPetScale(petScale + PET_SCALE_STEP, { persist: true, syncRemote: true, notifyUser: true });
+      } else if (ev.target.closest('#preview-scale-value')) {
+        setPetScale(DEFAULT_PET_SCALE, { persist: true, syncRemote: true, notifyUser: true });
       }
     });
 
@@ -2172,13 +2435,13 @@
       paused: rafId === 0,
       documentHidden,
       petVisible,
-      skin: petSkin,
+      scale: petScale,
       state: stateMachine.getState(),
       targetFps: computeFrameBudget(stateMachine.getState()).fps,
       backend: renderer?.backend || 'none',
     });
 
-    updateSkinMenuLabel();
+    updateScaleLabels();
     syncRenderLoop();
     void loadInitialState();
     connectEvents();

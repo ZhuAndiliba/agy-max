@@ -178,9 +178,10 @@ describe('pet-3d core math, 6 states, hit-testing, and 0-GPU pause', () => {
     assert.equal(core.shouldRenderLoopRun({ documentHidden: false, petVisible: true, disposed: true }), false);
   });
 
-  it('generates valid procedural low-poly 3D geometry and state-specific props', () => {
+  it('generates valid voxel puppy 3D geometry, upgraded animations, scaling, and state-specific props', () => {
     const meshes = core.buildPetMeshes();
-    const requiredMeshes = ['head', 'earOuter', 'earInner', 'eye', 'body', 'paw', 'tailTip', 'halo', 'holoDeck', 'orb', 'ring', 'sparkle', 'voxelBox', 'voxelPyramid'];
+    const requiredMeshes = ['voxelBox', 'voxelPyramid', 'shadow', 'holoDeck', 'holoKey', 'orb', 'ring', 'sparkle'];
+    assert.deepEqual(Object.keys(meshes).sort(), [...requiredMeshes].sort(), 'only voxel puppy and state prop meshes should exist (no fox meshes)');
     for (const key of requiredMeshes) {
       const geo = meshes[key];
       assert.ok(geo, `Missing mesh ${key}`);
@@ -192,17 +193,46 @@ describe('pet-3d core math, 6 states, hit-testing, and 0-GPU pause', () => {
       }
     }
 
-    assert.equal(core.DEFAULT_SKIN, 'dog');
-    assert.deepEqual([...core.VALID_SKINS], ['dog', 'fox']);
-    assert.equal(core.normalizePetSkin('puppy'), 'dog');
-    assert.equal(core.normalizePetSkin('fox'), 'fox');
+    // Spirit fox skin must be completely removed
+    const petHtml = readUi('pet-3d.html');
+    const petJs = readUi('pet-3d.js');
+    assert.equal(/灵狐|toggle_skin|set_skin/.test(petHtml + petJs), false, 'fox skin controls and code should be removed');
 
-    // Default skin is voxel puppy; fox skin remains selectable
+    // Scale normalization and clamping
+    assert.equal(core.MIN_PET_SCALE, 0.6);
+    assert.equal(core.MAX_PET_SCALE, 1.4);
+    assert.equal(core.DEFAULT_PET_SCALE, 1.0);
+    assert.equal(core.normalizePetScale(0.2), 0.6);
+    assert.equal(core.normalizePetScale(2.5), 1.4);
+    assert.equal(core.normalizePetScale(1.156), 1.16);
+    assert.equal(core.normalizePetScale('bad'), 1.0);
+
+    // Default scene renders voxel Shiba puppy with voxelBox body & voxelPyramid ears
     const dogScene = core.evaluatePetScene('idle', 1.25);
-    assert.ok(dogScene.some((item) => item.mesh === 'voxelBox'), 'default dog skin should use voxelBox meshes');
-    assert.ok(dogScene.some((item) => item.mesh === 'voxelPyramid'), 'default dog skin should use voxelPyramid ears');
-    const foxScene = core.evaluatePetScene('idle', 1.25, { skin: 'fox' });
-    assert.ok(foxScene.some((item) => item.mesh === 'head') && foxScene.some((item) => item.mesh === 'halo'), 'fox skin should render spirit fox head and halo');
+    assert.ok(dogScene.some((item) => item.mesh === 'voxelBox'), 'puppy should use voxelBox meshes');
+    assert.ok(dogScene.some((item) => item.mesh === 'voxelPyramid'), 'puppy should use voxelPyramid ears');
+    assert.equal(dogScene.some((item) => item.mesh === 'head' || item.mesh === 'halo'), false, 'fox meshes must not appear');
+
+    // Scaling changes draw matrix scale cleanly
+    const smallScene = core.evaluatePetScene('idle', 1.25, { scale: 0.6 });
+    const bigScene = core.evaluatePetScene('idle', 1.25, { scale: 1.4 });
+    const shadowSmallScaleX = Math.hypot(smallScene[0].matrix[0], smallScene[0].matrix[1], smallScene[0].matrix[2]);
+    const shadowBigScaleX = Math.hypot(bigScene[0].matrix[0], bigScene[0].matrix[1], bigScene[0].matrix[2]);
+    assert.ok(shadowBigScaleX > shadowSmallScaleX * 2.0, 'larger scale should proportionally enlarge rendered puppy');
+
+    // Expressive per-state poses & smooth state transition blending
+    const happyPose = core.computePuppyPose('happy', 0.4);
+    assert.equal(happyPose.eyeMode, 1, 'happy state should use ^ ^ smiling eyes');
+    assert.equal(happyPose.tongueOut, 1, 'happy state should show cute pink tongue');
+    const alertPose = core.computePuppyPose('alert', 0.4);
+    assert.equal(alertPose.eyeMode, 2, 'alert state should use wide startled eyes');
+    assert.equal(alertPose.mouthStyle, 2, 'alert state should use surprised mouth');
+    const thinkPose = core.computePuppyPose('thinking', 0.4);
+    assert.ok(thinkPose.browLY > thinkPose.browRY, 'thinking state should animate asymmetric Shiba brows');
+    const patPose = core.computePuppyPose('idle', 0.4, { patBoost: 0.8 });
+    assert.equal(patPose.eyeMode, 1, 'patting the puppy should flash happy eyes');
+    const blendedScene = core.evaluatePetScene('happy', 1.25, { prevState: 'idle', transition: 0.5 });
+    assert.ok(blendedScene.length > 20, 'blended transition scene should evaluate cleanly');
 
     const workingScene = core.evaluatePetScene('working', 1.25);
     assert.ok(workingScene.some((item) => item.mesh === 'holoDeck'), 'working state should render holographic keyboard');
@@ -232,6 +262,10 @@ describe('pet-3d core math, 6 states, hit-testing, and 0-GPU pause', () => {
     const bounds = core.computePetScreenBounds(300, 300);
     assert.equal(core.hitTestPet(bounds.cx, bounds.cy, { petBounds: bounds }), true);
     assert.equal(core.hitTestPet(4, 4, { petBounds: bounds }), false);
+    const smallBounds = core.computePetScreenBounds(300, 300, { radiusScale: 0.6 });
+    const largeBounds = core.computePetScreenBounds(300, 300, { radiusScale: 1.4 });
+    assert.ok(smallBounds.rx < bounds.rx && bounds.rx < largeBounds.rx, 'hit bounds rx should scale with petScale');
+    assert.ok(smallBounds.ry < bounds.ry && bounds.ry < largeBounds.ry, 'hit bounds ry should scale with petScale');
     assert.equal(
       core.hitTestPet(20, 20, {
         petBounds: bounds,
@@ -275,22 +309,35 @@ describe('chat UI safe markdown, XSS defense, and multi-window normalization', (
   });
 
   it('renders safe markdown formatting cleanly', () => {
-    const md = '**星灵小助** 已完成 *巡检*，运行 `npm test`：\n\n- 窗口 A 正常\n- 窗口 B 等待回复\n\n```js\nconst ok = 1 < 2;\n```';
+    const md = '**旺财** 已完成 *巡检*，运行 `npm test`：\n\n- 窗口 A 正常\n- 窗口 B 等待回复\n\n```js\nconst ok = 1 < 2;\n```';
     const html = core.renderSafeMarkdown(md);
-    assert.match(html, /<strong>星灵小助<\/strong>/);
+    assert.match(html, /<strong>旺财<\/strong>/);
     assert.match(html, /<em>巡检<\/em>/);
     assert.match(html, /<code>npm test<\/code>/);
     assert.match(html, /<ul><li>窗口 A 正常<\/li><li>窗口 B 等待回复<\/li><\/ul>/);
     assert.match(html, /<pre><code>const ok = 1 &lt; 2;<\/code><\/pre>/);
   });
 
-  it('normalizes local, SSH, WSL, and Colab windows with status pills', () => {
+  it('strips [next-button:...] reply suggestion markers cleanly', () => {
+    assert.equal(
+      core.stripReplySuggestions('来啦来啦！🐶\n\n[next-button:巡检窗口] [next-button:记个提醒]'),
+      '来啦来啦！🐶'
+    );
+    assert.equal(
+      core.stripReplySuggestions('还在输出 [next-button:半截标签'),
+      '还在输出'
+    );
+  });
+
+  it('normalizes only connected local, SSH, WSL, and Colab windows and filters out disconnected ones', () => {
     const normalized = core.normalizeWindowsPayload({
       windows: [
         { id: 'w1', title: 'agy-max', conversations: [{ cascadeId: 'c1', title: 'UI', status: 'running' }] },
         { id: 'w2', host: 'gpu-box', label: 'GPU Box', hostType: 'ssh', open: false, conversations: [{ cascadeId: 'c2', title: 'Train', attentionState: 'waiting' }] },
+        { id: 'w2b', host: 'dev-ssh', label: 'Dev SSH', hostType: 'ssh', open: true, connected: true, conversations: [{ cascadeId: 'c2b', title: 'Train', attentionState: 'waiting' }] },
         { id: 'w3', host: 'Ubuntu-24.04', kind: 'wsl', status: 'unread', open: true },
         { id: 'w4', host: 'colab-a100', runtime: 'colab', status: 'idle' },
+        { id: 'w5', host: 'offline-colab', runtime: 'colab', connected: false, status: 'idle' },
       ],
     });
 
@@ -299,20 +346,34 @@ describe('chat UI safe markdown, XSS defense, and multi-window normalization', (
     assert.equal(normalized[0].status, 'running');
     assert.equal(normalized[0].connected, true);
     assert.equal(normalized[1].hostLabel, 'SSH');
-    assert.equal(normalized[1].title, 'GPU Box');
-    assert.equal(normalized[1].connected, false);
+    assert.equal(normalized[1].title, 'Dev SSH');
+    assert.equal(normalized[1].connected, true);
     assert.equal(normalized[1].status, 'waiting');
     assert.equal(normalized[2].hostLabel, 'WSL');
     assert.equal(normalized[2].connected, true);
     assert.equal(normalized[2].status, 'unread');
     assert.equal(normalized[3].hostLabel, 'Colab');
     assert.equal(normalized[3].status, 'idle');
+    assert.equal(normalized.some((w) => w.host === 'gpu-box' || w.host === 'offline-colab'), false);
   });
 
   it('formats auth headers and encoded SSE URLs', () => {
     const headers = core.buildAuthHeaders('sec+ret/123');
     assert.equal(headers.Authorization, 'Bearer sec+ret/123');
     assert.equal(core.buildEventsUrl('sec+ret/123'), '/api/events?token=sec%2Bret%2F123');
+  });
+
+  it('builds deduplicated model selector options including live Antigravity models and custom values', () => {
+    const built = core.buildModelOptions('my-custom-model', [
+      { label: 'Gemini 4 Neon (XHigh)', modelId: 'gemini-4-neon-xhigh' },
+      { label: 'Duplicate Neon', modelId: 'gemini-4-neon-xhigh' },
+      { label: 'Claude Sonnet 5.5', modelId: 'claude-sonnet-5-5' },
+    ]);
+    assert.equal(built.selected, 'my-custom-model');
+    assert.ok(built.items.some((i) => i.value === 'flash_lite'));
+    assert.ok(built.items.some((i) => i.value === 'gemini-4-neon-xhigh' && i.label === 'Gemini 4 Neon (XHigh)'));
+    assert.equal(built.items.filter((i) => i.value === 'gemini-4-neon-xhigh').length, 1);
+    assert.ok(built.items.some((i) => i.value === 'my-custom-model' && i.label.includes('自定义')));
   });
 });
 
@@ -432,12 +493,19 @@ describe('HTML structure & 0-GPU runtime pause lifecycle', () => {
     assert.match(chatHtml, /id="btn-toggle-notify"/);
     assert.match(chatHtml, /id="drawer-windows"/);
     assert.match(chatHtml, /id="drawer-memory"/);
+    assert.match(chatHtml, /id="chat-model-select"/);
     assert.match(chatHtml, /id="new-project-modal"/);
     assert.match(chatHtml, /MEMORY\.md/);
     assert.match(chatHtml, /LATER\.md/);
+    assert.match(chatHtml, /SOUL\.md/);
+    assert.match(chatHtml, /SELF\.md/);
+    assert.match(chatHtml, /id="persona-soul"/);
+    assert.match(chatHtml, /id="persona-self"/);
+    assert.match(chatHtml, /旺财/);
 
     const notifyHtml = readUi('notify.html');
     assert.match(notifyHtml, /id="notify-stack"/);
+    assert.match(notifyHtml, /旺财/);
   });
 
   it('cancels requestAnimationFrame immediately on visibilitychange and SSE pet.visible=false', () => {
@@ -487,7 +555,10 @@ describe('HTML structure & 0-GPU runtime pause lifecycle', () => {
       ['pet-context-menu', makeEl('pet-context-menu')],
       ['pet-preview-bar', makeEl('pet-preview-bar')],
       ['ctx-toggle-notify-label', makeEl('ctx-toggle-notify-label')],
-      ['ctx-toggle-skin-label', makeEl('ctx-toggle-skin-label')],
+      ['ctx-scale-value', makeEl('ctx-scale-value')],
+      ['ctx-scale-down', makeEl('ctx-scale-down')],
+      ['ctx-scale-up', makeEl('ctx-scale-up')],
+      ['preview-scale-value', makeEl('preview-scale-value')],
       ['pet-toast', makeEl('pet-toast')],
     ]);
 
@@ -601,14 +672,20 @@ describe('HTML structure & 0-GPU runtime pause lifecycle', () => {
     }
     assert.equal(elements.get('ctx-toggle-notify-label').textContent, '暂停通知');
 
-    // Verify toggle_skin SSE command switches between dog (default) and fox
-    assert.equal(fakeWindow.__petRendererStatus().skin, 'dog');
-    assert.equal(elements.get('ctx-toggle-skin-label').textContent, '切换外观：灵狐');
+    // Verify set_scale SSE command and state payload adjust puppy size cleanly
+    assert.equal(fakeWindow.__petRendererStatus().scale, 1);
+    assert.equal(elements.get('ctx-scale-value').textContent, '100%');
     for (const fn of esListeners.get('command') || []) {
-      fn({ data: JSON.stringify({ action: 'toggle_skin' }) });
+      fn({ data: JSON.stringify({ action: 'set_scale', scale: 1.25 }) });
     }
-    assert.equal(fakeWindow.__petRendererStatus().skin, 'fox');
-    assert.equal(elements.get('ctx-toggle-skin-label').textContent, '切换外观：像素小狗');
+    assert.equal(fakeWindow.__petRendererStatus().scale, 1.25);
+    assert.equal(elements.get('ctx-scale-value').textContent, '125%');
+    for (const fn of esListeners.get('state') || []) {
+      fn({ data: JSON.stringify({ pet: { scale: 0.7, settings: { petScale: 0.7 } } }) });
+    }
+    assert.equal(fakeWindow.__petRendererStatus().scale, 0.7);
+    assert.equal(elements.get('ctx-scale-value').textContent, '70%');
+    assert.equal(elements.get('preview-scale-value').textContent, '70%');
 
     // Verify window.__petHitTest is exposed and works
     assert.equal(typeof fakeWindow.__petHitTest, 'function');

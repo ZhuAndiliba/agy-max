@@ -29,7 +29,7 @@ const STATIC_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'uns
 const WIN_TOAST_SCRIPT = [
   "$t = [string]$env:AGY_PET_NOTIFY_TITLE;",
   "$b = [string]$env:AGY_PET_NOTIFY_BODY;",
-  "if (-not $t) { $t = 'Antigravity Pet' }",
+  "if (-not $t) { $t = '旺财' }",
   "try {",
   "  [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null;",
   "  [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] | Out-Null;",
@@ -60,7 +60,7 @@ export function sanitizeNotificationText(value, maxLength = 400) {
 }
 
 export function buildSystemNotificationCommand({ title = '', body = '' } = {}, platform = process.platform) {
-  const cleanTitle = sanitizeNotificationText(title, 120) || 'Antigravity Pet';
+  const cleanTitle = sanitizeNotificationText(title, 120) || '旺财';
   const cleanBody = sanitizeNotificationText(body, 400);
   if (platform === 'darwin') {
     return {

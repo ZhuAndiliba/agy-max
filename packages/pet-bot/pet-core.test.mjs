@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 import { PET_BOT_DEFAULTS, PET_BOT_KEYS } from './settings.mjs';
 import {
+  DEFAULT_PET_NAME,
   addLaterItem,
   appendPetChat,
   appendTimeline,
@@ -23,8 +24,8 @@ import {
   updatePetMemory
 } from './workspace-init.mjs';
 import { createBotPacer, isQuietHours, matchWatchRule, parseWatchRules } from './pacer.mjs';
-import { MCP_TOOLS, handleJsonRpcMessage } from './mcp-server.mjs';
-import { handleHookPayload, isPathInsideWorkspace, isProtectedWorkspaceSubpath } from './hook-runner.mjs';
+import { MCP_TOOLS, compactWindowsListPayload, handleJsonRpcMessage } from './mcp-server.mjs';
+import { handleHookPayload, isOwnSystemGeneratedPath, isPathInsideWorkspace, isProtectedWorkspaceSubpath } from './hook-runner.mjs';
 
 const PKG_DIR = dirname(fileURLToPath(import.meta.url));
 const MCP_SERVER_PATH = join(PKG_DIR, 'mcp-server.mjs');
@@ -114,6 +115,7 @@ test('module.json and settings.mjs follow agy-max optional-pack contract', () =>
   assert.deepEqual(PET_BOT_DEFAULTS, {
     petBotEnabled: false,
     petVisible: true,
+    petScale: 1,
     petWorkspaceDir: '',
     petModel: 'flash',
     petNotifyMode: 'card',
@@ -148,8 +150,14 @@ test('workspace-init creates portable workspace, uses forward slashes, and prese
 
     const agentsMd = readFileSync(join(customWs, 'AGENTS.md'), 'utf8');
     assert.ok(agentsMd.includes('@[bot](BOT.md)'));
+    assert.ok(agentsMd.includes('@[soul](SOUL.md)'));
     assert.ok(agentsMd.includes('@[style](STYLE.md)'));
+    assert.ok(agentsMd.includes('@[self](SELF.md)'));
     assert.ok(agentsMd.includes('@[memory](MEMORY.md)'));
+    assert.equal(existsSync(join(customWs, 'SOUL.md')), true);
+    assert.equal(existsSync(join(customWs, 'SELF.md')), true);
+    assert.ok(readFileSync(join(customWs, 'SOUL.md'), 'utf8').includes('12356'));
+    assert.ok(readFileSync(join(customWs, 'SELF.md'), 'utf8').includes('Now:'));
     for (const tool of MCP_TOOLS) {
       assert.ok(agentsMd.includes(tool.name), `AGENTS.md should reference tool ${tool.name}`);
     }
@@ -207,10 +215,12 @@ test('workspace-init creates portable workspace, uses forward slashes, and prese
     assert.throws(() => quoteCommandArg('/tmp/bad\npath', 'linux'), /illegal control/i);
     assert.equal(quoteCommandArg('/Users/$HOME/`id`/hook.mjs', 'darwin'), '"/Users/\\$HOME/\\`id\\`/hook.mjs"');
 
-    // User customizes all 5 editable files.
+    // User customizes all editable persona/workspace files.
     const edits = {
       'BOT.md': '# CustomBot\n- 名字：小团子\n',
+      'SOUL.md': '# Custom Soul\nStay playful.\n',
       'STYLE.md': '# Custom Style\nAlways be ultra crisp.\n',
+      'SELF.md': 'Now: Taking a nap.\n',
       'MEMORY.md': '# Memory\n\n## Preferences\n- User edited fact\n',
       'LATER.md': '# Later\n\n- [ ] [L-user01] User edited reminder\n',
       'WATCH.md': '# Watch\n- project:alpha any -> ignore\n'
@@ -237,8 +247,77 @@ test('workspace-init creates portable workspace, uses forward slashes, and prese
 
     const profile = readPetProfile(customWs);
     assert.equal(profile.name, '小团子');
+    assert.equal(profile.soul, edits['SOUL.md']);
+    assert.equal(profile.self, edits['SELF.md']);
     assert.equal(profile.laterItems.length, 1);
     assert.equal(profile.laterItems[0].id, 'L-user01');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('workspace-init defaults to 旺财 BaoCode soul/persona and auto-upgrades untouched legacy defaults', () => {
+  const root = makeTempDir('pet-wangcai-');
+  try {
+    // 1. Fresh workspace defaults to 旺财 with BaoCode-derived BOT/SOUL/STYLE/SELF templates.
+    const freshWs = join(root, 'fresh-ws');
+    const bridgeInfo = join(root, 'pet-bridge.json');
+    assert.equal(DEFAULT_PET_NAME, '旺财');
+    ensurePetWorkspace({ workspaceDir: freshWs, bridgeInfoPath: bridgeInfo });
+    const freshProfile = readPetProfile(freshWs);
+    assert.equal(freshProfile.name, '旺财');
+    assert.match(freshProfile.bot, /^---\r?\nname: 旺财/m);
+    assert.ok(freshProfile.bot.includes('桌面小狗'));
+    assert.ok(freshProfile.soul.includes('不可动摇的底线'));
+    assert.ok(freshProfile.soul.includes('灵魂与个性'));
+    assert.ok(freshProfile.style.includes('像熟人发微信'));
+    assert.ok(freshProfile.self.includes('Now:'));
+
+    // Quoted YAML front matter name parses cleanly too.
+    writeFileSync(join(freshWs, 'BOT.md'), '---\nname: "旺财Pro"\n---\n\n# 旺财Pro\n', 'utf8');
+    assert.equal(readPetProfile(freshWs).name, '旺财Pro');
+
+    // 2. Untouched legacy default workspace (# Antigravity Pet + legacy STYLE.md + legacy AGENTS.md) auto-upgrades cleanly.
+    const legacyWs = join(root, 'legacy-ws');
+    mkdirSync(legacyWs, { recursive: true });
+    writeFileSync(join(legacyWs, 'BOT.md'), [
+      '# Antigravity Pet',
+      '',
+      '- Name: Antigravity Pet',
+      '- Role: Personal Antigravity desktop companion & multi-window coordinator',
+      '',
+      '## Core Purpose',
+      '- Help the user monitor and coordinate Antigravity sessions across local, SSH, WSL, and Colab windows.',
+      '- Remember durable preferences and ongoing projects in `MEMORY.md`, and track follow-ups in `LATER.md`.',
+      '- Express live state through the 3D desktop pet (`pet_emote`) and alert gently via `pet_notify` only when valuable.',
+      '',
+      '## Boundaries',
+      '- Never fabricate window states or tool results; check `windows_list` or `conversation_read` when unsure.',
+      '- Never store passwords, API keys, or private tokens in `MEMORY.md`, `LATER.md`, or `timeline/`.',
+      '- Respect quiet hours and `WATCH.md` rules; keep notifications concise and actionable.',
+      ''
+    ].join('\n'), 'utf8');
+    writeFileSync(join(legacyWs, 'STYLE.md'), [
+      '# Communication Style',
+      '',
+      '- Match the user language automatically (Chinese or English).',
+      '- Be warm, concise, and direct — lead with the answer or status.',
+      '- Avoid filler greetings or repetitive summaries.',
+      '- Keep 3D pet speech bubbles short (<= 40 characters) so they stay crisp above the avatar.',
+      '- Use `pet_emote` naturally: `thinking` while inspecting, `working` while dispatching, `happy` on completion, `alert` on failures.',
+      ''
+    ].join('\n'), 'utf8');
+    writeFileSync(join(legacyWs, 'MEMORY.md'), '# Memory\n\n## Preferences\n- Keep my existing memory\n', 'utf8');
+
+    const upgraded = ensurePetWorkspace({ workspaceDir: legacyWs, bridgeInfoPath: bridgeInfo });
+    assert.ok(upgraded.refreshedFiles.includes('BOT.md'));
+    assert.ok(upgraded.refreshedFiles.includes('STYLE.md'));
+    assert.ok(upgraded.createdFiles.includes('SOUL.md'));
+    assert.ok(upgraded.createdFiles.includes('SELF.md'));
+    const upgradedProfile = readPetProfile(legacyWs);
+    assert.equal(upgradedProfile.name, '旺财');
+    assert.ok(upgradedProfile.soul.includes('旺财'));
+    assert.ok(upgradedProfile.memory.includes('Keep my existing memory'), 'User MEMORY.md must stay intact during upgrade');
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -523,6 +602,8 @@ test('mcp-server.mjs completes stdio handshake, calls all 11 bridge tools dynami
       'conversation_cancel',
       'conversation_read'
     ]);
+    const winListTool = listRes.result.tools.find(t => t.name === 'windows_list');
+    assert.equal('includeClosed' in (winListTool?.inputSchema?.properties || {}), false);
 
     // 5. Call every single tool and verify bridge routing & auth.
     const toolCases = [
@@ -624,6 +705,13 @@ test('hook-runner.mjs fulfills protojson contracts for SessionStart, PreInvocati
             host: 'gpu-1',
             kind: 'ssh',
             conversations: [{ cascadeId: 'c3', title: 'Train model', status: 'idle' }]
+          },
+          {
+            host: 'offline-box',
+            kind: 'ssh',
+            open: false,
+            connected: false,
+            conversations: []
           }
         ]
       }));
@@ -654,6 +742,10 @@ test('hook-runner.mjs fulfills protojson contracts for SessionStart, PreInvocati
     assert.ok(ssMsg.includes('Kiko'));
     assert.ok(ssMsg.includes('Open LATER items: 1'));
     assert.ok(ssMsg.includes('pet_bridge'));
+    assert.ok(ssMsg.includes('<who_you_are>'));
+    assert.ok(ssMsg.includes('<soul>'));
+    assert.ok(ssMsg.includes('<chat_style>'));
+    assert.ok(ssMsg.includes('<self_notes>'));
 
     // 2. PreInvocation with invocationNum === 0 -> fetches GET /api/windows and injects summary + time
     const pi0 = await runHookProcess([bridgeInfoPath, wsDir], {
@@ -669,8 +761,11 @@ test('hook-runner.mjs fulfills protojson contracts for SessionStart, PreInvocati
     assert.match(pi0Msg, /\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/);
     assert.ok(pi0Msg.includes('local'));
     assert.ok(pi0Msg.includes('gpu-1'));
+    assert.equal(pi0Msg.includes('offline-box'), false, 'PreInvocation must omit disconnected windows');
     assert.ok(pi0Msg.includes('1 running'));
     assert.ok(pi0Msg.includes('1 waiting'));
+    assert.ok(pi0Msg.includes('(id:c1)'), 'PreInvocation should include cascadeId for running highlight');
+    assert.ok(pi0Msg.includes('(id:c2)'), 'PreInvocation should include cascadeId for waiting highlight');
     assert.equal(bridge.requests.filter(r => r.path === '/api/windows').length, 1);
 
     // 3. PreInvocation with invocationNum > 0 -> returns {} and makes ZERO HTTP calls!
@@ -808,6 +903,44 @@ test('hook-runner.mjs fulfills protojson contracts for SessionStart, PreInvocati
     });
     assert.deepEqual(JSON.parse(ptRelOutsideCwd.stdout), {});
 
+    // 4b. PreToolUse allows READ-ONLY access to this conversation's own .system_generated spill output,
+    // while strictly blocking writes, other conversation IDs, and path traversal.
+    const appDataWs = join(root, 'antigravity-home', 'plugin_data', 'agy-max', 'pet-workspace');
+    const ownConvId = '681a6edd-a0ca-4f2c-aedb-e769ed4db1e5';
+    const otherConvId = '11111111-2222-3333-4444-555555555555';
+    const ownSpillFile = join(root, 'antigravity-home', 'brain', ownConvId, '.system_generated', 'steps', '6', 'output.txt');
+    const otherSpillFile = join(root, 'antigravity-home', 'brain', otherConvId, '.system_generated', 'steps', '6', 'output.txt');
+    mkdirSync(dirname(ownSpillFile), { recursive: true });
+    mkdirSync(dirname(otherSpillFile), { recursive: true });
+    mkdirSync(appDataWs, { recursive: true });
+    writeFileSync(ownSpillFile, 'spilled windows_list output', 'utf8');
+    writeFileSync(otherSpillFile, 'other conversation secret', 'utf8');
+
+    assert.equal(isOwnSystemGeneratedPath(ownSpillFile, ownConvId, appDataWs), true);
+    assert.equal(isOwnSystemGeneratedPath(otherSpillFile, ownConvId, appDataWs), false);
+    assert.equal(isOwnSystemGeneratedPath(join(dirname(ownSpillFile), '..', '..', '..', 'secret.txt'), ownConvId, appDataWs), false);
+
+    const ptOwnSpillRead = await runHookProcess([bridgeInfoPath, appDataWs], {
+      hookEventName: 'PreToolUse',
+      conversationId: ownConvId,
+      toolCall: { id: 't9', name: 'read_file', args: { Path: ownSpillFile } }
+    });
+    assert.deepEqual(JSON.parse(ptOwnSpillRead.stdout), { decision: 'allow' });
+
+    const ptOwnSpillWrite = await runHookProcess([bridgeInfoPath, appDataWs], {
+      hookEventName: 'PreToolUse',
+      conversationId: ownConvId,
+      toolCall: { id: 't10', name: 'write_file', args: { Path: ownSpillFile } }
+    });
+    assert.deepEqual(JSON.parse(ptOwnSpillWrite.stdout), {});
+
+    const ptOtherSpillRead = await runHookProcess([bridgeInfoPath, appDataWs], {
+      hookEventName: 'PreToolUse',
+      conversationId: ownConvId,
+      toolCall: { id: 't11', name: 'read_file', args: { Path: otherSpillFile } }
+    });
+    assert.deepEqual(JSON.parse(ptOtherSpillRead.stdout), {});
+
     // 5. Stop -> POST /api/pet/hook/stop and output {}.
     const stopRes = await runHookProcess([bridgeInfoPath, wsDir], {
       hookEventName: 'Stop',
@@ -911,5 +1044,65 @@ test('mcp-server.mjs supports Content-Length UTF-8 framing and flushes in-flight
     await bridge.close();
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test('compactWindowsListPayload shrinks verbose window snapshots, prioritizes active chats, and honors filters', () => {
+  const verbose = {
+    ok: true,
+    updatedAt: 1700000000000,
+    summary: { totalWindows: 2, openWindows: 1, running: 1, waiting: 1, unread: 0, failed: 1 },
+    availableHosts: [{ host: 'gpu-1', detail: 'huge unused metadata' }],
+    windows: [
+      {
+        targetId: 'win-1',
+        host: '',
+        title: '本机',
+        kind: 'local',
+        open: true,
+        connected: true,
+        email: 'user@example.com',
+        activeCascadeId: 'cid-run',
+        projects: [{ id: 'p1', name: 'HugeProjectList', folderUri: 'file:///a/b/c' }],
+        counts: { total: 4, running: 1, waiting: 1, unread: 0, failed: 1, idle: 1 },
+        conversations: [
+          { id: 'cid-idle', cascadeId: 'cid-idle', title: 'Old idle', projectName: 'proj', status: 'idle', running: false, idle: true, workspaceUri: 'file:///x', updatedAtMs: 100 },
+          { id: 'cid-run', cascadeId: 'cid-run', title: 'Active task', projectName: 'agy-max', status: 'running', running: true, idle: false, workspaceUri: 'file:///y', updatedAtMs: 200 },
+          { id: 'cid-wait', cascadeId: 'cid-wait', title: 'Needs OK', projectName: 'agy-max', status: 'waiting', waiting: true, updatedAtMs: 150 },
+          { id: 'cid-fail', cascadeId: 'cid-fail', title: 'Broken build', projectName: 'agy-max', status: 'failed', failed: true, error: 'exit 1', updatedAtMs: 120 }
+        ]
+      },
+      {
+        targetId: '',
+        host: 'gpu-1',
+        title: 'gpu-1',
+        kind: 'ssh',
+        open: false,
+        connected: false,
+        counts: { total: 0, running: 0, waiting: 0, unread: 0, failed: 0, idle: 0 },
+        projects: [],
+        conversations: []
+      }
+    ]
+  };
+
+  const compact = compactWindowsListPayload(verbose, { limit: 3 });
+  assert.equal(compact.ok, true);
+  assert.equal('availableHosts' in compact, false);
+  assert.equal(compact.windows.length, 1);
+  assert.equal(compact.summary.totalWindows, 1);
+  assert.equal(compact.summary.openWindows, 1);
+  assert.equal('projects' in compact.windows[0], false);
+  assert.equal('email' in compact.windows[0], false);
+  assert.deepEqual(
+    compact.windows[0].conversations.map(c => c.cascadeId),
+    ['cid-fail', 'cid-wait', 'cid-run']
+  );
+  assert.equal(compact.windows[0].conversations[0].error, 'exit 1');
+  assert.equal(compact.windows[0].omittedConversations, 1);
+
+  const activeOnly = compactWindowsListPayload(verbose, { status: 'active', includeClosed: true });
+  assert.equal(activeOnly.windows.length, 1);
+  assert.equal(activeOnly.windows[0].conversations.length, 3);
+  assert.equal(activeOnly.windows[0].conversations.some(c => c.status === 'idle'), false);
 });
 

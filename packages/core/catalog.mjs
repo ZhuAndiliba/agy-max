@@ -157,7 +157,7 @@ export const MODULE_CATALOG = Object.freeze([
       en: 'Standalone 3D desktop pet and single-bot dialog monitoring local, SSH, WSL, and Colab windows with proactive alerts and cross-window actions.'
     }),
     settingsKeys: Object.freeze([
-      'petBotEnabled', 'petVisible', 'petWorkspaceDir', 'petModel',
+      'petBotEnabled', 'petVisible', 'petScale', 'petWorkspaceDir', 'petModel',
       'petNotifyMode', 'petQuietFrom', 'petQuietTo',
       'petMaxProactivePerDay', 'petAllowAllOps'
     ]),

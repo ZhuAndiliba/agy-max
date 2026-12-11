@@ -6,12 +6,12 @@
   // =========================================================================
 
   const MOOD_LABELS = Object.freeze({
-    idle: '休息中',
-    working: '工作中',
-    thinking: '思考中',
-    waiting: '等待回复',
-    alert: '需要注意',
-    happy: '开心',
+    idle: '趴着休息',
+    working: '干活中',
+    thinking: '琢磨中',
+    waiting: '等你回话',
+    alert: '有情况！',
+    happy: '摇尾巴',
   });
 
   const STATUS_LABELS = Object.freeze({
@@ -23,6 +23,18 @@
   });
 
   const SAFE_LINK_PROTOCOL = /^https?:/i;
+  const REPLY_SUGGESTION_RE = /[ \t]*\[next-button:[^\]\r\n]*\]?/gi;
+
+  function stripReplySuggestions(raw) {
+    const text = String(raw == null ? '' : raw);
+    if (!text) return '';
+    return text
+      .replace(/\r\n?/g, '\n')
+      .replace(REPLY_SUGGESTION_RE, '')
+      .replace(/[ \t]+$/gm, '')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+  }
 
   function escapeHtml(raw) {
     return String(raw == null ? '' : raw)
@@ -184,44 +196,46 @@
       ? payload
       : (Array.isArray(payload?.windows) ? payload.windows : (Array.isArray(payload?.hosts) ? payload.hosts : []));
 
-    return list.map((win, idx) => {
-      const hostInfo = classifyHostKind(win);
-      const conversationsRaw = Array.isArray(win?.conversations)
-        ? win.conversations
-        : (Array.isArray(win?.sessions) ? win.sessions : []);
+    return list
+      .filter((win) => win && typeof win === 'object' && win.open !== false && win.connected !== false)
+      .map((win, idx) => {
+        const hostInfo = classifyHostKind(win);
+        const conversationsRaw = Array.isArray(win?.conversations)
+          ? win.conversations
+          : (Array.isArray(win?.sessions) ? win.sessions : []);
 
-      const conversations = conversationsRaw.map((c, cIdx) => ({
-        cascadeId: String(c?.cascadeId || c?.id || `conv-${idx}-${cIdx}`),
-        title: String(c?.title || c?.name || c?.project || '未命名对话'),
-        status: normalizeWindowStatus(c?.status || c?.attentionState || c?.state),
-        project: String(c?.project || c?.projectName || win?.project || ''),
-      }));
+        const conversations = conversationsRaw.map((c, cIdx) => ({
+          cascadeId: String(c?.cascadeId || c?.id || `conv-${idx}-${cIdx}`),
+          title: String(c?.title || c?.name || c?.project || '未命名对话'),
+          status: normalizeWindowStatus(c?.status || c?.attentionState || c?.state),
+          project: String(c?.project || c?.projectName || win?.project || ''),
+        }));
 
-      // Derive aggregate window status if not directly provided
-      let status = normalizeWindowStatus(win?.status || win?.attentionState || win?.state);
-      if (status === 'idle' && conversations.length > 0) {
-        if (conversations.some((c) => c.status === 'alert')) status = 'alert';
-        else if (conversations.some((c) => c.status === 'waiting')) status = 'waiting';
-        else if (conversations.some((c) => c.status === 'running')) status = 'running';
-        else if (conversations.some((c) => c.status === 'unread')) status = 'unread';
-      }
+        // Derive aggregate window status if not directly provided
+        let status = normalizeWindowStatus(win?.status || win?.attentionState || win?.state);
+        if (status === 'idle' && conversations.length > 0) {
+          if (conversations.some((c) => c.status === 'alert')) status = 'alert';
+          else if (conversations.some((c) => c.status === 'waiting')) status = 'waiting';
+          else if (conversations.some((c) => c.status === 'running')) status = 'running';
+          else if (conversations.some((c) => c.status === 'unread')) status = 'unread';
+        }
 
-      return {
-        id: String(win?.id || win?.targetId || win?.host || `win-${idx}`),
-        targetId: win?.targetId || win?.id || '',
-        host: String(win?.host || win?.hostName || ''),
-        hostLabel: hostInfo.label,
-        hostClass: hostInfo.className,
-        hostKind: hostInfo.kind,
-        title: String(win?.title || win?.label || win?.name || win?.project || win?.host || '本地窗口'),
-        subtitle: String(win?.folderPath || win?.workspace || win?.host || ''),
-        status,
-        statusLabel: STATUS_LABELS[status] || STATUS_LABELS.idle,
-        cascadeId: String(win?.activeCascadeId || win?.cascadeId || conversations[0]?.cascadeId || ''),
-        connected: win?.open !== false && win?.connected !== false,
-        conversations,
-      };
-    });
+        return {
+          id: String(win?.id || win?.targetId || win?.host || `win-${idx}`),
+          targetId: win?.targetId || win?.id || '',
+          host: String(win?.host || win?.hostName || ''),
+          hostLabel: hostInfo.label,
+          hostClass: hostInfo.className,
+          hostKind: hostInfo.kind,
+          title: String(win?.title || win?.label || win?.name || win?.project || win?.host || '本地窗口'),
+          subtitle: String(win?.folderPath || win?.workspace || win?.host || ''),
+          status,
+          statusLabel: STATUS_LABELS[status] || STATUS_LABELS.idle,
+          cascadeId: String(win?.activeCascadeId || win?.cascadeId || conversations[0]?.cascadeId || ''),
+          connected: true,
+          conversations,
+        };
+      });
   }
 
   function buildAuthHeaders(token, extra = {}) {
@@ -243,8 +257,40 @@
     return `${hh}:${mm}`;
   }
 
+  function buildModelOptions(currentModel, catalogModels) {
+    const selected = String(currentModel || 'flash').trim() || 'flash';
+    const items = [
+      { value: 'auto', label: '跟随客户端默认 (auto)' },
+      { value: 'flash_lite', label: 'Flash Lite (极速低耗)' },
+      { value: 'flash', label: 'Flash (快速低耗)' },
+      { value: 'pro', label: 'Pro (深度推理)' },
+    ];
+    const seen = new Set(items.map((item) => item.value.toLowerCase()));
+    if (Array.isArray(catalogModels)) {
+      for (const entry of catalogModels) {
+        if (!entry) continue;
+        const value = typeof entry === 'string'
+          ? entry.trim()
+          : String(entry.modelId || entry.id || entry.label || '').trim();
+        const label = typeof entry === 'string'
+          ? entry.trim()
+          : String(entry.label || entry.displayName || entry.modelId || entry.id || '').trim();
+        if (!value) continue;
+        const key = value.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        items.push({ value, label: label || value });
+      }
+    }
+    if (!seen.has(selected.toLowerCase())) {
+      items.push({ value: selected, label: `${selected} (自定义)` });
+    }
+    return { selected, items };
+  }
+
   const petChatCore = Object.freeze({
     escapeHtml,
+    stripReplySuggestions,
     renderSafeMarkdown,
     formatMoodBadge,
     classifyHostKind,
@@ -253,6 +299,7 @@
     buildAuthHeaders,
     buildEventsUrl,
     formatTimeShort,
+    buildModelOptions,
   });
 
   if (typeof globalThis !== 'undefined') {
@@ -287,6 +334,7 @@
     const emptyStateEl = document.getElementById('chat-empty-state');
     const typingEl = document.getElementById('chat-typing');
     const typingLabelEl = document.getElementById('chat-typing-label');
+    const modelSelectEl = document.getElementById('chat-model-select');
     const windowCountEl = document.getElementById('chat-window-count');
     const chatForm = document.getElementById('chat-form');
     const chatInput = document.getElementById('chat-input');
@@ -316,7 +364,9 @@
     const laterDueEl = document.getElementById('later-due');
     const laterListEl = document.getElementById('later-list');
     const personaBotEl = document.getElementById('persona-bot');
+    const personaSoulEl = document.getElementById('persona-soul');
     const personaStyleEl = document.getElementById('persona-style');
+    const personaSelfEl = document.getElementById('persona-self');
 
     const modalEl = document.getElementById('new-project-modal');
     const modalForm = document.getElementById('new-project-form');
@@ -329,17 +379,21 @@
     const btnCancelModal = document.getElementById('btn-cancel-modal');
 
     // Local App State
-    let botName = '星灵小助';
+    let botName = '旺财';
     let petVisible = true;
     let notifyPaused = false;
     let petBusy = false;
     let activeDrawer = '';
     let messages = [];
     let windowsData = [];
+    let availableModels = [];
+    let currentModel = 'flash';
     let memoryMarkdown = '';
     let laterItems = [];
     let personaBot = '';
+    let personaSoul = '';
     let personaStyle = '';
+    let personaSelf = '';
     let toastTimer = 0;
 
     async function apiFetch(path, options = {}) {
@@ -477,9 +531,10 @@
 
     function mergeChatMessage(msg) {
       if (!msg || typeof msg !== 'object') return;
-      const text = String(msg.text || msg.content || '').trim();
-      if (!text) return;
       const role = msg.role === 'user' ? 'user' : (msg.role === 'system' ? 'system' : 'bot');
+      const rawText = String(msg.text || msg.content || '');
+      const text = role === 'user' ? rawText.trim() : stripReplySuggestions(rawText);
+      if (!text) return;
       const normalized = {
         id: String(msg.id || `${role}-${msg.ts || Date.now()}-${text.slice(0, 24)}`),
         role,
@@ -513,11 +568,13 @@
       if (!Array.isArray(list)) return;
       messages = [];
       for (const item of list) {
-        const text = String(item?.text || item?.content || '').trim();
+        const role = item?.role === 'user' ? 'user' : (item?.role === 'system' ? 'system' : 'bot');
+        const rawText = String(item?.text || item?.content || '');
+        const text = role === 'user' ? rawText.trim() : stripReplySuggestions(rawText);
         if (!text) continue;
         messages.push({
           id: String(item.id || `hist-${messages.length}`),
-          role: item.role === 'user' ? 'user' : (item.role === 'system' ? 'system' : 'bot'),
+          role,
           text,
           ts: item.ts || Date.now(),
         });
@@ -532,13 +589,20 @@
       if (!projHostEl) return;
       const currentVal = projHostEl.value;
       projHostEl.textContent = '';
-      const localOpt = document.createElement('option');
-      localOpt.value = '';
-      localOpt.textContent = '本机 (Local)';
-      projHostEl.appendChild(localOpt);
 
-      const seen = new Set(['']);
-      for (const win of windowsData) {
+      const connectedWins = windowsData.filter((win) => win && win.connected !== false);
+      const hasLocal = connectedWins.some((win) => !win.host || win.hostKind === 'local');
+      const seen = new Set();
+
+      if (hasLocal || connectedWins.length === 0) {
+        const localOpt = document.createElement('option');
+        localOpt.value = '';
+        localOpt.textContent = '本机 (Local)';
+        projHostEl.appendChild(localOpt);
+        seen.add('');
+      }
+
+      for (const win of connectedWins) {
         if (win.host && !seen.has(win.host)) {
           seen.add(win.host);
           const opt = document.createElement('option');
@@ -552,7 +616,7 @@
 
     function renderWindowsDrawer() {
       if (windowCountEl) {
-        windowCountEl.textContent = `${windowsData.length} 个窗口`;
+        windowCountEl.textContent = `${windowsData.length} 个已连接窗口`;
       }
       populateHostSelector();
       if (!windowsListEl) return;
@@ -740,8 +804,13 @@
           method: 'POST',
           body: JSON.stringify(target),
         });
-        invokeTauriActivate();
-        showToast(res.ok ? '已请求切换窗口' : '切换窗口失败');
+        if (res.ok) {
+          invokeTauriActivate();
+          showToast('已请求切换窗口');
+        } else {
+          const errData = await res.json().catch(() => null);
+          showToast(errData?.error || '切换窗口失败');
+        }
       } catch {
         showToast('无法连接 Bridge');
       }
@@ -766,8 +835,14 @@
       if (personaBotEl) {
         personaBotEl.textContent = personaBot.trim() || '暂未加载 BOT.md。';
       }
+      if (personaSoulEl) {
+        personaSoulEl.textContent = personaSoul.trim() || '暂未加载 SOUL.md。';
+      }
       if (personaStyleEl) {
         personaStyleEl.textContent = personaStyle.trim() || '暂未加载 STYLE.md。';
+      }
+      if (personaSelfEl) {
+        personaSelfEl.textContent = personaSelf.trim() || '暂未加载 SELF.md。';
       }
     }
 
@@ -834,6 +909,20 @@
       laterListEl.appendChild(frag);
     }
 
+    function renderModelSelector() {
+      if (!modelSelectEl) return;
+      const { selected, items } = buildModelOptions(currentModel, availableModels);
+      currentModel = selected;
+      modelSelectEl.textContent = '';
+      for (const item of items) {
+        const opt = document.createElement('option');
+        opt.value = item.value;
+        opt.textContent = item.label;
+        modelSelectEl.appendChild(opt);
+      }
+      modelSelectEl.value = selected;
+    }
+
     function applyStateSnapshot(data) {
       if (!data || typeof data !== 'object') return;
       const pet = data.pet || {};
@@ -841,11 +930,22 @@
       if (typeof pet.name === 'string' && pet.name.trim()) {
         botName = pet.name.trim();
         if (botNameEl) botNameEl.textContent = botName;
+        if (document?.title) document.title = `${botName} - 独立对话框`;
+        if (chatInput) chatInput.placeholder = `跟${botName}说点什么... (Enter 发送，Shift+Enter 换行)`;
       }
       if (typeof pet.visible === 'boolean') petVisible = pet.visible;
       if (pet.settings && typeof pet.settings === 'object') {
         notifyPaused = pet.settings.petNotifyMode === 'off' || pet.settings.petNotifyMode === 'mute';
+        if (typeof pet.settings.petModel === 'string' && pet.settings.petModel.trim()) {
+          currentModel = pet.settings.petModel.trim();
+        }
+      } else if (typeof pet.model === 'string' && pet.model.trim()) {
+        currentModel = pet.model.trim();
       }
+      if (Array.isArray(pet.models)) {
+        availableModels = pet.models;
+      }
+      renderModelSelector();
       updateToggleButtons();
       updateMoodUI(pet.anim || pet.mood || 'idle');
       updateBusyUI(Boolean(pet.busy));
@@ -863,7 +963,9 @@
       else if (typeof profile.memory === 'string') memoryMarkdown = profile.memory;
 
       if (typeof profile.bot === 'string') personaBot = profile.bot;
+      if (typeof profile.soul === 'string') personaSoul = profile.soul;
       if (typeof profile.style === 'string') personaStyle = profile.style;
+      if (typeof profile.self === 'string') personaSelf = profile.self;
 
       const nextLater = data.laterItems || data.later || profile.laterItems;
       if (Array.isArray(nextLater)) {
@@ -897,7 +999,7 @@
       try {
         const res = await apiFetch('/api/pet/chat', {
           method: 'POST',
-          body: JSON.stringify({ text }),
+          body: JSON.stringify({ text, model: currentModel || undefined }),
         });
         if (!res.ok) {
           updateBusyUI(false);
@@ -946,6 +1048,25 @@
       chatInput.value = '';
       autoSizeTextarea();
       void sendUserMessage(text);
+    });
+
+    modelSelectEl?.addEventListener('change', async () => {
+      const nextModel = String(modelSelectEl.value || 'flash').trim() || 'flash';
+      currentModel = nextModel;
+      const label = modelSelectEl.selectedOptions?.[0]?.textContent || nextModel;
+      try {
+        const res = await apiFetch('/api/pet/settings', {
+          method: 'POST',
+          body: JSON.stringify({ petModel: nextModel }),
+        });
+        if (res.ok) {
+          showToast(`已切换模型：${label}（下条消息生效）`);
+        } else {
+          showToast('切换模型失败');
+        }
+      } catch {
+        showToast('切换模型失败：无法连接 Bridge');
+      }
     });
 
     chipsEl?.addEventListener('click', (ev) => {

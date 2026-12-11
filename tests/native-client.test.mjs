@@ -1593,6 +1593,13 @@ test('finalResponseText keeps only the answer after the last tool call', () => {
   ])), 'Here is the fix.\n\nDone.');
   // A reply that ends on a tool call falls back to the last thing said.
   assert.equal(finalResponseText(at([planner('Only text', [{ id: 't' }])])), 'Only text');
+  // Multi-turn trajectories reset on userInput so prior turns never concatenate into the latest reply.
+  assert.equal(finalResponseText(at([
+    { step: { case: 'userInput', value: {} } },
+    planner('Turn 1 long report.'),
+    { step: { case: 'userInput', value: {} } },
+    planner('Turn 2 short hi.')
+  ])), 'Turn 2 short hi.');
   assert.equal(finalResponseText({}), '');
 });
 
