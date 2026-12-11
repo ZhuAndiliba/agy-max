@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>星灵小助 · 独立对话框</title>
+  <link rel="stylesheet" href="/assets/shared.css">
+</head>
+<body class="pet-chat-page">
+  <div class="chat-shell">
+    <!-- Top Header -->
+    <header class="chat-header">
+      <div class="chat-identity">
+        <div class="pet-mini-avatar" id="chat-mini-avatar" data-mood="idle" aria-hidden="true">
+          <svg viewBox="0 0 40 40" fill="none">
+            <ellipse cx="20" cy="7.5" rx="8.5" ry="2.4" stroke="var(--pet-accent)" stroke-width="1.8" opacity="0.88"/>
+            <path d="M10.5 18L7.5 8.5L15.8 13.5Z" fill="#f7f3ea" stroke="var(--pet-border-strong)" stroke-width="1.2" stroke-linejoin="round"/>
+            <path d="M10.8 16L9.4 11.2L14 13.8Z" fill="#f08280"/>
+            <path d="M29.5 18L32.5 8.5L24.2 13.5Z" fill="#f7f3ea" stroke="var(--pet-border-strong)" stroke-width="1.2" stroke-linejoin="round"/>
+            <path d="M29.2 16L30.6 11.2L26 13.8Z" fill="#f08280"/>
+            <ellipse cx="20" cy="23.5" rx="11.5" ry="9.8" fill="#f7f3ea" stroke="var(--pet-border-strong)" stroke-width="1.2"/>
+            <ellipse cx="20" cy="26.2" rx="5.2" ry="3.4" fill="#ffffff"/>
+            <ellipse cx="15.5" cy="22.4" rx="2.1" ry="2.5" fill="var(--pet-accent)"/>
+            <ellipse cx="24.5" cy="22.4" rx="2.1" ry="2.5" fill="var(--pet-accent)"/>
+            <circle cx="16.1" cy="21.5" r="0.7" fill="#ffffff"/>
+            <circle cx="25.1" cy="21.5" r="0.7" fill="#ffffff"/>
+            <ellipse cx="20" cy="25.2" rx="1.4" ry="1.0" fill="#232024"/>
+          </svg>
+        </div>
+        <div class="chat-title-group">
+          <div class="chat-title-row">
+            <h1 class="chat-bot-name" id="chat-bot-name">星灵小助</h1>
+            <span class="chat-conn-dot" id="chat-conn-dot" title="连接状态"></span>
+          </div>
+          <div class="chat-subline">
+            <span class="pet-pill pet-mood-idle" id="chat-mood-badge">
+              <span class="pet-pill-dot"></span>
+              <span id="chat-mood-text">休息中</span>
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <div class="chat-header-actions">
+        <button type="button" class="pet-btn pet-btn-active" id="btn-toggle-pet" title="显示或隐藏桌面 3D 宠物">3D 宠物</button>
+        <button type="button" class="pet-btn pet-btn-active" id="btn-toggle-notify" title="开启或暂停桌面通知">通知开</button>
+        <button type="button" class="pet-btn" id="btn-drawer-windows" title="查看所有本机 / SSH / WSL / Colab 窗口">窗口总览</button>
+        <button type="button" class="pet-btn" id="btn-drawer-memory" title="查看并编辑人设记忆与稍后提醒">记忆/人设</button>
+        <button type="button" class="pet-btn pet-icon-btn" id="btn-toggle-theme" title="切换浅色 / 深色主题" aria-label="切换主题">&#9680;</button>
+      </div>
+    </header>
+
+    <!-- Chat Area + Collapsible Drawers -->
+    <div class="chat-body">
+      <main class="chat-main">
+        <div class="chat-messages" id="chat-messages" role="log" aria-live="polite">
+          <div class="chat-empty-state" id="chat-empty-state">
+            <div class="chat-empty-title">专属桌面伙伴已就绪</div>
+            <p class="chat-empty-desc">
+              直接和我对话，或让我帮你巡检本机、SSH、WSL 与 Colab 窗口，记录记忆与待办提醒。
+            </p>
+          </div>
+        </div>
+
+        <div class="chat-typing" id="chat-typing" aria-live="polite">
+          <span class="typing-dots" aria-hidden="true"><span></span><span></span><span></span></span>
+          <span id="chat-typing-label">星灵小助正在思考...</span>
+        </div>
+
+        <div class="chat-chips" id="chat-chips" aria-label="快捷指令">
+          <button type="button" class="chat-chip" data-prompt="帮我巡检一下所有窗口现在的状态">巡检全部窗口</button>
+          <button type="button" class="chat-chip" data-prompt="哪些窗口正在等我回复或出错了？">谁在等我？</button>
+          <button type="button" class="chat-chip" data-prompt="列出我当前的稍后提醒事项">查看待办提醒</button>
+          <button type="button" class="chat-chip" data-prompt="帮我整理一下今天的重要记忆">整理记忆</button>
+        </div>
+
+        <form class="chat-composer" id="chat-form">
+          <div class="chat-input-wrap">
+            <textarea
+              id="chat-input"
+              class="chat-input"
+              rows="1"
+              placeholder="和星灵小助说点什么... (Enter 发送，Shift+Enter 换行)"
+              aria-label="发送给宠物的消息"
+            ></textarea>
+            <button type="submit" class="pet-btn pet-btn-primary" id="chat-send-btn">发送</button>
+          </div>
+          <div class="chat-composer-hint">
+            <span id="chat-status-hint">单 Bot 专属会话 · 离线直连</span>
+            <span id="chat-window-count">0 个活跃窗口</span>
+          </div>
+        </form>
+      </main>
+
+      <!-- Collapsible Multi-Window Drawer -->
+      <aside class="chat-drawer" id="drawer-windows" aria-label="多窗口总览" aria-hidden="true">
+        <div class="drawer-header">
+          <h2 class="drawer-title">窗口总览</h2>
+          <div style="display:flex;gap:6px;align-items:center;">
+            <button type="button" class="pet-btn" id="btn-refresh-windows">刷新</button>
+            <button type="button" class="pet-btn pet-btn-primary" id="btn-open-new-project">新建项目</button>
+            <button type="button" class="pet-btn pet-icon-btn pet-btn-ghost" data-close-drawer aria-label="关闭抽屉">&#10005;</button>
+          </div>
+        </div>
+        <div class="drawer-body" id="windows-list"></div>
+      </aside>
+
+      <!-- Collapsible Memory & Later Drawer -->
+      <aside class="chat-drawer" id="drawer-memory" aria-label="记忆与人设" aria-hidden="true">
+        <div class="drawer-header">
+          <h2 class="drawer-title">记忆与人设</h2>
+          <div style="display:flex;gap:6px;align-items:center;">
+            <button type="button" class="pet-btn" id="btn-refresh-memory">刷新</button>
+            <button type="button" class="pet-btn pet-icon-btn pet-btn-ghost" data-close-drawer aria-label="关闭抽屉">&#10005;</button>
+          </div>
+        </div>
+        <div class="drawer-body">
+          <div class="drawer-tabs" role="tablist">
+            <button type="button" class="drawer-tab is-active" role="tab" data-mem-tab="memory" aria-selected="true">MEMORY.md</button>
+            <button type="button" class="drawer-tab" role="tab" data-mem-tab="later" aria-selected="false">LATER.md 提醒</button>
+            <button type="button" class="drawer-tab" role="tab" data-mem-tab="persona" aria-selected="false">人设</button>
+          </div>
+
+          <!-- Memory Tab -->
+          <section id="panel-memory" style="display:flex;flex-direction:column;gap:10px;">
+            <div class="memory-viewer" id="memory-content">暂无记录。</div>
+            <form id="memory-form" style="display:flex;flex-direction:column;gap:8px;">
+              <label class="pet-field-label">
+                分区
+                <select id="memory-section" class="pet-field-select">
+                  <option value="Notes">Notes（随手记）</option>
+                  <option value="Preferences">Preferences（偏好）</option>
+                  <option value="Projects">Projects（项目）</option>
+                  <option value="Rules">Rules（约定）</option>
+                </select>
+              </label>
+              <label class="pet-field-label">
+                追加到 MEMORY.md
+                <textarea id="memory-input" class="pet-field-textarea" placeholder="例如：我偏好用 TypeScript 和 pnpm，提交前先跑测试"></textarea>
+              </label>
+              <button type="submit" class="pet-btn pet-btn-primary">写入记忆</button>
+            </form>
+          </section>
+
+          <!-- Later Tab -->
+          <section id="panel-later" style="display:none;flex-direction:column;gap:10px;">
+            <form id="later-form" style="display:flex;flex-direction:column;gap:8px;">
+              <label class="pet-field-label">
+                新增提醒 (LATER.md)
+                <input type="text" id="later-text" class="pet-field-input" placeholder="例如：检查 GPU 训练日志 / 回复 PR #42">
+              </label>
+              <label class="pet-field-label">
+                预计时间（可选）
+                <input type="text" id="later-due" class="pet-field-input" placeholder="例如：今天 18:00 或 30 分钟后">
+              </label>
+              <button type="submit" class="pet-btn pet-btn-primary">添加提醒</button>
+            </form>
+            <div id="later-list" style="display:flex;flex-direction:column;gap:7px;"></div>
+          </section>
+
+          <!-- Persona Tab -->
+          <section id="panel-persona" style="display:none;flex-direction:column;gap:10px;">
+            <div class="drawer-card">
+              <div class="drawer-card-title">BOT.md（角色设定）</div>
+              <div class="memory-viewer" id="persona-bot">加载中...</div>
+            </div>
+            <div class="drawer-card">
+              <div class="drawer-card-title">STYLE.md（说话风格）</div>
+              <div class="memory-viewer" id="persona-style">加载中...</div>
+            </div>
+          </section>
+        </div>
+      </aside>
+    </div>
+
+    <!-- New Project & Conversation Modal -->
+    <div class="pet-modal-backdrop" id="new-project-modal" role="dialog" aria-modal="true" aria-labelledby="new-project-title">
+      <form class="pet-modal" id="new-project-form">
+        <div class="pet-modal-head">
+          <h3 class="pet-modal-title" id="new-project-title">新建项目并开对话</h3>
+          <button type="button" class="pet-btn pet-icon-btn pet-btn-ghost" id="btn-close-modal" aria-label="关闭弹窗">&#10005;</button>
+        </div>
+        <label class="pet-field-label">
+          项目名称 *
+          <input type="text" id="proj-name" class="pet-field-input" required placeholder="例如：demo-service">
+        </label>
+        <label class="pet-field-label">
+          项目目录路径 *
+          <input type="text" id="proj-path" class="pet-field-input" required placeholder="例如：C:/work/demo-service 或 /home/dev/demo">
+        </label>
+        <label class="pet-field-label">
+          目标环境 (本机 / SSH / WSL / Colab)
+          <select id="proj-host" class="pet-field-select">
+            <option value="">本机 (Local)</option>
+          </select>
+        </label>
+        <label class="pet-field-label">
+          初始对话标题（可选）
+          <input type="text" id="proj-conv-title" class="pet-field-input" placeholder="例如：初始化项目结构">
+        </label>
+        <label class="pet-field-label">
+          首条指令（可选，留空仅创建空会话）
+          <textarea id="proj-prompt" class="pet-field-textarea" placeholder="例如：帮我检查目录结构并初始化基础配置"></textarea>
+        </label>
+        <div class="pet-modal-actions">
+          <button type="button" class="pet-btn" id="btn-cancel-modal">取消</button>
+          <button type="submit" class="pet-btn pet-btn-primary" id="btn-submit-project">创建并开启对话</button>
+        </div>
+      </form>
+    </div>
+
+    <div class="pet-toast" id="chat-toast" role="status" aria-live="polite"></div>
+  </div>
+
+  <script src="/assets/chat.js" defer></script>
+</body>
+</html>
