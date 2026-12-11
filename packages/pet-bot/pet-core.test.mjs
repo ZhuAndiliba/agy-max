@@ -15,6 +15,7 @@ import {
   ensurePetWorkspace,
   listLaterItems,
   markLaterDone,
+  quoteCommandArg,
   readPetChat,
   readPetProfile,
   resolvePetWorkspaceDir,
@@ -23,7 +24,7 @@ import {
 } from './workspace-init.mjs';
 import { createBotPacer, isQuietHours, matchWatchRule, parseWatchRules } from './pacer.mjs';
 import { MCP_TOOLS, handleJsonRpcMessage } from './mcp-server.mjs';
-import { handleHookPayload, isPathInsideWorkspace } from './hook-runner.mjs';
+import { handleHookPayload, isPathInsideWorkspace, isProtectedWorkspaceSubpath } from './hook-runner.mjs';
 
 const PKG_DIR = dirname(fileURLToPath(import.meta.url));
 const MCP_SERVER_PATH = join(PKG_DIR, 'mcp-server.mjs');
@@ -180,9 +181,31 @@ test('workspace-init creates portable workspace, uses forward slashes, and prese
     assert.equal(Array.isArray(petHooks.Stop), true);
     assert.equal(Array.isArray(petHooks.PreToolUse), true);
     assert.ok(typeof petHooks.PreToolUse[0].matcher === 'string');
+    assert.ok(petHooks.PreToolUse[0].matcher.includes('mcp_pet_bridge_.*'));
+    assert.ok(petHooks.PreToolUse[0].matcher.includes('pet_bridge_.*'));
     assert.equal(Array.isArray(petHooks.PreToolUse[0].hooks), true);
     assert.equal(petHooks.SessionStart[0].command.includes('\\'), false, 'hooks command must use forward slashes');
     assert.ok(petHooks.SessionStart[0].command.includes(toPosixPath(bridgeInfo1)));
+
+    // Verify SELF_DIR wins over a stale <dataDir>/modules/pet-bot copy in dev mode.
+    const staleModDir = join(dataDir, 'modules', 'pet-bot');
+    mkdirSync(staleModDir, { recursive: true });
+    writeFileSync(join(staleModDir, 'hook-runner.mjs'), '// stale\n', 'utf8');
+    writeFileSync(join(staleModDir, 'mcp-server.mjs'), '// stale\n', 'utf8');
+    const resSelf = ensurePetWorkspace({
+      workspaceDir: customWs,
+      dataDir,
+      bridgeInfoPath: bridgeInfo1
+    });
+    assert.equal(resSelf.hookRunnerPath, toPosixPath(HOOK_RUNNER_PATH));
+    assert.equal(resSelf.mcpServerPath, toPosixPath(MCP_SERVER_PATH));
+
+    // Verify quoteCommandArg rejects unsafe Windows cmd chars and escapes POSIX meta chars.
+    assert.equal(quoteCommandArg('C:\\Users\\Alice Smith\\pet-bot\\hook.mjs', 'win32'), '"C:/Users/Alice Smith/pet-bot/hook.mjs"');
+    assert.throws(() => quoteCommandArg('C:\\Users\\bad"quote\\hook.mjs', 'win32'), /unsafe Windows shell/i);
+    assert.throws(() => quoteCommandArg('C:\\Users\\%TEMP%\\hook.mjs', 'win32'), /unsafe Windows shell/i);
+    assert.throws(() => quoteCommandArg('/tmp/bad\npath', 'linux'), /illegal control/i);
+    assert.equal(quoteCommandArg('/Users/$HOME/`id`/hook.mjs', 'darwin'), '"/Users/\\$HOME/\\`id\\`/hook.mjs"');
 
     // User customizes all 5 editable files.
     const edits = {
@@ -661,12 +684,50 @@ test('hook-runner.mjs fulfills protojson contracts for SessionStart, PreInvocati
     assert.deepEqual(JSON.parse(pi1.stdout), {});
     assert.equal(bridge.requests.filter(r => r.path === '/api/windows').length, 1);
 
-    // 4. PreToolUse: allow pet_bridge MCP + files inside workspaceDir; defer everything else.
+    // 3b. PreInvocation with proto3 default-zero omitted (undefined) or int64 string "0" -> injects live summary!
+    const piOmitted = await runHookProcess([bridgeInfoPath, wsDir], {
+      hookEventName: 'PreInvocation',
+      conversationId: 'conv-1'
+    });
+    assert.equal(piOmitted.code, 0);
+    assert.equal(JSON.parse(piOmitted.stdout).injectSteps.length, 1);
+
+    const piStrZero = await runHookProcess([bridgeInfoPath, wsDir], {
+      hookEventName: 'PreInvocation',
+      invocationNum: '0',
+      conversationId: 'conv-1'
+    });
+    assert.equal(piStrZero.code, 0);
+    assert.equal(JSON.parse(piStrZero.stdout).injectSteps.length, 1);
+
+    const piStrTwo = await runHookProcess([bridgeInfoPath, wsDir], {
+      hookEventName: 'PreInvocation',
+      invocationNum: '2',
+      conversationId: 'conv-1'
+    });
+    assert.equal(piStrTwo.code, 0);
+    assert.deepEqual(JSON.parse(piStrTwo.stdout), {});
+    assert.equal(bridge.requests.filter(r => r.path === '/api/windows').length, 3);
+
+    // 4. PreToolUse: allow pet_bridge MCP (wrapped & direct) + safe workspace reads/writes;
+    // block auto-allow on writes into .agents/ or .git/ and everything outside workspaceDir.
     const ptMcpAllow = await runHookProcess([bridgeInfoPath, wsDir], {
       hookEventName: 'PreToolUse',
       toolCall: { id: 't1', name: 'call_mcp_tool', args: { ServerName: 'pet_bridge', ToolName: 'pet_emote' } }
     });
     assert.deepEqual(JSON.parse(ptMcpAllow.stdout), { decision: 'allow' });
+
+    const ptDirectMcp = await runHookProcess([bridgeInfoPath, wsDir], {
+      hookEventName: 'PreToolUse',
+      toolCall: { id: 't1b', name: 'mcp_pet_bridge_pet_emote', args: { mood: 'happy' } }
+    });
+    assert.deepEqual(JSON.parse(ptDirectMcp.stdout), { decision: 'allow' });
+
+    const ptDirectMcp2 = await runHookProcess([bridgeInfoPath, wsDir], {
+      hookEventName: 'PreToolUse',
+      toolCall: { id: 't1c', name: 'pet_bridge_windows_list', args: {} }
+    });
+    assert.deepEqual(JSON.parse(ptDirectMcp2.stdout), { decision: 'allow' });
 
     const ptMcpOther = await runHookProcess([bridgeInfoPath, wsDir], {
       hookEventName: 'PreToolUse',
@@ -679,6 +740,40 @@ test('hook-runner.mjs fulfills protojson contracts for SessionStart, PreInvocati
       toolCall: { id: 't3', name: 'read_file', args: { Path: join(wsDir, 'MEMORY.md') } }
     });
     assert.deepEqual(JSON.parse(ptWsRead.stdout), { decision: 'allow' });
+
+    // Reads inside .agents/ stay allowed, while writes/edits inside .agents/ and .git/ must NOT auto-allow!
+    const ptAgentsRead = await runHookProcess([bridgeInfoPath, wsDir], {
+      hookEventName: 'PreToolUse',
+      toolCall: { id: 't3b', name: 'read_file', args: { Path: join(wsDir, '.agents', 'hooks.json') } }
+    });
+    assert.deepEqual(JSON.parse(ptAgentsRead.stdout), { decision: 'allow' });
+
+    const ptAgentsWrite = await runHookProcess([bridgeInfoPath, wsDir], {
+      hookEventName: 'PreToolUse',
+      toolCall: { id: 't3c', name: 'write_file', args: { Path: join(wsDir, '.agents', 'hooks.json') } }
+    });
+    assert.deepEqual(JSON.parse(ptAgentsWrite.stdout), {});
+
+    const ptMcpCfgEdit = await runHookProcess([bridgeInfoPath, wsDir], {
+      hookEventName: 'PreToolUse',
+      toolCall: { id: 't3d', name: 'edit_file', args: { Path: join(wsDir, '.agents', 'plugins', 'pet', 'mcp_config.json') } }
+    });
+    assert.deepEqual(JSON.parse(ptMcpCfgEdit.stdout), {});
+
+    const ptGitWrite = await runHookProcess([bridgeInfoPath, wsDir], {
+      hookEventName: 'PreToolUse',
+      toolCall: { id: 't3e', name: 'write_file', args: { Path: join(wsDir, '.git', 'HEAD') } }
+    });
+    assert.deepEqual(JSON.parse(ptGitWrite.stdout), {});
+
+    const ptAgentsTraverseWrite = await runHookProcess([bridgeInfoPath, wsDir], {
+      hookEventName: 'PreToolUse',
+      toolCall: { id: 't3f', name: 'write_file', args: { Path: join(wsDir, 'timeline', '..', '.agents', 'hooks.json') } }
+    });
+    assert.deepEqual(JSON.parse(ptAgentsTraverseWrite.stdout), {});
+    assert.equal(isProtectedWorkspaceSubpath(wsDir, join(wsDir, '.agents', 'hooks.json')), true);
+    assert.equal(isProtectedWorkspaceSubpath(wsDir, join(wsDir, '.git', 'config')), true);
+    assert.equal(isProtectedWorkspaceSubpath(wsDir, join(wsDir, 'MEMORY.md')), false);
 
     const ptWsWrite = await runHookProcess([bridgeInfoPath, wsDir], {
       hookEventName: 'PreToolUse',

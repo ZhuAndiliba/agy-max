@@ -5,20 +5,25 @@ import { fileURLToPath } from 'node:url';
 const HOOK_HTTP_TIMEOUT_MS = 1200;
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
 
-const WORKSPACE_FILE_TOOLS = new Set([
+const WORKSPACE_READ_TOOLS = new Set([
   'read_file',
-  'write_file',
-  'edit_file',
   'view_file',
-  'write_to_file',
-  'replace_file_content',
-  'multi_replace_file_content',
   'list_dir',
   'find_by_name',
   'grep_search',
   'view_file_outline',
   'view_code_item'
 ]);
+
+const WORKSPACE_WRITE_TOOLS = new Set([
+  'write_file',
+  'edit_file',
+  'write_to_file',
+  'replace_file_content',
+  'multi_replace_file_content'
+]);
+
+const PROTECTED_WRITE_SEGMENTS = new Set(['.agents', '.agent', '_agents', '_agent', '.git']);
 
 const PATH_ARG_KEYS = [
   'Path',
@@ -114,6 +119,26 @@ export function isPathInsideWorkspace(workspaceDir, candidatePath, cwd = '') {
     return false;
   }
   return true;
+}
+
+export function isProtectedWorkspaceSubpath(workspaceDir, candidatePath, cwd = '') {
+  if (!workspaceDir || typeof candidatePath !== 'string') return true;
+  const raw = candidatePath.trim();
+  if (!raw || raw.includes('\0')) return true;
+  const baseDir = cwd && isAbsolute(cwd) ? cwd : workspaceDir;
+  const resolvedTarget = isAbsolute(raw) ? resolve(raw) : resolve(baseDir, raw);
+  const resolvedRoot = resolve(workspaceDir);
+
+  const checkRel = rel => {
+    if (!rel) return true;
+    const firstSegment = rel.replaceAll('\\', '/').split('/')[0].toLowerCase();
+    return PROTECTED_WRITE_SEGMENTS.has(firstSegment);
+  };
+
+  if (checkRel(relative(resolvedRoot, resolvedTarget))) return true;
+  const realRoot = resolveRealWithFallback(resolvedRoot);
+  const realTarget = resolveRealWithFallback(resolvedTarget);
+  return checkRel(relative(realRoot, realTarget));
 }
 
 function isPetBridgeMcpCall(toolName, args) {
@@ -238,8 +263,12 @@ export async function handleHookPayload(
     }
 
     if (eventName === 'PreInvocation') {
-      // Only fetch live multi-window status at the start of a turn (invocationNum === 0).
-      if (safePayload.invocationNum !== 0) {
+      // Only fetch live multi-window status at the start of a turn (invocationNum === 0,
+      // including proto3 omitted default 0 or stringified int64 "0").
+      const invNum = safePayload.invocationNum === undefined || safePayload.invocationNum === null
+        ? 0
+        : Number(safePayload.invocationNum);
+      if (!Number.isFinite(invNum) || invNum !== 0) {
         return {};
       }
       const bridge = readBridgeInfoSafe(bridgeInfoPath);
@@ -276,10 +305,15 @@ export async function handleHookPayload(
       if (isPetBridgeMcpCall(toolName, args)) {
         return { decision: 'allow' };
       }
-      if (WORKSPACE_FILE_TOOLS.has(toolName) && workspaceDir) {
+      if (workspaceDir && (WORKSPACE_READ_TOOLS.has(toolName) || WORKSPACE_WRITE_TOOLS.has(toolName))) {
         const targetPath = extractToolTargetPath(args);
         if (targetPath && isPathInsideWorkspace(workspaceDir, targetPath, safePayload.cwd)) {
-          return { decision: 'allow' };
+          if (WORKSPACE_READ_TOOLS.has(toolName)) {
+            return { decision: 'allow' };
+          }
+          if (!isProtectedWorkspaceSubpath(workspaceDir, targetPath, safePayload.cwd)) {
+            return { decision: 'allow' };
+          }
         }
       }
       return {};

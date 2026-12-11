@@ -19,6 +19,8 @@ const WAIT_BUF = new Int32Array(new SharedArrayBuffer(4));
 
 const PRE_TOOL_USE_MATCHER = [
   'call_mcp_tool',
+  'mcp_pet_bridge_.*',
+  'pet_bridge_.*',
   'read_file',
   'write_file',
   'edit_file',
@@ -101,21 +103,26 @@ function readTextSafe(filePath) {
   }
 }
 
-function quoteCommandArg(filePath) {
-  let clean = toPosixPath(filePath).replace(/[\r\n\0]/g, '').replace(/"/g, '\\"');
-  if (process.platform !== 'win32') {
-    clean = clean.replace(/[$`]/g, '\\$&');
+export function quoteCommandArg(filePath, platform = process.platform) {
+  const raw = toPosixPath(filePath);
+  if (/[\r\n\0]/.test(raw)) {
+    throw new Error('Hook command path contains illegal control characters');
   }
-  return `"${clean}"`;
+  if (platform === 'win32') {
+    if (/["%]/.test(raw)) {
+      throw new Error('Hook command path contains unsafe Windows shell characters (" or %)');
+    }
+    return `"${raw}"`;
+  }
+  const escaped = raw.replace(/(["$`])/g, '\\$1');
+  return `"${escaped}"`;
 }
 
 function resolveModuleDir({ pluginRoot, dataDir, moduleDir } = {}) {
-  if (moduleDir) return resolve(moduleDir);
-  if (dataDir) {
-    const installedDir = resolve(expandHome(dataDir), 'modules', 'pet-bot');
-    if (existsSync(join(installedDir, 'hook-runner.mjs')) && existsSync(join(installedDir, 'mcp-server.mjs'))) {
-      return installedDir;
-    }
+  if (moduleDir) return resolve(expandHome(moduleDir));
+  const resolvedSelf = resolve(SELF_DIR);
+  if (existsSync(join(resolvedSelf, 'hook-runner.mjs')) && existsSync(join(resolvedSelf, 'mcp-server.mjs'))) {
+    return resolvedSelf;
   }
   if (pluginRoot) {
     const direct = resolve(expandHome(pluginRoot));
@@ -127,10 +134,13 @@ function resolveModuleDir({ pluginRoot, dataDir, moduleDir } = {}) {
       return pkgDir;
     }
   }
-  if (existsSync(join(SELF_DIR, 'hook-runner.mjs')) && existsSync(join(SELF_DIR, 'mcp-server.mjs'))) {
-    return resolve(SELF_DIR);
+  if (dataDir) {
+    const installedDir = resolve(expandHome(dataDir), 'modules', 'pet-bot');
+    if (existsSync(join(installedDir, 'hook-runner.mjs')) && existsSync(join(installedDir, 'mcp-server.mjs'))) {
+      return installedDir;
+    }
   }
-  return pluginRoot ? resolve(expandHome(pluginRoot), 'packages', 'pet-bot') : resolve(SELF_DIR);
+  return pluginRoot ? resolve(expandHome(pluginRoot), 'packages', 'pet-bot') : resolvedSelf;
 }
 
 function buildAgentsMd() {
