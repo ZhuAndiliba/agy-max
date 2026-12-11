@@ -16,7 +16,7 @@ import {
   sendSystemNotification,
   timingSafeTokenEqual
 } from './bridge-server.mjs';
-import { createPetBotController, registerModule } from './service.mjs';
+import { createPetBotController, readLiveShellPid, registerModule, resolveDesktopShellBinary } from './service.mjs';
 import { MODULE_BY_ID, OPTIONAL_MODULE_IDS } from '../core/catalog.mjs';
 import { createHookBus } from '../core/hook-bus.mjs';
 import { PACKAGE_ITEMS, safePackagePath } from '../../lib/package.mjs';
@@ -1496,6 +1496,101 @@ test('createConversation prefers official ConversationService for project bindin
       assert.equal(sshRes.cascadeId, 'ssh-conv-1');
       assert.equal(csCalls.length, beforeCsCount);
       assert.ok(evalCalls.some(c => c.targetId === 'win-ssh' && c.expression.includes('petCreateConversation')));
+    } finally {
+      await controller.dispose();
+    }
+  } finally {
+    tmp.clean();
+  }
+});
+
+test('service auto-launches installed desktop shell once, skips when shellConnected or pet-shell.pid is live', async () => {
+  const tmp = makeTempDir('agy-pet-autolaunch-');
+  try {
+    const binDir = join(tmp.dir, 'bin');
+    mkdirSync(binDir, { recursive: true });
+    const fakeExe = join(binDir, process.platform === 'win32' ? 'agy-pet-shell.exe' : 'agy-pet-shell');
+    writeFileSync(fakeExe, 'stub', 'utf8');
+
+    assert.equal(resolveDesktopShellBinary({ dataDir: tmp.dir, platform: process.platform, envBin: '' }), fakeExe);
+    const macAppBin = join(tmp.dir, 'bin', 'AgyPetShell.app', 'Contents', 'MacOS', 'agy-pet-shell');
+    mkdirSync(dirname(macAppBin), { recursive: true });
+    writeFileSync(macAppBin, 'stub', 'utf8');
+    assert.equal(resolveDesktopShellBinary({ dataDir: tmp.dir, platform: 'darwin', envBin: '' }), macAppBin);
+
+    const bus = createHookBus();
+    const settingsStore = createSettingsStore(tmp.dir);
+    settingsStore.set({ petBotEnabled: true, petVisible: true });
+    const mocks = makeMockCoreDeps();
+    const launched = [];
+
+    const controller = await createPetBotController({
+      bus,
+      ctx: {
+        dataDir: tmp.dir,
+        pluginRoot: REPO_ROOT,
+        settings: settingsStore,
+        shellLaunchDelayMs: 40,
+        shellBinaryPath: ''
+      },
+      deps: {
+        ...mocks,
+        launchDesktopShell: async (args) => {
+          launched.push(args);
+          return { ok: true, launched: true, pid: 43210, binPath: args.binPath };
+        }
+      },
+      pollIntervalMs: 0
+    });
+
+    try {
+      const status = controller.getStatus();
+      assert.equal(status.shellInstalled, true);
+      assert.equal(status.shellBinaryPath, fakeExe);
+
+      // Wait past 40ms settle timer -> auto-launch fires once with --bridge-file & --parent-pid metadata
+      await new Promise(r => setTimeout(r, 140));
+      assert.equal(launched.length, 1);
+      assert.equal(launched[0].binPath, fakeExe);
+      assert.equal(launched[0].bridgeInfoPath, join(tmp.dir, 'pet-bridge.json'));
+      assert.equal(launched[0].parentPid, process.pid);
+
+      // Cooldown prevents duplicate automatic launch immediately after
+      const second = await controller.ensureDesktopShell();
+      assert.equal(second.skipped, 'cooldown');
+      assert.equal(launched.length, 1);
+
+      // When native shell connects over SSE, even force launch skips cleanly
+      const shellSse = await openSseStream(`${status.url}/api/events?client=shell&token=${encodeURIComponent(status.token)}`, {
+        'X-Pet-Shell': '1'
+      });
+      try {
+        await shellSse.waitFor(ev => ev.event === 'state');
+        const whileConnected = await controller.ensureDesktopShell({ force: true });
+        assert.equal(whileConnected.alreadyConnected, true);
+        assert.equal(launched.length, 1);
+      } finally {
+        shellSse.close();
+      }
+      for (let i = 0; i < 20 && controller.getStatus().shellConnected; i++) {
+        await new Promise(r => setTimeout(r, 15));
+      }
+      assert.equal(controller.getStatus().shellConnected, false);
+
+      // Live pet-shell.pid also blocks duplicate spawn
+      const pidFile = join(tmp.dir, 'pet-shell.pid');
+      // Spawn a tiny short-lived child process whose real PID != process.pid
+      const sleeper = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 5000)'], { stdio: 'ignore' });
+      try {
+        writeFileSync(pidFile, `${sleeper.pid}\n`, 'utf8');
+        assert.equal(readLiveShellPid(tmp.dir), sleeper.pid);
+        const whilePidAlive = await controller.ensureDesktopShell({ force: true });
+        assert.equal(whilePidAlive.alreadyRunning, true);
+        assert.equal(whilePidAlive.pid, sleeper.pid);
+        assert.equal(launched.length, 1);
+      } finally {
+        try { sleeper.kill(); } catch {}
+      }
     } finally {
       await controller.dispose();
     }

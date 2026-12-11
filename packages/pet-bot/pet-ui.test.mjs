@@ -180,7 +180,7 @@ describe('pet-3d core math, 6 states, hit-testing, and 0-GPU pause', () => {
 
   it('generates valid procedural low-poly 3D geometry and state-specific props', () => {
     const meshes = core.buildPetMeshes();
-    const requiredMeshes = ['head', 'earOuter', 'earInner', 'eye', 'body', 'paw', 'tailTip', 'halo', 'holoDeck', 'orb', 'ring', 'sparkle'];
+    const requiredMeshes = ['head', 'earOuter', 'earInner', 'eye', 'body', 'paw', 'tailTip', 'halo', 'holoDeck', 'orb', 'ring', 'sparkle', 'voxelBox', 'voxelPyramid'];
     for (const key of requiredMeshes) {
       const geo = meshes[key];
       assert.ok(geo, `Missing mesh ${key}`);
@@ -191,6 +191,18 @@ describe('pet-3d core math, 6 states, hit-testing, and 0-GPU pause', () => {
         assert.equal(Number.isFinite(geo.positions[i]), true, `Non-finite vertex in ${key}`);
       }
     }
+
+    assert.equal(core.DEFAULT_SKIN, 'dog');
+    assert.deepEqual([...core.VALID_SKINS], ['dog', 'fox']);
+    assert.equal(core.normalizePetSkin('puppy'), 'dog');
+    assert.equal(core.normalizePetSkin('fox'), 'fox');
+
+    // Default skin is voxel puppy; fox skin remains selectable
+    const dogScene = core.evaluatePetScene('idle', 1.25);
+    assert.ok(dogScene.some((item) => item.mesh === 'voxelBox'), 'default dog skin should use voxelBox meshes');
+    assert.ok(dogScene.some((item) => item.mesh === 'voxelPyramid'), 'default dog skin should use voxelPyramid ears');
+    const foxScene = core.evaluatePetScene('idle', 1.25, { skin: 'fox' });
+    assert.ok(foxScene.some((item) => item.mesh === 'head') && foxScene.some((item) => item.mesh === 'halo'), 'fox skin should render spirit fox head and halo');
 
     const workingScene = core.evaluatePetScene('working', 1.25);
     assert.ok(workingScene.some((item) => item.mesh === 'holoDeck'), 'working state should render holographic keyboard');
@@ -475,6 +487,7 @@ describe('HTML structure & 0-GPU runtime pause lifecycle', () => {
       ['pet-context-menu', makeEl('pet-context-menu')],
       ['pet-preview-bar', makeEl('pet-preview-bar')],
       ['ctx-toggle-notify-label', makeEl('ctx-toggle-notify-label')],
+      ['ctx-toggle-skin-label', makeEl('ctx-toggle-skin-label')],
       ['pet-toast', makeEl('pet-toast')],
     ]);
 
@@ -587,6 +600,15 @@ describe('HTML structure & 0-GPU runtime pause lifecycle', () => {
       fn({ data: JSON.stringify({ action: 'toggle_notify_mute', muted: false }) });
     }
     assert.equal(elements.get('ctx-toggle-notify-label').textContent, '暂停通知');
+
+    // Verify toggle_skin SSE command switches between dog (default) and fox
+    assert.equal(fakeWindow.__petRendererStatus().skin, 'dog');
+    assert.equal(elements.get('ctx-toggle-skin-label').textContent, '切换外观：灵狐');
+    for (const fn of esListeners.get('command') || []) {
+      fn({ data: JSON.stringify({ action: 'toggle_skin' }) });
+    }
+    assert.equal(fakeWindow.__petRendererStatus().skin, 'fox');
+    assert.equal(elements.get('ctx-toggle-skin-label').textContent, '切换外观：像素小狗');
 
     // Verify window.__petHitTest is exposed and works
     assert.equal(typeof fakeWindow.__petHitTest, 'function');

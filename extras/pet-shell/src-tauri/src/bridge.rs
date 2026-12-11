@@ -751,6 +751,7 @@ mod pid_check {
     const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
     const STILL_ACTIVE: u32 = 259;
     const ERROR_ACCESS_DENIED: u32 = 5;
+    const ERROR_ALREADY_EXISTS: u32 = 183;
 
     #[link(name = "kernel32")]
     extern "system" {
@@ -762,6 +763,11 @@ mod pid_check {
         fn GetExitCodeProcess(process: *mut std::ffi::c_void, exit_code: *mut u32) -> i32;
         fn CloseHandle(object: *mut std::ffi::c_void) -> i32;
         fn GetLastError() -> u32;
+        fn CreateMutexW(
+            mutex_attributes: *mut std::ffi::c_void,
+            initial_owner: i32,
+            name: *const u16,
+        ) -> *mut std::ffi::c_void;
     }
 
     pub fn is_pid_alive(pid: u32) -> bool {
@@ -777,6 +783,36 @@ mod pid_check {
             let ok = GetExitCodeProcess(handle, &mut exit_code);
             CloseHandle(handle);
             ok != 0 && exit_code == STILL_ACTIVE
+        }
+    }
+
+    pub struct NativeMutexHandle(*mut std::ffi::c_void);
+
+    impl Drop for NativeMutexHandle {
+        fn drop(&mut self) {
+            if !self.0.is_null() {
+                unsafe {
+                    CloseHandle(self.0);
+                }
+                self.0 = std::ptr::null_mut();
+            }
+        }
+    }
+
+    /// Acquires a per-session Windows kernel named mutex so duplicate shell launches exit cleanly
+    /// and OS crashes release the lock automatically with zero stale files.
+    pub fn try_acquire_mutex() -> Option<NativeMutexHandle> {
+        let wide: Vec<u16> = "Local\\AgyMaxPetShellSingleton\0".encode_utf16().collect();
+        unsafe {
+            let handle = CreateMutexW(std::ptr::null_mut(), 0, wide.as_ptr());
+            if handle.is_null() {
+                return Some(NativeMutexHandle(std::ptr::null_mut()));
+            }
+            if GetLastError() == ERROR_ALREADY_EXISTS {
+                CloseHandle(handle);
+                return None;
+            }
+            Some(NativeMutexHandle(handle))
         }
     }
 }
@@ -811,23 +847,121 @@ pub fn is_pid_alive(pid: u32) -> bool {
     pid_check::is_pid_alive(pid)
 }
 
-/// Watches the parent Antigravity Sidecar PID and triggers clean shutdown when it exits.
-pub fn spawn_parent_pid_watcher<F>(pid: u32, stop_flag: Arc<AtomicBool>, on_parent_exit: F)
+/// Returns `<dataDir>/pet-shell.pid` adjacent to `pet-bridge.json`.
+pub fn shell_pid_file_path(bridge_path: &Path) -> PathBuf {
+    bridge_path
+        .parent()
+        .map(|dir| dir.join("pet-shell.pid"))
+        .unwrap_or_else(|| PathBuf::from("pet-shell.pid"))
+}
+
+pub fn remove_shell_pid_file(bridge_path: &Path) {
+    let pid_file = shell_pid_file_path(bridge_path);
+    if let Ok(raw) = fs::read_to_string(&pid_file) {
+        if raw.trim().parse::<u32>().ok() == Some(std::process::id()) {
+            let _ = fs::remove_file(&pid_file);
+        }
+    }
+}
+
+pub struct SingleInstanceGuard {
+    pid_file: PathBuf,
+    #[cfg(windows)]
+    _mutex: pid_check::NativeMutexHandle,
+}
+
+impl Drop for SingleInstanceGuard {
+    fn drop(&mut self) {
+        if let Ok(raw) = fs::read_to_string(&self.pid_file) {
+            if raw.trim().parse::<u32>().ok() == Some(std::process::id()) {
+                let _ = fs::remove_file(&self.pid_file);
+            }
+        }
+    }
+}
+
+/// Ensures only one desktop pet shell runs per user session and writes `pet-shell.pid`
+/// next to `pet-bridge.json` so the Antigravity Sidecar avoids spawning duplicates.
+pub fn acquire_single_instance(bridge_path: &Path) -> Option<SingleInstanceGuard> {
+    let pid_file = shell_pid_file_path(bridge_path);
+
+    #[cfg(windows)]
+    let mutex = pid_check::try_acquire_mutex()?;
+
+    #[cfg(not(windows))]
+    {
+        if let Ok(raw) = fs::read_to_string(&pid_file) {
+            if let Ok(existing_pid) = raw.trim().parse::<u32>() {
+                if existing_pid > 0 && existing_pid != std::process::id() && is_pid_alive(existing_pid)
+                {
+                    return None;
+                }
+            }
+        }
+    }
+
+    if let Some(parent) = pid_file.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let _ = fs::write(&pid_file, format!("{}\n", std::process::id()));
+
+    Some(SingleInstanceGuard {
+        pid_file,
+        #[cfg(windows)]
+        _mutex: mutex,
+    })
+}
+
+/// Evaluates whether the Sidecar is still alive or has restarted under a new live PID
+/// recorded in `pet-bridge.json`.
+pub fn resolve_next_parent_pid<F>(current_pid: u32, bridge_path: &Path, is_alive: F) -> Option<u32>
 where
+    F: Fn(u32) -> bool,
+{
+    if let Ok(fresh) = load_bridge_info(bridge_path) {
+        if let Some(new_pid) = fresh.pid {
+            if new_pid != current_pid && is_alive(new_pid) {
+                return Some(new_pid);
+            }
+        }
+    }
+    if is_alive(current_pid) {
+        return Some(current_pid);
+    }
+    None
+}
+
+/// Watches the parent Antigravity Sidecar PID and seamlessly adopts newly restarted Sidecar
+/// PIDs from `pet-bridge.json`. Only exits when no live Sidecar remains after a ~9s grace window.
+pub fn spawn_parent_pid_watcher<F>(
+    initial_pid: u32,
+    bridge_path: PathBuf,
+    stop_flag: Arc<AtomicBool>,
+    on_parent_exit: F,
+) where
     F: FnOnce() + Send + 'static,
 {
     thread::spawn(move || {
+        let mut watched_pid = initial_pid;
         let mut missed_checks: u8 = 0;
         while !stop_flag.load(Ordering::Relaxed) {
             sleep_interruptible(Duration::from_millis(1500), &stop_flag);
             if stop_flag.load(Ordering::Relaxed) {
                 return;
             }
-            if is_pid_alive(pid) {
+            if let Some(live_pid) =
+                resolve_next_parent_pid(watched_pid, &bridge_path, is_pid_alive)
+            {
+                if live_pid != watched_pid {
+                    eprintln!(
+                        "[agy-pet-shell] Sidecar restarted: adopting PID {live_pid} (was {watched_pid})"
+                    );
+                    watched_pid = live_pid;
+                }
                 missed_checks = 0;
             } else {
                 missed_checks = missed_checks.saturating_add(1);
-                if missed_checks >= 2 {
+                if missed_checks >= 6 {
                     on_parent_exit();
                     return;
                 }
@@ -921,5 +1055,33 @@ mod tests {
         ]);
         assert_eq!(opts.bridge_file, Some(PathBuf::from("/tmp/pet-bridge.json")));
         assert_eq!(opts.parent_pid, Some(9876));
+    }
+
+    #[test]
+    fn adopts_restarted_sidecar_pid_from_bridge_file() {
+        let dir = env::temp_dir().join(format!("agy-pet-shell-test-{}", std::process::id()));
+        let _ = fs::create_dir_all(&dir);
+        let bridge_file = dir.join("pet-bridge.json");
+        assert_eq!(shell_pid_file_path(&bridge_file), dir.join("pet-shell.pid"));
+
+        fs::write(
+            &bridge_file,
+            r#"{"url":"http://127.0.0.1:45123","port":45123,"token":"tok123","pid":22222}"#,
+        )
+        .unwrap();
+
+        // Old PID 11111 died, new Sidecar PID 22222 is alive -> adopts 22222
+        let adopted = resolve_next_parent_pid(11111, &bridge_file, |pid| pid == 22222);
+        assert_eq!(adopted, Some(22222));
+
+        // Current PID 22222 is alive -> stays on 22222
+        let same = resolve_next_parent_pid(22222, &bridge_file, |pid| pid == 22222);
+        assert_eq!(same, Some(22222));
+
+        // Both dead -> returns None so grace counter advances
+        let dead = resolve_next_parent_pid(22222, &bridge_file, |_| false);
+        assert_eq!(dead, None);
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
@@ -6,6 +7,8 @@ import { activateAntigravityApp, createBridgeServer, sendSystemNotification } fr
 
 const MODULE_ID = 'pet-bot';
 const POLL_INTERVAL_MS = 5000;
+const SHELL_AUTO_LAUNCH_DELAY_MS = 1800;
+const SHELL_LAUNCH_COOLDOWN_MS = 10000;
 const MAX_NOTIFICATIONS = 30;
 const VALID_MOODS = new Set(['idle', 'working', 'thinking', 'waiting', 'alert', 'happy']);
 const VALID_SEVERITIES = new Set(['info', 'success', 'warn', 'waiting', 'alert', 'error']);
@@ -64,6 +67,66 @@ function httpError(message, statusCode = 400) {
   return err;
 }
 
+export function resolveDesktopShellBinary({ dataDir = '', platform = process.platform, envBin = process.env.AGY_PET_SHELL_BIN } = {}) {
+  const custom = String(envBin || '').trim();
+  if (custom && existsSync(custom)) return custom;
+  if (!dataDir) return '';
+  const candidates = platform === 'win32'
+    ? [join(dataDir, 'bin', 'agy-pet-shell.exe')]
+    : platform === 'darwin'
+      ? [
+          join(dataDir, 'bin', 'AgyPetShell.app', 'Contents', 'MacOS', 'agy-pet-shell'),
+          join(dataDir, 'bin', 'agy-pet-shell')
+        ]
+      : [join(dataDir, 'bin', 'agy-pet-shell')];
+  for (const candidate of candidates) {
+    if (existsSync(candidate)) return candidate;
+  }
+  return '';
+}
+
+function isPidAliveNode(pid) {
+  const n = Number(pid);
+  if (!Number.isInteger(n) || n <= 0) return false;
+  try {
+    process.kill(n, 0);
+    return true;
+  } catch (err) {
+    return err?.code === 'EPERM';
+  }
+}
+
+export function readLiveShellPid(dataDir = '') {
+  if (!dataDir) return 0;
+  const pidPath = join(dataDir, 'pet-shell.pid');
+  try {
+    if (!existsSync(pidPath)) return 0;
+    const raw = readFileSync(pidPath, 'utf8').trim();
+    const pid = Number.parseInt(raw, 10);
+    if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid) return 0;
+    return isPidAliveNode(pid) ? pid : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function defaultLaunchDesktopShell({ binPath, bridgeInfoPath = '', parentPid = process.pid } = {}) {
+  if (!binPath || !existsSync(binPath)) {
+    return { ok: false, launched: false, reason: 'not_found' };
+  }
+  const args = [];
+  if (bridgeInfoPath) args.push('--bridge-file', bridgeInfoPath);
+  if (Number.isInteger(parentPid) && parentPid > 0) args.push('--parent-pid', String(parentPid));
+  const child = spawn(binPath, args, {
+    detached: true,
+    stdio: 'ignore',
+    windowsHide: false
+  });
+  child.on('error', () => {});
+  child.unref();
+  return { ok: true, launched: true, pid: child.pid || 0, binPath };
+}
+
 async function loadDefaultCoreDeps(ctx) {
   const [workspaceInit, pacerMod, petSettings] = await Promise.all([
     import('./workspace-init.mjs'),
@@ -97,7 +160,8 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
     createBridgeServer: startBridgeFn = createBridgeServer,
     sendSystemNotification: sendSysNotifyFn = sendSystemNotification,
     activateAntigravityApp: activateAppFn = activateAntigravityApp,
-    openLocalFile: openLocalFileFn = null
+    openLocalFile: openLocalFileFn = null,
+    launchDesktopShell: launchDesktopShellFn = defaultLaunchDesktopShell
   } = resolvedDeps;
 
   const PET_DEFAULTS = petSettings?.PET_BOT_DEFAULTS || {
@@ -125,8 +189,11 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
   let startingPromise = null;
   let pollTimer = null;
   let emoteResetTimer = null;
+  let shellLaunchTimer = null;
+  let lastShellLaunchAt = 0;
   let polling = false;
   let disposed = false;
+  const shellLaunchDelayMs = Number.isFinite(ctx.shellLaunchDelayMs) ? Math.max(0, Number(ctx.shellLaunchDelayMs)) : SHELL_AUTO_LAUNCH_DELAY_MS;
 
   const persisted = readJsonSafe(stateFilePath, {});
   const petState = {
@@ -1319,6 +1386,59 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
     }
   }
 
+  function getDesktopShellBinaryPath() {
+    return resolveDesktopShellBinary({
+      dataDir,
+      platform,
+      envBin: ctx.shellBinaryPath !== undefined ? ctx.shellBinaryPath : process.env.AGY_PET_SHELL_BIN
+    });
+  }
+
+  function clearShellLaunchTimer() {
+    if (shellLaunchTimer) {
+      clearTimeout(shellLaunchTimer);
+      shellLaunchTimer = null;
+    }
+  }
+
+  async function ensureDesktopShell({ force = false } = {}) {
+    if (disposed || !bridge) return { ok: false, launched: false, skipped: 'not_running' };
+    if (!force && ctx.autoLaunchShell === false) return { ok: true, launched: false, skipped: 'disabled' };
+    if (bridge.isShellConnected?.()) return { ok: true, launched: false, alreadyConnected: true };
+    const binPath = getDesktopShellBinaryPath();
+    if (!binPath) return { ok: true, launched: false, skipped: 'not_installed' };
+    const livePid = readLiveShellPid(dataDir);
+    if (livePid > 0) return { ok: true, launched: false, alreadyRunning: true, pid: livePid };
+    const now = Date.now();
+    if (!force && lastShellLaunchAt > 0 && (now - lastShellLaunchAt) < SHELL_LAUNCH_COOLDOWN_MS) {
+      return { ok: true, launched: false, skipped: 'cooldown' };
+    }
+    lastShellLaunchAt = now;
+    try {
+      return await launchDesktopShellFn({
+        binPath,
+        bridgeInfoPath,
+        parentPid: process.pid,
+        platform
+      });
+    } catch (err) {
+      return { ok: false, launched: false, error: String(err?.message || err) };
+    }
+  }
+
+  function scheduleDesktopShellLaunch() {
+    clearShellLaunchTimer();
+    if (disposed || !bridge || ctx.autoLaunchShell === false) return;
+    if (bridge.isShellConnected?.()) return;
+    if (!getDesktopShellBinaryPath()) return;
+    shellLaunchTimer = setTimeout(() => {
+      shellLaunchTimer = null;
+      if (disposed || !bridge) return;
+      void ensureDesktopShell().catch(() => {});
+    }, shellLaunchDelayMs);
+    shellLaunchTimer.unref?.();
+  }
+
   async function start() {
     if (disposed) return null;
     if (bridge) return bridge;
@@ -1369,6 +1489,7 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
         pollTimer.unref?.();
       }
       void refreshWindows({ emitChanges: false }).catch(() => {});
+      scheduleDesktopShellLaunch();
       return bridge;
     })().finally(() => {
       startingPromise = null;
@@ -1378,6 +1499,7 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
 
   async function stop() {
     clearReplyPoll();
+    clearShellLaunchTimer();
     if (pollTimer) {
       clearInterval(pollTimer);
       pollTimer = null;
@@ -1402,6 +1524,7 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
     const s = getSettings();
     const workspaceDir = resolveWorkspaceDir();
     const tokenParam = bridge ? `?token=${encodeURIComponent(bridge.token)}` : '';
+    const shellBinaryPath = getDesktopShellBinaryPath();
     return {
       ok: true,
       enabled: Boolean(s.petBotEnabled),
@@ -1421,7 +1544,9 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
       notifyMode: s.petNotifyMode || 'card',
       petCascadeId: petState.petCascadeId || '',
       sseClients: bridge?.clientCount?.() || 0,
-      shellConnected: Boolean(bridge?.isShellConnected?.())
+      shellConnected: Boolean(bridge?.isShellConnected?.()),
+      shellInstalled: Boolean(shellBinaryPath),
+      shellBinaryPath
     };
   }
 
@@ -1462,12 +1587,19 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
       }
       if (method === 'petBot.toggleVisibility') {
         const nextVisible = typeof request.visible === 'boolean' ? request.visible : !petState.visible;
-        return { ...updateVisibility(nextVisible), ...getStatus() };
+        const visRes = updateVisibility(nextVisible);
+        if (nextVisible && bridge && !bridge.isShellConnected?.()) {
+          void ensureDesktopShell({ force: true }).catch(() => {});
+        }
+        return { ...visRes, ...getStatus() };
       }
       if (method === 'petBot.openChat') {
         if (!bridge) {
           if (getSettings().petBotEnabled) await start();
           else throw httpError('请先开启「启用 3D 桌面伴侣 Bot」开关', 400);
+        }
+        if (!bridge.isShellConnected?.()) {
+          void ensureDesktopShell({ force: true }).catch(() => {});
         }
         const cmdRes = await handleShellCommand({ action: 'open_chat' });
         return { ...cmdRes, ...getStatus() };
@@ -1478,7 +1610,18 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
           else throw httpError('请先开启「启用 3D 桌面伴侣 Bot」开关', 400);
         }
         updateVisibility(true);
+        if (!bridge.isShellConnected?.()) {
+          void ensureDesktopShell({ force: true }).catch(() => {});
+        }
         return getStatus();
+      }
+      if (method === 'petBot.launchShell') {
+        if (!bridge) {
+          if (getSettings().petBotEnabled) await start();
+          else throw httpError('请先开启「启用 3D 桌面伴侣 Bot」开关', 400);
+        }
+        const launchRes = await ensureDesktopShell({ force: true });
+        return { ...launchRes, ...getStatus() };
       }
       if (method === 'petBot.syncWorkspace') {
         const synced = syncWorkspace();
@@ -1558,6 +1701,7 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
     cancelConversation,
     readConversation,
     handleShellCommand,
+    ensureDesktopShell,
     get bridge() { return bridge; }
   };
 }

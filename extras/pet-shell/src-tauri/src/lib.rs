@@ -459,6 +459,7 @@ fn request_app_exit(app: &AppHandle) {
     let state = app.state::<ShellState>();
     state.stop_flag.store(true, Ordering::SeqCst);
     state.shutting_down.store(true, Ordering::SeqCst);
+    bridge::remove_shell_pid_file(&state.bridge_path);
     app.exit(0);
 }
 
@@ -887,6 +888,14 @@ pub fn run() {
         }
     };
 
+    let _single_instance_guard = match bridge::acquire_single_instance(&bridge_path) {
+        Some(guard) => guard,
+        None => {
+            eprintln!("[agy-pet-shell] another instance is already running; exiting.");
+            return;
+        }
+    };
+
     let stop_flag = Arc::new(AtomicBool::new(false));
     let initial_bridge =
         match bridge::wait_for_bridge_info(&bridge_path, Duration::from_secs(15), &stop_flag) {
@@ -1005,12 +1014,17 @@ pub fn run() {
 
             if let Some(pid) = parent_pid {
                 let exit_app = app.handle().clone();
-                bridge::spawn_parent_pid_watcher(pid, Arc::clone(&stop_flag), move || {
-                    let handle = exit_app.clone();
-                    let _ = exit_app.run_on_main_thread(move || {
-                        request_app_exit(&handle);
-                    });
-                });
+                bridge::spawn_parent_pid_watcher(
+                    pid,
+                    bridge_path.clone(),
+                    Arc::clone(&stop_flag),
+                    move || {
+                        let handle = exit_app.clone();
+                        let _ = exit_app.run_on_main_thread(move || {
+                            request_app_exit(&handle);
+                        });
+                    },
+                );
             }
 
             Ok(())

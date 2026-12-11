@@ -6,6 +6,15 @@
   // =========================================================================
 
   const VALID_STATES = Object.freeze(['idle', 'working', 'thinking', 'waiting', 'alert', 'happy']);
+  const VALID_SKINS = Object.freeze(['dog', 'fox']);
+  const DEFAULT_SKIN = 'dog';
+
+  function normalizePetSkin(input) {
+    const raw = String(input || '').trim().toLowerCase();
+    if (raw === 'fox' || raw === 'spirit' || raw === 'spirit-fox' || raw === '灵狐') return 'fox';
+    if (raw === 'dog' || raw === 'puppy' || raw === 'shiba' || raw === 'voxel' || raw === 'pixel' || raw === '像素小狗') return 'dog';
+    return DEFAULT_SKIN;
+  }
 
   const STATE_META = Object.freeze({
     idle: {
@@ -484,6 +493,49 @@
     };
   }
 
+  function createPyramidGeometry(w = 1, h = 1, d = 1) {
+    const hw = w * 0.5, hd = d * 0.5;
+    const y0 = -h * 0.35, y1 = h * 0.65;
+    const fl = [-hw, y0, hd];
+    const fr = [hw, y0, hd];
+    const br = [hw, y0, -hd];
+    const bl = [-hw, y0, -hd];
+    const tip = [0, y1, 0];
+    const sideTris = [
+      [fl, fr, tip],
+      [fr, br, tip],
+      [br, bl, tip],
+      [bl, fl, tip],
+    ];
+    const positions = [];
+    const normals = [];
+    const indices = [];
+    for (const [p0, p1, p2] of sideTris) {
+      const ux = p1[0] - p0[0], uy = p1[1] - p0[1], uz = p1[2] - p0[2];
+      const vx = p2[0] - p0[0], vy = p2[1] - p0[1], vz = p2[2] - p0[2];
+      let nx = uy * vz - uz * vy;
+      let ny = uz * vx - ux * vz;
+      let nz = ux * vy - uy * vx;
+      const len = Math.hypot(nx, ny, nz) || 1;
+      nx /= len; ny /= len; nz /= len;
+      const base = positions.length / 3;
+      positions.push(p0[0], p0[1], p0[2], p1[0], p1[1], p1[2], p2[0], p2[1], p2[2]);
+      normals.push(nx, ny, nz, nx, ny, nz, nx, ny, nz);
+      indices.push(base, base + 1, base + 2);
+    }
+    const baseIdx = positions.length / 3;
+    for (const p of [fl, bl, br, fr]) {
+      positions.push(p[0], p[1], p[2]);
+      normals.push(0, -1, 0);
+    }
+    indices.push(baseIdx, baseIdx + 1, baseIdx + 2, baseIdx, baseIdx + 2, baseIdx + 3);
+    return {
+      positions: new Float32Array(positions),
+      normals: new Float32Array(normals),
+      indices: new Uint16Array(indices),
+    };
+  }
+
   function buildPetMeshes() {
     return {
       head: createSphereGeometry(0.68, 10, 14, 1.12, 0.96, 1.0),
@@ -510,6 +562,8 @@
       sparkle: createOctahedronGeometry(0.11),
       holoDeck: createBoxGeometry(1.06, 0.045, 0.48),
       holoKey: createBoxGeometry(0.16, 0.035, 0.11),
+      voxelBox: createBoxGeometry(1, 1, 1),
+      voxelPyramid: createPyramidGeometry(1, 1, 1),
       shadow: createDiscGeometry(0.76, 20),
     };
   }
@@ -518,8 +572,9 @@
   // 4. Articulated Pose & Draw-List Evaluation (Pure Function)
   // =========================================================================
 
-  function evaluatePetScene(stateName, tSec, { lookX = 0, lookY = 0, blink = 1, dragTiltX = 0 } = {}) {
+  function evaluatePetScene(stateName, tSec, { lookX = 0, lookY = 0, blink = 1, dragTiltX = 0, skin = DEFAULT_SKIN } = {}) {
     const state = normalizePetState(stateName);
+    const activeSkin = normalizePetSkin(skin);
     const meta = STATE_META[state];
     const items = [];
 
@@ -634,194 +689,350 @@
       rim: [0, 0, 0],
     });
 
-    // Torso & collar & spirit gem
-    const bodyM = mat4Multiply(rootM, mat4Compose({ pos: [0, -0.46, 0] }));
-    items.push({ mesh: 'body', matrix: bodyM, color: furMain, emissive: [0.03, 0.03, 0.03], alpha: 1, rim: meta.rim });
-    items.push({
-      mesh: 'collar',
-      matrix: mat4Multiply(rootM, mat4Compose({ pos: [0, -0.02, 0.02], rot: [0.14, 0, 0] })),
-      color: collarCol,
-      emissive: [0.02, 0.04, 0.05],
-      alpha: 1,
-      rim: meta.accent,
-    });
-    items.push({
-      mesh: 'gem',
-      matrix: mat4Multiply(rootM, mat4Compose({ pos: [0, -0.14, 0.52], rot: [0, tSec * 1.4, 0] })),
-      color: meta.accent,
-      emissive: [meta.accent[0] * 0.65, meta.accent[1] * 0.65, meta.accent[2] * 0.65],
-      alpha: 0.96,
-      rim: [1, 1, 1],
-    });
+    if (activeSkin === 'dog') {
+      // =====================================================================
+      // Voxel Pixel Puppy Skin (blocky ceramic white body + Shiba orange ears/tail + pink blush)
+      // =====================================================================
+      const dogWhite = [0.98, 0.98, 0.99];
+      const dogCream = [0.92, 0.94, 0.97];
+      const dogOrange = [0.98, 0.57, 0.24];
+      const dogEarInner = [0.99, 0.84, 0.62];
+      const dogPaw = [0.99, 0.84, 0.67];
+      const dogEye = [0.07, 0.10, 0.16];
+      const dogNose = [0.12, 0.16, 0.23];
+      const dogBlush = [0.99, 0.64, 0.69];
+      const dogTongue = [0.96, 0.46, 0.54];
+      const dogRim = [meta.rim[0] * 0.55, meta.rim[1] * 0.55, meta.rim[2] * 0.55];
 
-    // Seated little feet
-    items.push({
-      mesh: 'foot',
-      matrix: mat4Multiply(rootM, mat4Compose({ pos: [-0.26, -0.94, 0.22], rot: [0, 0.18, 0] })),
-      color: furWarm,
-      emissive: [0.02, 0.02, 0.02],
-      alpha: 1,
-      rim: meta.rim,
-    });
-    items.push({
-      mesh: 'foot',
-      matrix: mat4Multiply(rootM, mat4Compose({ pos: [0.26, -0.94, 0.22], rot: [0, -0.18, 0] })),
-      color: furWarm,
-      emissive: [0.02, 0.02, 0.02],
-      alpha: 1,
-      rim: meta.rim,
-    });
-
-    // Articulated Paws
-    items.push({
-      mesh: 'paw',
-      matrix: mat4Multiply(rootM, mat4Compose(pawL)),
-      color: furWarm,
-      emissive: [0.02, 0.02, 0.02],
-      alpha: 1,
-      rim: meta.rim,
-    });
-    items.push({
-      mesh: 'paw',
-      matrix: mat4Multiply(rootM, mat4Compose(pawR)),
-      color: furWarm,
-      emissive: [0.02, 0.02, 0.02],
-      alpha: 1,
-      rim: meta.rim,
-    });
-
-    // Articulated 3-segment Fluffy Spirit Tail
-    const tailBaseM = mat4Multiply(rootM, mat4Compose({ pos: [0, -0.68, -0.52], rot: [0.35, tailSwing * 0.55, 0] }));
-    items.push({ mesh: 'tailBase', matrix: tailBaseM, color: furMain, emissive: [0.03, 0.03, 0.03], alpha: 1, rim: meta.rim });
-    const tailMidM = mat4Multiply(tailBaseM, mat4Compose({ pos: [0, 0.18, -0.36], rot: [0.46, tailSwing * 0.72, 0] }));
-    items.push({ mesh: 'tailMid', matrix: tailMidM, color: furMain, emissive: [0.04, 0.04, 0.04], alpha: 1, rim: meta.rim });
-    const tailTipM = mat4Multiply(tailMidM, mat4Compose({ pos: [0, 0.34, -0.26], rot: [-0.42, tailSwing * 0.5, 0] }));
-    items.push({
-      mesh: 'tailTip',
-      matrix: tailTipM,
-      color: meta.accent,
-      emissive: [meta.accent[0] * 0.45, meta.accent[1] * 0.45, meta.accent[2] * 0.45],
-      alpha: 1,
-      rim: [1, 1, 1],
-    });
-
-    // Articulated Head Assembly
-    const headM = mat4Multiply(rootM, mat4Compose({
-      pos: [0, 0.46, 0.06],
-      rot: [headPitch, headYaw, headRoll],
-    }));
-
-    items.push({ mesh: 'head', matrix: headM, color: furMain, emissive: [0.04, 0.04, 0.04], alpha: 1, rim: meta.rim });
-    items.push({
-      mesh: 'snout',
-      matrix: mat4Multiply(headM, mat4Compose({ pos: [0, -0.13, 0.58] })),
-      color: [1.0, 0.98, 0.95],
-      emissive: [0.04, 0.04, 0.04],
-      alpha: 1,
-      rim: meta.rim,
-    });
-    items.push({
-      mesh: 'nose',
-      matrix: mat4Multiply(headM, mat4Compose({ pos: [0, -0.07, 0.80] })),
-      color: noseCol,
-      emissive: [0.02, 0.02, 0.02],
-      alpha: 1,
-      rim: [0.6, 0.6, 0.6],
-    });
-
-    // Soft Fox Cheek Tufts
-    items.push({
-      mesh: 'cheek',
-      matrix: mat4Multiply(headM, mat4Compose({ pos: [-0.62, -0.14, 0.14], rot: [0, 0.25, -0.28] })),
-      color: furMain,
-      emissive: [0.03, 0.03, 0.03],
-      alpha: 1,
-      rim: meta.rim,
-    });
-    items.push({
-      mesh: 'cheek',
-      matrix: mat4Multiply(headM, mat4Compose({ pos: [0.62, -0.14, 0.14], rot: [0, -0.25, 0.28] })),
-      color: furMain,
-      emissive: [0.03, 0.03, 0.03],
-      alpha: 1,
-      rim: meta.rim,
-    });
-
-    // Expressive Blinking Eyes + Catchlights
-    const eyeScaleY = state === 'happy' ? 0.52 : Math.max(0.12, blink);
-    const eyeEmissive = [meta.eye[0] * 0.58, meta.eye[1] * 0.58, meta.eye[2] * 0.58];
-    for (const side of [-1, 1]) {
-      const eyeM = mat4Multiply(headM, mat4Compose({
-        pos: [side * 0.27, 0.05, 0.59],
-        rot: [0, side * 0.18, 0],
-        scale: [1, eyeScaleY, 1],
-      }));
-      items.push({ mesh: 'eye', matrix: eyeM, color: meta.eye, emissive: eyeEmissive, alpha: 1, rim: [1, 1, 1] });
-      if (eyeScaleY > 0.35) {
+      const pushBox = (parent, spec, color, emissive = [0.03, 0.03, 0.03], alpha = 1, rim = dogRim) => {
         items.push({
-          mesh: 'catchlight',
-          matrix: mat4Multiply(headM, mat4Compose({ pos: [side * 0.24 + 0.035, 0.10, 0.67] })),
-          color: [1, 1, 1],
-          emissive: [0.95, 0.98, 1],
+          mesh: 'voxelBox',
+          matrix: mat4Multiply(parent, mat4Compose(spec)),
+          color,
+          emissive,
+          alpha,
+          rim,
+        });
+      };
+
+      // Chunky voxel torso + chest accent badge + collar
+      pushBox(rootM, { pos: [0, -0.44, 0], scale: [0.94, 0.76, 0.76] }, dogWhite, [0.04, 0.04, 0.04]);
+      pushBox(
+        rootM,
+        { pos: [0, -0.48, 0.34], scale: [0.54, 0.44, 0.14] },
+        meta.accent,
+        [meta.accent[0] * 0.30, meta.accent[1] * 0.30, meta.accent[2] * 0.30],
+        1,
+        [1, 1, 1]
+      );
+      pushBox(rootM, { pos: [0, -0.05, 0.02], scale: [0.76, 0.12, 0.68] }, collarCol, [0.02, 0.04, 0.05], 1, meta.accent);
+      pushBox(
+        rootM,
+        { pos: [0, -0.07, 0.39], rot: [0, tSec * 1.4, Math.PI * 0.25], scale: [0.15, 0.15, 0.10] },
+        meta.accent,
+        [meta.accent[0] * 0.62, meta.accent[1] * 0.62, meta.accent[2] * 0.62],
+        0.96,
+        [1, 1, 1]
+      );
+
+      // Seated voxel feet
+      pushBox(rootM, { pos: [-0.28, -0.88, 0.24], rot: [0, 0.12, 0], scale: [0.26, 0.20, 0.34] }, dogPaw);
+      pushBox(rootM, { pos: [0.28, -0.88, 0.24], rot: [0, -0.12, 0], scale: [0.26, 0.20, 0.34] }, dogPaw);
+
+      // Articulated voxel paws (reusing state-driven pawL / pawR animations)
+      pushBox(rootM, { pos: pawL.pos, rot: pawL.rot, scale: [0.24, 0.40, 0.24] }, dogPaw);
+      pushBox(rootM, { pos: pawR.pos, rot: pawR.rot, scale: [0.24, 0.40, 0.24] }, dogPaw);
+
+      // Articulated wagging Shiba orange voxel tail with white tip
+      const tailBaseM = mat4Multiply(rootM, mat4Compose({ pos: [0, -0.44, -0.48], rot: [0.32, tailSwing * 0.72, 0] }));
+      pushBox(tailBaseM, { pos: [0, 0.08, -0.16], scale: [0.38, 0.40, 0.54] }, dogOrange, [0.08, 0.04, 0.01]);
+      const tailTipM = mat4Multiply(tailBaseM, mat4Compose({ pos: [0, 0.24, -0.42], rot: [0.28, tailSwing * 0.55, 0] }));
+      pushBox(tailTipM, { pos: [0, 0, 0], scale: [0.26, 0.26, 0.26] }, dogWhite, [0.05, 0.05, 0.05]);
+
+      // Articulated boxy puppy head
+      const headM = mat4Multiply(rootM, mat4Compose({
+        pos: [0, 0.38, 0.05],
+        rot: [headPitch, headYaw, headRoll],
+      }));
+      pushBox(headM, { pos: [0, 0, 0], scale: [1.14, 0.88, 0.94] }, dogWhite, [0.05, 0.05, 0.05]);
+      // Protruding square snout & voxel nose
+      pushBox(headM, { pos: [0, -0.16, 0.52], scale: [0.46, 0.28, 0.30] }, dogCream, [0.04, 0.04, 0.04]);
+      pushBox(headM, { pos: [0, -0.11, 0.69], scale: [0.16, 0.11, 0.10] }, dogNose, [0.02, 0.02, 0.02], 1, [0.6, 0.6, 0.6]);
+
+      // Happy / waiting little pink tongue peeking out
+      if (state === 'happy' || state === 'waiting') {
+        const tongueBob = Math.sin(tSec * 12.0) * 0.02;
+        pushBox(headM, { pos: [0, -0.29 + tongueBob, 0.61], scale: [0.13, 0.11, 0.07] }, dogTongue, [0.25, 0.08, 0.10]);
+      }
+
+      // Expressive blinking pixel eyes + crisp white catchlights + cute pink cheek blushes
+      const eyeScaleY = state === 'happy' ? 0.38 : Math.max(0.14, blink);
+      for (const side of [-1, 1]) {
+        pushBox(
+          headM,
+          { pos: [side * 0.27, 0.07, 0.49], scale: [0.17, 0.18 * eyeScaleY, 0.07] },
+          dogEye,
+          [0.02, 0.03, 0.04],
+          1,
+          [0.5, 0.5, 0.5]
+        );
+        if (eyeScaleY > 0.35) {
+          pushBox(
+            headM,
+            { pos: [side * 0.24 + 0.035, 0.11, 0.535], scale: [0.055, 0.055, 0.03] },
+            [1, 1, 1],
+            [0.95, 0.98, 1.0],
+            1,
+            [1, 1, 1]
+          );
+        }
+        // Always-on soft pink pixel blush cheeks (brighter when happy/waiting)
+        const blushBoost = showBlush ? 1.15 : 1.0;
+        pushBox(
+          headM,
+          { pos: [side * 0.39, -0.12, 0.48], scale: [0.17 * blushBoost, 0.085 * blushBoost, 0.05] },
+          dogBlush,
+          [0.24, 0.08, 0.10],
+          0.92,
+          [1, 0.78, 0.80]
+        );
+      }
+
+      // Orange blocky pyramid ears with warm inner triangle
+      const dogEars = [
+        { side: -1, tilt: earLTilt * 0.72 },
+        { side: 1, tilt: earRTilt * 0.72 },
+      ];
+      for (const ear of dogEars) {
+        const earM = mat4Multiply(headM, mat4Compose({
+          pos: [ear.side * 0.36, 0.60, -0.02],
+          rot: [earPitch, ear.side * 0.08, ear.tilt],
+        }));
+        items.push({
+          mesh: 'voxelPyramid',
+          matrix: mat4Multiply(earM, mat4Compose({ scale: [0.42, 0.54, 0.42] })),
+          color: dogOrange,
+          emissive: [0.09, 0.04, 0.01],
           alpha: 1,
-          rim: [1, 1, 1],
+          rim: dogRim,
         });
-      }
-      if (showBlush) {
         items.push({
-          mesh: 'blush',
-          matrix: mat4Multiply(headM, mat4Compose({ pos: [side * 0.39, -0.12, 0.55], rot: [0, side * 0.35, 0] })),
-          color: [0.98, 0.48, 0.54],
-          emissive: [0.42, 0.14, 0.18],
-          alpha: 0.78,
-          rim: [1, 0.7, 0.7],
+          mesh: 'voxelPyramid',
+          matrix: mat4Multiply(earM, mat4Compose({ pos: [0, -0.04, 0.10], scale: [0.22, 0.30, 0.18] })),
+          color: dogEarInner,
+          emissive: [0.12, 0.08, 0.04],
+          alpha: 1,
+          rim: [1, 0.9, 0.8],
         });
       }
-    }
 
-    // Left & Right Articulated Fox Ears
-    const ears = [
-      { side: -1, tilt: earLTilt },
-      { side: 1, tilt: earRTilt },
-    ];
-    for (const ear of ears) {
-      const earBaseM = mat4Multiply(headM, mat4Compose({
-        pos: [ear.side * 0.44, 0.62, -0.02],
-        rot: [earPitch, ear.side * 0.12, ear.tilt],
-      }));
-      items.push({ mesh: 'earOuter', matrix: earBaseM, color: furMain, emissive: [0.03, 0.03, 0.03], alpha: 1, rim: meta.rim });
+      // Floating pixel companion cube orbiting above head (like the original voxel puppy!)
+      const orbitA = tSec * (state === 'thinking' ? 3.2 : 1.7);
+      pushBox(
+        rootM,
+        {
+          pos: [Math.cos(orbitA) * 0.86, 1.12 + Math.sin(tSec * 2.8) * 0.06, Math.sin(orbitA) * 0.44],
+          rot: [tSec * 1.4, tSec * 2.0, 0],
+          scale: [0.16, 0.16, 0.16],
+        },
+        meta.accent,
+        [meta.accent[0] * 0.72, meta.accent[1] * 0.72, meta.accent[2] * 0.72],
+        0.94,
+        [1, 1, 1]
+      );
+    } else {
+      // =====================================================================
+      // Luminous Spirit Fox Skin
+      // =====================================================================
+      // Torso & collar & spirit gem
+      const bodyM = mat4Multiply(rootM, mat4Compose({ pos: [0, -0.46, 0] }));
+      items.push({ mesh: 'body', matrix: bodyM, color: furMain, emissive: [0.03, 0.03, 0.03], alpha: 1, rim: meta.rim });
       items.push({
-        mesh: 'earInner',
-        matrix: mat4Multiply(earBaseM, mat4Compose({ pos: [0, -0.04, 0.12] })),
-        color: earCoral,
-        emissive: [0.16, 0.05, 0.05],
-        alpha: 1,
-        rim: [1, 0.8, 0.75],
-      });
-      items.push({
-        mesh: 'earTip',
-        matrix: mat4Multiply(earBaseM, mat4Compose({ pos: [0, 0.44, 0] })),
-        color: earTipDark,
-        emissive: [meta.accent[0] * 0.18, meta.accent[1] * 0.18, meta.accent[2] * 0.18],
+        mesh: 'collar',
+        matrix: mat4Multiply(rootM, mat4Compose({ pos: [0, -0.02, 0.02], rot: [0.14, 0, 0] })),
+        color: collarCol,
+        emissive: [0.02, 0.04, 0.05],
         alpha: 1,
         rim: meta.accent,
       });
-    }
+      items.push({
+        mesh: 'gem',
+        matrix: mat4Multiply(rootM, mat4Compose({ pos: [0, -0.14, 0.52], rot: [0, tSec * 1.4, 0] })),
+        color: meta.accent,
+        emissive: [meta.accent[0] * 0.65, meta.accent[1] * 0.65, meta.accent[2] * 0.65],
+        alpha: 0.96,
+        rim: [1, 1, 1],
+      });
 
-    // Floating Crown Halo
-    const haloM = mat4Multiply(rootM, mat4Compose({
-      pos: [0, haloY, -0.04],
-      rot: [haloTilt, tSec * 0.9, Math.sin(tSec * 1.1) * 0.08],
-      scale: [haloScale, haloScale, haloScale],
-    }));
-    items.push({
-      mesh: 'halo',
-      matrix: haloM,
-      color: meta.halo,
-      emissive: [meta.halo[0] * 0.68, meta.halo[1] * 0.68, meta.halo[2] * 0.68],
-      alpha: 0.92,
-      rim: [1, 1, 1],
-    });
+      // Seated little feet
+      items.push({
+        mesh: 'foot',
+        matrix: mat4Multiply(rootM, mat4Compose({ pos: [-0.26, -0.94, 0.22], rot: [0, 0.18, 0] })),
+        color: furWarm,
+        emissive: [0.02, 0.02, 0.02],
+        alpha: 1,
+        rim: meta.rim,
+      });
+      items.push({
+        mesh: 'foot',
+        matrix: mat4Multiply(rootM, mat4Compose({ pos: [0.26, -0.94, 0.22], rot: [0, -0.18, 0] })),
+        color: furWarm,
+        emissive: [0.02, 0.02, 0.02],
+        alpha: 1,
+        rim: meta.rim,
+      });
+
+      // Articulated Paws
+      items.push({
+        mesh: 'paw',
+        matrix: mat4Multiply(rootM, mat4Compose(pawL)),
+        color: furWarm,
+        emissive: [0.02, 0.02, 0.02],
+        alpha: 1,
+        rim: meta.rim,
+      });
+      items.push({
+        mesh: 'paw',
+        matrix: mat4Multiply(rootM, mat4Compose(pawR)),
+        color: furWarm,
+        emissive: [0.02, 0.02, 0.02],
+        alpha: 1,
+        rim: meta.rim,
+      });
+
+      // Articulated 3-segment Fluffy Spirit Tail
+      const tailBaseM = mat4Multiply(rootM, mat4Compose({ pos: [0, -0.68, -0.52], rot: [0.35, tailSwing * 0.55, 0] }));
+      items.push({ mesh: 'tailBase', matrix: tailBaseM, color: furMain, emissive: [0.03, 0.03, 0.03], alpha: 1, rim: meta.rim });
+      const tailMidM = mat4Multiply(tailBaseM, mat4Compose({ pos: [0, 0.18, -0.36], rot: [0.46, tailSwing * 0.72, 0] }));
+      items.push({ mesh: 'tailMid', matrix: tailMidM, color: furMain, emissive: [0.04, 0.04, 0.04], alpha: 1, rim: meta.rim });
+      const tailTipM = mat4Multiply(tailMidM, mat4Compose({ pos: [0, 0.34, -0.26], rot: [-0.42, tailSwing * 0.5, 0] }));
+      items.push({
+        mesh: 'tailTip',
+        matrix: tailTipM,
+        color: meta.accent,
+        emissive: [meta.accent[0] * 0.45, meta.accent[1] * 0.45, meta.accent[2] * 0.45],
+        alpha: 1,
+        rim: [1, 1, 1],
+      });
+
+      // Articulated Head Assembly
+      const headM = mat4Multiply(rootM, mat4Compose({
+        pos: [0, 0.46, 0.06],
+        rot: [headPitch, headYaw, headRoll],
+      }));
+
+      items.push({ mesh: 'head', matrix: headM, color: furMain, emissive: [0.04, 0.04, 0.04], alpha: 1, rim: meta.rim });
+      items.push({
+        mesh: 'snout',
+        matrix: mat4Multiply(headM, mat4Compose({ pos: [0, -0.13, 0.58] })),
+        color: [1.0, 0.98, 0.95],
+        emissive: [0.04, 0.04, 0.04],
+        alpha: 1,
+        rim: meta.rim,
+      });
+      items.push({
+        mesh: 'nose',
+        matrix: mat4Multiply(headM, mat4Compose({ pos: [0, -0.07, 0.80] })),
+        color: noseCol,
+        emissive: [0.02, 0.02, 0.02],
+        alpha: 1,
+        rim: [0.6, 0.6, 0.6],
+      });
+
+      // Soft Fox Cheek Tufts
+      items.push({
+        mesh: 'cheek',
+        matrix: mat4Multiply(headM, mat4Compose({ pos: [-0.62, -0.14, 0.14], rot: [0, 0.25, -0.28] })),
+        color: furMain,
+        emissive: [0.03, 0.03, 0.03],
+        alpha: 1,
+        rim: meta.rim,
+      });
+      items.push({
+        mesh: 'cheek',
+        matrix: mat4Multiply(headM, mat4Compose({ pos: [0.62, -0.14, 0.14], rot: [0, -0.25, 0.28] })),
+        color: furMain,
+        emissive: [0.03, 0.03, 0.03],
+        alpha: 1,
+        rim: meta.rim,
+      });
+
+      // Expressive Blinking Eyes + Catchlights
+      const eyeScaleY = state === 'happy' ? 0.52 : Math.max(0.12, blink);
+      const eyeEmissive = [meta.eye[0] * 0.58, meta.eye[1] * 0.58, meta.eye[2] * 0.58];
+      for (const side of [-1, 1]) {
+        const eyeM = mat4Multiply(headM, mat4Compose({
+          pos: [side * 0.27, 0.05, 0.59],
+          rot: [0, side * 0.18, 0],
+          scale: [1, eyeScaleY, 1],
+        }));
+        items.push({ mesh: 'eye', matrix: eyeM, color: meta.eye, emissive: eyeEmissive, alpha: 1, rim: [1, 1, 1] });
+        if (eyeScaleY > 0.35) {
+          items.push({
+            mesh: 'catchlight',
+            matrix: mat4Multiply(headM, mat4Compose({ pos: [side * 0.24 + 0.035, 0.10, 0.67] })),
+            color: [1, 1, 1],
+            emissive: [0.95, 0.98, 1],
+            alpha: 1,
+            rim: [1, 1, 1],
+          });
+        }
+        if (showBlush) {
+          items.push({
+            mesh: 'blush',
+            matrix: mat4Multiply(headM, mat4Compose({ pos: [side * 0.39, -0.12, 0.55], rot: [0, side * 0.35, 0] })),
+            color: [0.98, 0.48, 0.54],
+            emissive: [0.42, 0.14, 0.18],
+            alpha: 0.78,
+            rim: [1, 0.7, 0.7],
+          });
+        }
+      }
+
+      // Left & Right Articulated Fox Ears
+      const ears = [
+        { side: -1, tilt: earLTilt },
+        { side: 1, tilt: earRTilt },
+      ];
+      for (const ear of ears) {
+        const earBaseM = mat4Multiply(headM, mat4Compose({
+          pos: [ear.side * 0.44, 0.62, -0.02],
+          rot: [earPitch, ear.side * 0.12, ear.tilt],
+        }));
+        items.push({ mesh: 'earOuter', matrix: earBaseM, color: furMain, emissive: [0.03, 0.03, 0.03], alpha: 1, rim: meta.rim });
+        items.push({
+          mesh: 'earInner',
+          matrix: mat4Multiply(earBaseM, mat4Compose({ pos: [0, -0.04, 0.12] })),
+          color: earCoral,
+          emissive: [0.16, 0.05, 0.05],
+          alpha: 1,
+          rim: [1, 0.8, 0.75],
+        });
+        items.push({
+          mesh: 'earTip',
+          matrix: mat4Multiply(earBaseM, mat4Compose({ pos: [0, 0.44, 0] })),
+          color: earTipDark,
+          emissive: [meta.accent[0] * 0.18, meta.accent[1] * 0.18, meta.accent[2] * 0.18],
+          alpha: 1,
+          rim: meta.accent,
+        });
+      }
+
+      // Floating Crown Halo
+      const haloM = mat4Multiply(rootM, mat4Compose({
+        pos: [0, haloY, -0.04],
+        rot: [haloTilt, tSec * 0.9, Math.sin(tSec * 1.1) * 0.08],
+        scale: [haloScale, haloScale, haloScale],
+      }));
+      items.push({
+        mesh: 'halo',
+        matrix: haloM,
+        color: meta.halo,
+        emissive: [meta.halo[0] * 0.68, meta.halo[1] * 0.68, meta.halo[2] * 0.68],
+        alpha: 0.92,
+        rim: [1, 1, 1],
+      });
+    }
 
     // State-Specific Live 3D Props
     if (state === 'working') {
@@ -1248,8 +1459,11 @@
   // Expose pure core for unit testing
   const pet3dCore = Object.freeze({
     VALID_STATES,
+    VALID_SKINS,
+    DEFAULT_SKIN,
     STATE_META,
     normalizePetState,
+    normalizePetSkin,
     resolveNotifyEmote,
     computeFrameBudget,
     shouldRenderLoopRun,
@@ -1301,13 +1515,25 @@
     const menuEl = document.getElementById('pet-context-menu');
     const previewBarEl = document.getElementById('pet-preview-bar');
     const notifyLabelEl = document.getElementById('ctx-toggle-notify-label');
+    const skinLabelEl = document.getElementById('ctx-toggle-skin-label');
     const toastEl = document.getElementById('pet-toast');
 
     const meshes = buildPetMeshes();
     const renderer = createWebGLRenderer(canvas, meshes) || createCanvas2DFallbackRenderer(canvas, meshes);
     const stateMachine = createPetStateMachine('idle');
 
+    const savedSkin = (() => {
+      const fromParam = params.get('skin');
+      if (fromParam) return normalizePetSkin(fromParam);
+      try {
+        const stored = window.localStorage?.getItem('agy-pet-skin');
+        if (stored) return normalizePetSkin(stored);
+      } catch {}
+      return DEFAULT_SKIN;
+    })();
+
     let petName = '星灵小助';
+    let petSkin = savedSkin;
     let petVisible = true;
     let notifyPaused = false;
     let workspaceDir = '';
@@ -1415,6 +1641,23 @@
       }
     }
 
+    function updateSkinMenuLabel() {
+      if (skinLabelEl) {
+        skinLabelEl.textContent = petSkin === 'dog' ? '切换外观：灵狐' : '切换外观：像素小狗';
+      }
+    }
+
+    function setPetSkin(nextSkin, { persist = true, notifyUser = false } = {}) {
+      petSkin = normalizePetSkin(nextSkin);
+      updateSkinMenuLabel();
+      if (persist) {
+        try { window.localStorage?.setItem('agy-pet-skin', petSkin); } catch {}
+      }
+      if (notifyUser) {
+        showToast(petSkin === 'dog' ? '已切换为像素小狗' : '已切换为白色灵狐');
+      }
+    }
+
     function closeContextMenu() {
       if (!menuEl) return;
       menuOpen = false;
@@ -1425,6 +1668,7 @@
       if (!menuEl) return;
       menuOpen = true;
       updateNotifyMenuLabel();
+      updateSkinMenuLabel();
       menuEl.classList.add('is-open');
       const rect = menuEl.getBoundingClientRect();
       const maxX = Math.max(8, window.innerWidth - rect.width - 8);
@@ -1540,6 +1784,7 @@
         lookY,
         blink,
         dragTiltX: dragVelocityX,
+        skin: petSkin,
       });
 
       renderer.render(sceneItems, { width, height, dpr, cameraPos, viewProj });
@@ -1616,6 +1861,10 @@
         } else if (data.action === 'toggle_notify_mute') {
           notifyPaused = typeof data.muted === 'boolean' ? data.muted : !notifyPaused;
           updateNotifyMenuLabel();
+        } else if (data.action === 'set_skin' && data.skin) {
+          setPetSkin(data.skin, { persist: true, notifyUser: true });
+        } else if (data.action === 'toggle_skin') {
+          setPetSkin(petSkin === 'dog' ? 'fox' : 'dog', { persist: true, notifyUser: true });
         }
       }
     }
@@ -1801,6 +2050,9 @@
           apiFetch('/api/shell/command', { method: 'POST', body: JSON.stringify({ action: 'hide_pet' }) }),
         ]);
         showToast('已隐藏 3D 宠物（GPU 渲染已暂停）');
+      } else if (action === 'toggle_skin') {
+        setPetSkin(petSkin === 'dog' ? 'fox' : 'dog', { persist: true, notifyUser: true });
+        stateMachine.setState('happy', { durationMs: 1200 });
       } else if (action === 'toggle_notify') {
         notifyPaused = !notifyPaused;
         updateNotifyMenuLabel();
@@ -1859,11 +2111,13 @@
       paused: rafId === 0,
       documentHidden,
       petVisible,
+      skin: petSkin,
       state: stateMachine.getState(),
       targetFps: computeFrameBudget(stateMachine.getState()).fps,
       backend: renderer?.backend || 'none',
     });
 
+    updateSkinMenuLabel();
     syncRenderLoop();
     void loadInitialState();
     connectEvents();
