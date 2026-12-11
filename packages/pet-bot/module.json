@@ -1,0 +1,26 @@
+{
+  "id": "pet-bot",
+  "version": "1.5.0",
+  "coreRange": ">=1.5.0",
+  "defaultInstalled": false,
+  "category": "optional-pack",
+  "displayName": {
+    "zh-CN": "桌面 3D 宠物管家",
+    "zh-TW": "桌面 3D 寵物管家",
+    "en": "3D Desktop Pet Companion"
+  },
+  "description": {
+    "zh-CN": "独立 3D 桌面宠物与单 Bot 对话窗，统一协调本机、SSH、WSL 与 Colab 多窗口会话，支持本地人设记忆、事件聚合提醒与零 GPU 隐藏模式。",
+    "zh-TW": "獨立 3D 桌面寵物與單 Bot 對話窗，統一協調本機、SSH、WSL 與 Colab 多視窗會話，支援本機人設記憶、事件聚合提醒與零 GPU 隱藏模式。",
+    "en": "Standalone 3D desktop pet and single-Bot chat companion coordinating local, SSH, WSL, and Colab windows with local persona memory, paced alerts, and zero-GPU hidden mode."
+  },
+  "serverEntry": "./service.mjs",
+  "settingsSchema": "./settings.mjs",
+  "clientScripts": [
+    "pet-bot.js"
+  ],
+  "dataFiles": [
+    "pet-bridge.json",
+    "pet-workspace"
+  ]
+}
