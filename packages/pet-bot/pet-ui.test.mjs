@@ -140,7 +140,7 @@ describe('pet-bot offline UI assets & syntax', () => {
     assert.match(petJs, /cancelAnimationFrame/);
     assert.match(petJs, /startDragging/);
     assert.match(petJs, /open_chat/);
-    assert.match(petJs, /open_workspace/);
+    assert.equal(petJs.includes('open_workspace'), false, 'pet-3d.js should not expose workspace directory action');
   });
 });
 
@@ -483,10 +483,10 @@ describe('notify overlay queue limits, hover pause, badges, and reply routing', 
 describe('HTML structure & 0-GPU runtime pause lifecycle', () => {
   it('renders required controls across pet-3d.html, chat.html, and notify.html', () => {
     const petHtml = readUi('pet-3d.html');
-    assert.match(petHtml, /打开独立对话框/);
-    assert.match(petHtml, /隐藏 3D 宠物/);
-    assert.match(petHtml, /暂停通知/);
-    assert.match(petHtml, /打开宠物项目目录/);
+    assert.match(petHtml, /打开对话/);
+    assert.match(petHtml, /隐藏小狗/);
+    assert.match(petHtml, /暂停提醒/);
+    assert.equal(petHtml.includes('open_workspace'), false, 'context menu should not include workspace folder item');
 
     const chatHtml = readUi('chat.html');
     assert.match(chatHtml, /id="btn-toggle-pet"/);
@@ -495,13 +495,11 @@ describe('HTML structure & 0-GPU runtime pause lifecycle', () => {
     assert.match(chatHtml, /id="drawer-memory"/);
     assert.match(chatHtml, /id="chat-model-select"/);
     assert.match(chatHtml, /id="new-project-modal"/);
-    assert.match(chatHtml, /MEMORY\.md/);
-    assert.match(chatHtml, /LATER\.md/);
-    assert.match(chatHtml, /SOUL\.md/);
-    assert.match(chatHtml, /SELF\.md/);
     assert.match(chatHtml, /id="persona-soul"/);
     assert.match(chatHtml, /id="persona-self"/);
     assert.match(chatHtml, /旺财/);
+    assert.equal(chatHtml.includes('单 Bot 专属会话'), false, 'chat composer should not include AI jargon hint');
+    assert.equal(/MEMORY\.md|LATER\.md|SOUL\.md|SELF\.md|BOT\.md|STYLE\.md/.test(chatHtml), false, 'chat UI should not expose raw markdown filenames');
 
     const notifyHtml = readUi('notify.html');
     assert.match(notifyHtml, /id="notify-stack"/);
@@ -666,11 +664,11 @@ describe('HTML structure & 0-GPU runtime pause lifecycle', () => {
     for (const fn of esListeners.get('command') || []) {
       fn({ data: JSON.stringify({ action: 'toggle_notify_mute', muted: true }) });
     }
-    assert.equal(elements.get('ctx-toggle-notify-label').textContent, '恢复通知');
+    assert.equal(elements.get('ctx-toggle-notify-label').textContent, '恢复提醒');
     for (const fn of esListeners.get('command') || []) {
       fn({ data: JSON.stringify({ action: 'toggle_notify_mute', muted: false }) });
     }
-    assert.equal(elements.get('ctx-toggle-notify-label').textContent, '暂停通知');
+    assert.equal(elements.get('ctx-toggle-notify-label').textContent, '暂停提醒');
 
     // Verify set_scale SSE command and state payload adjust puppy size cleanly
     assert.equal(fakeWindow.__petRendererStatus().scale, 1);

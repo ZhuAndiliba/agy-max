@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>旺财 - 3D 桌面伴侣</title>
+  <title>旺财</title>
   <link rel="stylesheet" href="/assets/shared.css">
 </head>
 <body class="pet-overlay-page">
   <div class="pet-stage" id="pet-stage">
-    <canvas id="pet-canvas" aria-label="3D Desktop Companion Pet"></canvas>
+    <canvas id="pet-canvas" aria-label="桌面像素小狗"></canvas>
 
     <div class="pet-speech-bubble" id="pet-speech-bubble" role="status" aria-live="polite">
       <div class="pet-speech-meta">
@@ -19,13 +19,13 @@
     </div>
 
     <div class="pet-preview-bar" id="pet-preview-bar" aria-label="Preview controls">
-      <span class="pet-preview-label">3D 预览</span>
-      <button type="button" class="pet-btn" data-preview-state="idle">idle</button>
-      <button type="button" class="pet-btn" data-preview-state="working">working</button>
-      <button type="button" class="pet-btn" data-preview-state="thinking">thinking</button>
-      <button type="button" class="pet-btn" data-preview-state="waiting">waiting</button>
-      <button type="button" class="pet-btn" data-preview-state="alert">alert</button>
-      <button type="button" class="pet-btn" data-preview-state="happy">happy</button>
+      <span class="pet-preview-label">预览</span>
+      <button type="button" class="pet-btn" data-preview-state="idle">休息</button>
+      <button type="button" class="pet-btn" data-preview-state="working">干活</button>
+      <button type="button" class="pet-btn" data-preview-state="thinking">思考</button>
+      <button type="button" class="pet-btn" data-preview-state="waiting">等待</button>
+      <button type="button" class="pet-btn" data-preview-state="alert">警告</button>
+      <button type="button" class="pet-btn" data-preview-state="happy">开心</button>
       <button type="button" class="pet-btn" id="preview-bubble-btn">气泡</button>
       <button type="button" class="pet-btn" id="preview-theme-btn">主题</button>
       <span class="pet-preview-scale" role="group" aria-label="缩放预览">
@@ -35,32 +35,28 @@
       </span>
     </div>
 
-    <div class="pet-context-menu" id="pet-context-menu" role="menu" aria-label="宠物菜单">
+    <div class="pet-context-menu" id="pet-context-menu" role="menu" aria-label="小狗菜单">
       <button type="button" class="pet-context-item" role="menuitem" data-action="open_chat">
         <span class="pet-context-item-icon">&#9993;</span>
-        <span>打开独立对话框</span>
+        <span>打开对话</span>
       </button>
       <button type="button" class="pet-context-item" role="menuitem" data-action="hide_pet">
         <span class="pet-context-item-icon">&#9676;</span>
-        <span>隐藏 3D 宠物</span>
+        <span>隐藏小狗</span>
       </button>
-      <div class="pet-context-size-row" role="group" aria-label="调整宠物大小">
+      <div class="pet-context-size-row" role="group" aria-label="调整小狗大小">
         <span class="pet-context-item-icon">&#9635;</span>
         <span class="pet-context-size-label">大小</span>
         <div class="pet-context-size-controls">
-          <button type="button" class="pet-size-step-btn" data-action="scale_down" id="ctx-scale-down" title="缩小" aria-label="缩小宠物">-</button>
+          <button type="button" class="pet-size-step-btn" data-action="scale_down" id="ctx-scale-down" title="缩小" aria-label="缩小">-</button>
           <button type="button" class="pet-size-reset-btn" data-action="scale_reset" id="ctx-scale-value" title="恢复默认大小" aria-label="恢复默认大小">100%</button>
-          <button type="button" class="pet-size-step-btn" data-action="scale_up" id="ctx-scale-up" title="放大" aria-label="放大宠物">+</button>
+          <button type="button" class="pet-size-step-btn" data-action="scale_up" id="ctx-scale-up" title="放大" aria-label="放大">+</button>
         </div>
       </div>
       <div class="pet-context-divider"></div>
       <button type="button" class="pet-context-item" role="menuitem" data-action="toggle_notify" id="ctx-toggle-notify">
         <span class="pet-context-item-icon">&#9834;</span>
-        <span id="ctx-toggle-notify-label">暂停通知</span>
-      </button>
-      <button type="button" class="pet-context-item" role="menuitem" data-action="open_workspace">
-        <span class="pet-context-item-icon">&#9783;</span>
-        <span>打开宠物项目目录</span>
+        <span id="ctx-toggle-notify-label">暂停提醒</span>
       </button>
     </div>
 

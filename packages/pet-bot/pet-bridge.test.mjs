@@ -1232,7 +1232,7 @@ test('pet-bot.js client script renders Settings card, wires actions, and dispose
     options: { ...DEFAULT_SETTINGS, petBotEnabled: true }
   });
   assert.ok(tree);
-  assert.equal(tree.title, '3D 桌面伴侣 Bot');
+  assert.equal(tree.title, '桌面宠物');
 
   const findByTestId = (node, id) => {
     if (!node || typeof node !== 'object') return null;
@@ -1244,6 +1244,10 @@ test('pet-bot.js client script renders Settings card, wires actions, and dispose
     }
     return null;
   };
+  assert.equal(findByTestId(tree, 'agy-setting-row-petWorkspaceDir'), null, 'workspace directory row should be removed from settings UI');
+  assert.equal(findByTestId(tree, 'agy-pet-reveal-workspace'), null, 'reveal workspace button should be removed');
+  assert.equal(findByTestId(tree, 'agy-pet-sync-workspace'), null, 'sync workspace button should be removed');
+  assert.equal(findByTestId(tree, 'agy-pet-copy-url'), null, 'copy bridge url button should be removed');
   const scaleSlider = findByTestId(tree, 'agy-pet-scale-slider');
   assert.ok(scaleSlider, 'Expected pet scale slider');
   assert.equal(scaleSlider.props.min, 0.6);

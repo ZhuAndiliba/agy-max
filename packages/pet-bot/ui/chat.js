@@ -260,10 +260,10 @@
   function buildModelOptions(currentModel, catalogModels) {
     const selected = String(currentModel || 'flash').trim() || 'flash';
     const items = [
-      { value: 'auto', label: '跟随客户端默认 (auto)' },
-      { value: 'flash_lite', label: 'Flash Lite (极速低耗)' },
-      { value: 'flash', label: 'Flash (快速低耗)' },
-      { value: 'pro', label: 'Pro (深度推理)' },
+      { value: 'auto', label: '跟随默认' },
+      { value: 'flash_lite', label: 'Flash Lite' },
+      { value: 'flash', label: 'Flash' },
+      { value: 'pro', label: 'Pro' },
     ];
     const seen = new Set(items.map((item) => item.value.toLowerCase()));
     if (Array.isArray(catalogModels)) {
@@ -426,7 +426,7 @@
       if (!connDotEl) return;
       connDotEl.classList.toggle('is-online', Boolean(online));
       connDotEl.classList.toggle('is-offline', !online);
-      connDotEl.title = online ? '已连接到 Bridge Sidecar' : '连接断开，正在重连...';
+      connDotEl.title = online ? '已连接' : '连接断开，正在重连...';
     }
 
     function updateMoodUI(mood) {
@@ -447,11 +447,11 @@
     function updateToggleButtons() {
       if (btnTogglePet) {
         btnTogglePet.classList.toggle('pet-btn-active', petVisible);
-        btnTogglePet.textContent = petVisible ? '隐藏 3D 宠物' : '显示 3D 宠物';
+        btnTogglePet.textContent = petVisible ? '隐藏小狗' : '显示小狗';
       }
       if (btnToggleNotify) {
         btnToggleNotify.classList.toggle('pet-btn-active', !notifyPaused);
-        btnToggleNotify.textContent = notifyPaused ? '通知已静音' : '通知开启';
+        btnToggleNotify.textContent = notifyPaused ? '已静音' : '提醒开';
       }
       if (btnDrawerWindows) {
         btnDrawerWindows.classList.toggle('pet-btn-active', activeDrawer === 'windows');
@@ -597,7 +597,7 @@
       if (hasLocal || connectedWins.length === 0) {
         const localOpt = document.createElement('option');
         localOpt.value = '';
-        localOpt.textContent = '本机 (Local)';
+        localOpt.textContent = '本机';
         projHostEl.appendChild(localOpt);
         seen.add('');
       }
@@ -607,7 +607,7 @@
           seen.add(win.host);
           const opt = document.createElement('option');
           opt.value = win.host;
-          opt.textContent = `${win.hostLabel} · ${win.host}`;
+          opt.textContent = `${win.hostLabel} - ${win.host}`;
           projHostEl.appendChild(opt);
         }
       }
@@ -627,7 +627,7 @@
         empty.className = 'drawer-card';
         const p = document.createElement('div');
         p.className = 'drawer-card-sub';
-        p.textContent = '暂无已连接的本机、SSH、WSL 或 Colab 窗口。';
+        p.textContent = '暂无已连接的窗口。';
         empty.appendChild(p);
         windowsListEl.appendChild(empty);
         return;
@@ -736,7 +736,7 @@
                 showToast(res.ok ? `已停止会话: ${conv.title}` : '停止请求失败');
                 void refreshWindows();
               } catch {
-                showToast('无法连接到 Bridge');
+                showToast('连接已断开，请稍后重试');
               }
             });
 
@@ -775,7 +775,7 @@
                 showToast(res.ok ? '指令已发送' : '发送失败');
                 inlineForm.style.display = 'none';
               } catch {
-                showToast('发送失败：无法连接 Bridge');
+                showToast('发送失败，连接已断开');
               }
             });
 
@@ -812,7 +812,7 @@
           showToast(errData?.error || '切换窗口失败');
         }
       } catch {
-        showToast('无法连接 Bridge');
+        showToast('连接已断开，请稍后重试');
       }
     }
 
@@ -830,19 +830,19 @@
 
     function renderMemoryUI() {
       if (memoryContentEl) {
-        memoryContentEl.textContent = memoryMarkdown.trim() || 'MEMORY.md 当前为空。';
+        memoryContentEl.textContent = memoryMarkdown.trim() || '暂无记忆。';
       }
       if (personaBotEl) {
-        personaBotEl.textContent = personaBot.trim() || '暂未加载 BOT.md。';
+        personaBotEl.textContent = personaBot.trim() || '暂无内容。';
       }
       if (personaSoulEl) {
-        personaSoulEl.textContent = personaSoul.trim() || '暂未加载 SOUL.md。';
+        personaSoulEl.textContent = personaSoul.trim() || '暂无内容。';
       }
       if (personaStyleEl) {
-        personaStyleEl.textContent = personaStyle.trim() || '暂未加载 STYLE.md。';
+        personaStyleEl.textContent = personaStyle.trim() || '暂无内容。';
       }
       if (personaSelfEl) {
-        personaSelfEl.textContent = personaSelf.trim() || '暂未加载 SELF.md。';
+        personaSelfEl.textContent = personaSelf.trim() || '暂无内容。';
       }
     }
 
@@ -853,7 +853,7 @@
       if (!Array.isArray(laterItems) || laterItems.length === 0) {
         const empty = document.createElement('div');
         empty.className = 'drawer-card-sub';
-        empty.textContent = '暂无稍后提醒事项。';
+        empty.textContent = '暂无待办。';
         laterListEl.appendChild(empty);
         return;
       }
@@ -875,7 +875,7 @@
         if (item.due || item.host) {
           const sub = document.createElement('div');
           sub.className = 'drawer-card-sub';
-          sub.textContent = [item.due, item.host].filter(Boolean).join(' · ');
+          sub.textContent = [item.due, item.host].filter(Boolean).join(' | ');
           main.appendChild(sub);
         }
 
@@ -930,8 +930,8 @@
       if (typeof pet.name === 'string' && pet.name.trim()) {
         botName = pet.name.trim();
         if (botNameEl) botNameEl.textContent = botName;
-        if (document?.title) document.title = `${botName} - 独立对话框`;
-        if (chatInput) chatInput.placeholder = `跟${botName}说点什么... (Enter 发送，Shift+Enter 换行)`;
+        if (document?.title) document.title = botName;
+        if (chatInput) chatInput.placeholder = `跟${botName}说点什么...（Enter 发送）`;
       }
       if (typeof pet.visible === 'boolean') petVisible = pet.visible;
       if (pet.settings && typeof pet.settings === 'object') {
@@ -1023,7 +1023,7 @@
         }
       } catch {
         updateBusyUI(false);
-        showToast('发送失败：无法连接本地 Bridge');
+        showToast('发送失败，连接已断开');
       }
     }
 
@@ -1065,7 +1065,7 @@
           showToast('切换模型失败');
         }
       } catch {
-        showToast('切换模型失败：无法连接 Bridge');
+        showToast('切换模型失败，连接已断开');
       }
     });
 
@@ -1087,7 +1087,7 @@
           apiFetch('/api/pet/visibility', { method: 'POST', body: JSON.stringify({ visible: next }) }),
           apiFetch('/api/shell/command', { method: 'POST', body: JSON.stringify({ action: next ? 'show_pet' : 'hide_pet' }) }),
         ]);
-        showToast(next ? '已显示 3D 宠物' : '已隐藏 3D 宠物');
+        showToast(next ? '已显示小狗' : '已隐藏小狗');
       } catch {
         showToast('切换失败');
       }
@@ -1101,7 +1101,7 @@
           method: 'POST',
           body: JSON.stringify({ action: notifyPaused ? 'pause_notify' : 'resume_notify', paused: notifyPaused }),
         });
-        showToast(notifyPaused ? '桌面通知已静音' : '桌面通知已开启');
+        showToast(notifyPaused ? '提醒已静音' : '提醒已开启');
       } catch {
         showToast('通知开关切换失败');
       }
@@ -1164,12 +1164,12 @@
           }
           memoryInputEl.value = '';
           renderMemoryUI();
-          showToast('已写入 MEMORY.md');
+          showToast('已保存记忆');
         } else {
-          showToast('写入记忆失败');
+          showToast('保存记忆失败');
         }
       } catch {
-        showToast('无法连接 Bridge');
+        showToast('连接已断开，请稍后重试');
       }
     });
 
@@ -1195,12 +1195,12 @@
           laterTextEl.value = '';
           laterDueEl.value = '';
           renderLaterUI();
-          showToast('已添加到 LATER.md');
+          showToast('已添加待办');
         } else {
-          showToast('添加提醒失败');
+          showToast('添加待办失败');
         }
       } catch {
-        showToast('无法连接 Bridge');
+        showToast('连接已断开，请稍后重试');
       }
     });
 
@@ -1258,7 +1258,7 @@
           showToast('项目已创建，但开启对话失败');
         }
       } catch {
-        showToast('创建失败：无法连接 Bridge');
+        showToast('创建失败，连接已断开');
       }
     });
 

@@ -29,7 +29,6 @@
     const changeFn = typeof env.change === 'function' ? env.change : async () => {};
     const hasMod = typeof env.hasModule === 'function' ? env.hasModule : () => true;
     const isSsh = typeof env.isSsh === 'function' ? env.isSsh : () => false;
-    const writeClip = typeof env.writeClipboardText === 'function' ? env.writeClipboardText : null;
     const uiText = typeof env.uiText === 'function' ? env.uiText : (zh, en) => (getOptions().language === 'en' ? en : zh);
 
     let disposed = false;
@@ -422,7 +421,7 @@
           if (!msgs.length) {
             const empty = doc.createElement('div');
             empty.className = 'agy-pet-empty';
-            empty.textContent = uiText(`汪！我是${petName}，蹲在桌面帮你盯着各个窗口呢~ 有啥事直接跟我说，巡检窗口、建项目、发指令都包在我身上。`, `Woof! I'm ${petName}. Chat with me here, or ask me to check windows and run tasks.`);
+            empty.textContent = uiText(`你好，我是${petName}，有事直接发消息就行。`, `Hi, I'm ${petName}. Send a message anytime.`);
             chatMsgsEl.appendChild(empty);
           } else {
             for (const m of msgs) {
@@ -618,11 +617,7 @@
         bHide.type = 'button';
         bHide.textContent = uiText('隐藏', 'Hide');
         bHide.onclick = e => { e.stopPropagation(); void togglePetVisibility(false); };
-        const bPop = doc.createElement('button');
-        bPop.type = 'button';
-        bPop.textContent = uiText('独立页', 'Pop out');
-        bPop.onclick = e => { e.stopPropagation(); void openPetPage(); };
-        bar.append(bChat, bHide, bPop);
+        bar.append(bChat, bHide);
 
         let dragging = false, moved = false, startX = 0, startY = 0, origRight = 20, origBottom = 24;
         petWrap.addEventListener('pointerdown', e => {
@@ -867,7 +862,6 @@
       if (disposed || !api || !api.h) return null;
       const { R, h, t = s => s, text = uiText, settingsSection, Select, UP, TP, Uy, XP } = api;
       const opts = api.options || getOptions();
-      const clipFn = typeof api.writeClipboardText === 'function' ? api.writeClipboardText : writeClip;
       const getCapabilities = typeof api.capabilities === 'function'
         ? api.capabilities
         : (typeof env.adapter?.capabilities === 'function' ? () => env.adapter.capabilities() : null);
@@ -877,16 +871,12 @@
       const [status, setStatus] = useState ? useState(() => cachedStatus) : [cachedStatus, () => {}];
       const [busyAction, setBusyAction] = useState ? useState('') : ['', () => {}];
       const [feedback, setFeedback] = useState ? useState('') : ['', () => {}];
-      const [wsInput, setWsInput] = useState ? useState(() => String(opts.petWorkspaceDir || '')) : [String(opts.petWorkspaceDir || ''), () => {}];
       const [modelInput, setModelInput] = useState ? useState(() => String(opts.petModel || 'flash')) : [String(opts.petModel || 'flash'), () => {}];
       const [scaleInput, setScaleInput] = useState ? useState(() => normalizePetScale(opts.petScale, 1)) : [normalizePetScale(opts.petScale, 1), () => {}];
       const initialActiveNotifyMode = opts.petNotifyMode && opts.petNotifyMode !== 'off' ? opts.petNotifyMode : 'card';
       const [lastNotifyMode, setLastNotifyMode] = useState ? useState(() => initialActiveNotifyMode) : [initialActiveNotifyMode, () => {}];
 
       if (useEffect) {
-        useEffect(() => {
-          setWsInput(String(opts.petWorkspaceDir || ''));
-        }, [opts.petWorkspaceDir]);
         useEffect(() => {
           setModelInput(String(opts.petModel || 'flash'));
         }, [opts.petModel]);
@@ -904,7 +894,7 @@
             if (!cancelled && res) setStatus(res);
           }).catch(() => {});
           return () => { cancelled = true; };
-        }, [opts.petBotEnabled, opts.petVisible, opts.petScale, opts.petNotifyMode, opts.petModel, opts.petWorkspaceDir]);
+        }, [opts.petBotEnabled, opts.petVisible, opts.petScale, opts.petNotifyMode, opts.petModel]);
       }
 
       const runAction = async (key, fn, okMsg) => {
@@ -978,13 +968,13 @@
       ));
 
       const running = Boolean(status?.running);
-      const bridgeUrl = status?.chatUrl || status?.url || '';
+      const moodPair = MOOD_LABEL[status?.mood] || MOOD_LABEL.idle;
       const sshNotice = isSsh()
         ? h('div', {
             className: 'pt-acct-warn-box',
             role: 'status',
             'data-testid': 'agy-pet-bot-ssh-notice'
-          }, h('span', null, text('3D 桌面伴侣由本机 Sidecar 统一托管，自动跨本机与 SSH 窗口监控。', 'The 3D companion bridge runs on the local Sidecar and monitors local and SSH windows together.')))
+          }, h('span', null, text('桌面宠物由本机统一运行，同时查看本机与已连接的远程窗口。', 'Desktop Pet runs locally and monitors local and connected remote windows together.')))
         : null;
 
       const statusBanner = h('div', {
@@ -1004,55 +994,29 @@
               }
             }),
             h('strong', { style: { fontSize: 13 } }, running
-              ? text(`本地桥接运行中 (${status.url})`, `Local bridge running (${status.url})`)
-              : text('本地桥接未启动（开启下方总开关后自动启动）', 'Local bridge stopped (enable below to start)'))
+              ? text('运行中', 'Running')
+              : text('未启动', 'Stopped'))
           ),
           status?.mood && running && h('span', {
             className: 'pt-pill',
             'data-testid': 'agy-pet-bot-mood-pill',
             style: { fontSize: 11, padding: '2px 8px' }
-          }, `${text('状态', 'Mood')}: ${status.mood}`)
+          }, text(moodPair[0], moodPair[1]))
         ),
         h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
           renderBtn(
-            text('打开独立对话框', 'Open standalone chat'),
-            () => void runAction('chat', () => openChat({ forceBrowser: true }), text('已发送打开对话框指令', 'Opened standalone chat')),
+            text('打开对话', 'Open chat'),
+            () => void runAction('chat', () => openChat({ forceBrowser: true }), text('已打开对话窗口', 'Opened chat window')),
             { testId: 'agy-pet-open-chat', disabled: !opts.petBotEnabled || Boolean(busyAction), primary: true }
           ),
           renderBtn(
-            text('打开 3D 宠物独立页', 'Open 3D pet page'),
-            () => void runAction('petPage', openPetPage, text('已打开 3D 宠物独立预览页', 'Opened 3D pet preview page')),
-            { testId: 'agy-pet-open-page', disabled: !opts.petBotEnabled || Boolean(busyAction) }
-          ),
-          renderBtn(
-            opts.petVisible !== false ? text('隐藏 3D 宠物', 'Hide 3D pet') : text('显示 3D 宠物', 'Show 3D pet'),
-            () => void runAction('vis', () => togglePetVisibility(opts.petVisible === false), text('已切换 3D 宠物显隐', 'Toggled 3D pet visibility')),
+            opts.petVisible !== false ? text('隐藏小狗', 'Hide puppy') : text('显示小狗', 'Show puppy'),
+            () => void runAction('vis', () => togglePetVisibility(opts.petVisible === false), text('已更新显示状态', 'Updated visibility')),
             { testId: 'agy-pet-toggle-visible', disabled: !opts.petBotEnabled || Boolean(busyAction) }
           ),
           renderBtn(
-            text('打开工作区目录', 'Reveal workspace'),
-            () => void runAction('reveal', revealWorkspace, text('已打开宠物工作区目录', 'Revealed pet workspace folder')),
-            { testId: 'agy-pet-reveal-workspace', disabled: Boolean(busyAction) }
-          ),
-          renderBtn(
-            text('同步工作区配置', 'Sync workspace'),
-            () => void runAction('sync', syncWorkspace, text('已刷新工作区与 MCP/Hooks 路径', 'Synced workspace, MCP & Hooks config')),
-            { testId: 'agy-pet-sync-workspace', disabled: Boolean(busyAction) }
-          ),
-          renderBtn(
-            text('复制桥接地址', 'Copy bridge URL'),
-            () => void runAction('copy', async () => {
-              const target = bridgeUrl || status?.url || '';
-              if (!target) throw new Error(text('请先启用伴侣服务再复制地址', 'Enable pet bot first to get bridge URL'));
-              if (clipFn) await clipFn(target);
-              else if (win?.navigator?.clipboard?.writeText) await win.navigator.clipboard.writeText(target);
-              else throw new Error(text('剪贴板不可用', 'Clipboard unavailable'));
-            }, text('已复制桥接地址到剪贴板', 'Copied bridge URL to clipboard')),
-            { testId: 'agy-pet-copy-url', disabled: !running || Boolean(busyAction) }
-          ),
-          renderBtn(
-            text('测试通知', 'Test notify'),
-            () => void runAction('notify', testNotify, text('已推送测试通知', 'Sent test notification')),
+            text('测试提醒', 'Test alert'),
+            () => void runAction('notify', testNotify, text('已发送测试提醒', 'Sent test alert')),
             { testId: 'agy-pet-test-notify', disabled: !running || Boolean(busyAction) }
           )
         ),
@@ -1072,10 +1036,10 @@
       const currentPetModel = String(opts.petModel || 'flash').trim() || 'flash';
       const modelOptions = (() => {
         const items = [
-          ['auto', text('跟随客户端默认 (auto)', 'Client default (auto)')],
-          ['flash_lite', text('Flash Lite (极速低耗)', 'Flash Lite (fastest)')],
-          ['flash', text('Flash (快速低耗，推荐)', 'Flash (fast & light)')],
-          ['pro', text('Pro (深度推理)', 'Pro (deep reasoning)')]
+          ['auto', text('跟随默认', 'Default')],
+          ['flash_lite', 'Flash Lite'],
+          ['flash', 'Flash'],
+          ['pro', 'Pro']
         ];
         const seen = new Set(items.map(([k]) => k.toLowerCase()));
         const rawCatalog = [
@@ -1104,18 +1068,18 @@
       const rows = [
         toggle(
           'petBotEnabled',
-          text('启用 3D 桌面伴侣 Bot', 'Enable 3D desktop companion bot'),
-          text('启动仅监听 127.0.0.1 的本地 HTTP/SSE 桥接服务，为 3D 桌宠与独立单 Bot 对话框提供实时通道。', 'Start loopback-only (127.0.0.1) HTTP/SSE bridge for the 3D pet and standalone chat dialog.')
+          text('启用桌面宠物', 'Enable desktop pet'),
+          text('在桌面显示一只像素小狗，随时聊天并帮你查看各窗口的任务进度。', 'Show a pixel puppy on your desktop for chat and window task tracking.')
         ),
         toggle(
           'petVisible',
-          text('显示 3D 桌面宠物', 'Show 3D desktop pet'),
-          text('隐藏时立即暂停 WebGL 渲染并卸载视图，保证后台 0 GPU 占用，同时独立对话框与通知照常工作。', 'Pauses WebGL rendering and unloads the pet view when hidden for 0 GPU usage while chat & notifications keep working.')
+          text('显示桌面小狗', 'Show desktop puppy'),
+          text('隐藏后停止渲染不占显卡，对话框和提醒仍可正常使用。', 'Stops rendering when hidden while chat and alerts continue working.')
         ),
         h(UP, {
           key: 'petScale',
-          label: text('3D 宠物大小', '3D pet size'),
-          description: text('调节桌面像素小狗的显示比例（60% 至 140%），也可在桌宠右键菜单中随时缩放。', 'Adjust desktop puppy scale (60% to 140%), also adjustable from the pet context menu.'),
+          label: text('小狗大小', 'Puppy size'),
+          description: text('调节桌面小狗的显示大小（60% 至 140%），也可右键小狗随时缩放。', 'Adjust puppy size (60% to 140%), also adjustable from the right-click menu.'),
           'data-testid': 'agy-setting-row-petScale',
           rightElement: h('div', { style: { display: 'flex', alignItems: 'center', gap: 6 } },
             renderBtn(
@@ -1133,7 +1097,7 @@
               max: PET_SCALE_MAX,
               step: 0.05,
               value: scaleInput,
-              'aria-label': text('3D 宠物大小', '3D pet size'),
+              'aria-label': text('小狗大小', 'Puppy size'),
               'data-testid': 'agy-pet-scale-slider',
               style: { width: 112, cursor: 'pointer' },
               onChange: ev => {
@@ -1163,10 +1127,10 @@
         }),
         renderSwitch(
           'petNotifyEnabled',
-          text('启用宠物提醒', 'Enable pet notifications'),
+          text('任务提醒', 'Task alerts'),
           bothNotifyOn
-            ? text('开启后，3D 宠物会在任务等待确认、出错或完成时主动推送提醒；当前与 Antigravity 原生通知同时开启，可能重复弹窗，可关闭下方原生通知。', 'Show pet alerts for waiting, failed, or completed tasks. Both pet and native Antigravity notifications are enabled; turn off native alerts below to avoid duplicate popups.')
-            : text('开启后，3D 宠物会在任务等待确认、出错或完成时主动推送提醒；关闭即静音，与托盘及对话框通知开关实时同步。', 'Show pet alerts for waiting, failed, or completed tasks; turning off mutes alerts in sync with tray and chat controls.'),
+            ? text('任务等待确认、出错或完成时主动提醒。当前与系统原生通知同时开启，建议关闭下方原生通知避免重复弹窗。', 'Alerts on waiting, failed, or finished tasks. Disable native alerts below to avoid duplicate popups.')
+            : text('任务等待确认、出错或完成时主动提醒；关闭后保持静默。', 'Alerts on waiting, failed, or finished tasks; turn off to mute.'),
           petNotifyEnabled,
           next => {
             if (next) {
@@ -1179,8 +1143,8 @@
         ),
         petNotifyEnabled && h(UP, {
           key: 'petNotifyMode',
-          label: text('宠物提醒方式', 'Pet notification style'),
-          description: text('桌面浮卡由独立透明通知窗承接；系统通知使用 OS 原生横幅。', 'Card uses the bottom-right overlay; System uses native OS notifications.'),
+          label: text('提醒样式', 'Alert style'),
+          description: text('桌面浮卡显示在屏幕右下角；系统通知使用系统自带提示。', 'Floating card appears bottom-right; System uses OS notifications.'),
           'data-testid': 'agy-setting-row-petNotifyMode',
           rightElement: h(Select, {
             value: opts.petNotifyMode === 'system' ? 'system' : 'card',
@@ -1188,34 +1152,34 @@
               if (petNotifyMode && petNotifyMode !== 'off') setLastNotifyMode(petNotifyMode);
               void changeFn({ petNotifyMode });
             },
-            label: text('宠物提醒方式', 'Pet notification style'),
+            label: text('提醒样式', 'Alert style'),
             testId: 'agy-pet-notify-mode',
             items: [
-              ['card', text('桌面右下角浮卡', 'Bottom-right card')],
-              ['system', text('系统原生通知', 'System notification')]
+              ['card', text('桌面浮卡', 'Floating card')],
+              ['system', text('系统通知', 'System notification')]
             ]
           })
         }),
         renderSwitch(
           'nativeAgentNotifyEnabled',
-          text('Antigravity 原生智能体通知', 'Antigravity native agent notifications'),
+          text('原生任务通知', 'Native Antigravity alerts'),
           !nativeNotifyAvailable
-            ? text('当前环境未检测到 ~/.gemini/config/config.json，无法直接切换。', '~/.gemini/config/config.json is unavailable in this environment.')
-            : text('同步读写 ~/.gemini/config/config.json 中的 userSettings.enableNotificationsForSpecialEvents；开启宠物提醒时建议关闭此项，避免屏幕右下角重复弹窗。', 'Syncs userSettings.enableNotificationsForSpecialEvents in ~/.gemini/config/config.json; disable when using pet notifications to avoid duplicate popups.'),
+            ? text('当前环境暂不可修改原生通知配置。', 'Native notification config is unavailable here.')
+            : text('控制 Antigravity 自带的任务通知开关；开启上方提醒时建议关闭，避免重复弹窗。', 'Toggles Antigravity built-in task notifications; disable when using pet alerts to avoid duplicates.'),
           nativeNotifyEnabled,
           next => runAction(
             'nativeNotify',
             () => setNativeNotify(next),
             next
-              ? text('已开启 Antigravity 原生智能体通知', 'Enabled Antigravity native agent notifications')
-              : text('已关闭 Antigravity 原生智能体通知', 'Disabled Antigravity native agent notifications')
+              ? text('已开启原生任务通知', 'Enabled native alerts')
+              : text('已关闭原生任务通知', 'Disabled native alerts')
           ),
           { disabled: !nativeNotifyAvailable || Boolean(busyAction) }
         ),
         h(UP, {
           key: 'petModel',
-          label: text('伴侣对话模型', 'Companion chat model'),
-          description: text('从 Antigravity 可用模型列表中选择，或输入自定义模型 ID；切换后下一条宠物对话自动生效。', 'Pick from Antigravity models or enter a custom model ID; takes effect on the next pet message.'),
+          label: text('对话模型', 'Chat model'),
+          description: text('选择聊天使用的模型，切换后从下一条消息开始生效。', 'Pick the chat model; takes effect on the next message.'),
           'data-testid': 'agy-setting-row-petModel',
           rightElement: h('div', { style: { display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 6 } },
             h(Select, {
@@ -1223,9 +1187,9 @@
               onChange: petModel => {
                 const next = String(petModel || 'flash').trim() || 'flash';
                 setModelInput(next);
-                void runAction('saveModel', () => changeFn({ petModel: next }), text(`已切换伴侣模型：${next}`, `Switched companion model: ${next}`));
+                void runAction('saveModel', () => changeFn({ petModel: next }), text(`已切换模型：${next}`, `Switched model: ${next}`));
               },
-              label: text('伴侣对话模型', 'Companion chat model'),
+              label: text('对话模型', 'Chat model'),
               testId: 'agy-pet-model',
               items: modelOptions
             }),
@@ -1233,8 +1197,8 @@
               h('input', {
                 type: 'text',
                 value: modelInput,
-                placeholder: text('自定义模型 ID，如 gemini-2.5-flash', 'Custom model ID'),
-                'aria-label': text('自定义伴侣模型 ID', 'Custom companion model ID'),
+                placeholder: text('自定义模型 ID', 'Custom model ID'),
+                'aria-label': text('自定义模型 ID', 'Custom model ID'),
                 'data-testid': 'agy-pet-model-input',
                 style: { width: 190, padding: '4px 8px', fontSize: 12 },
                 onChange: ev => setModelInput(String(ev?.target?.value ?? ''))
@@ -1243,7 +1207,7 @@
                 text('应用', 'Apply'),
                 () => {
                   const next = String(modelInput || '').trim() || 'flash';
-                  void runAction('saveModel', () => changeFn({ petModel: next }), text(`已切换伴侣模型：${next}`, `Switched companion model: ${next}`));
+                  void runAction('saveModel', () => changeFn({ petModel: next }), text(`已切换模型：${next}`, `Switched model: ${next}`));
                 },
                 { testId: 'agy-pet-save-model', disabled: Boolean(busyAction) }
               )
@@ -1252,77 +1216,53 @@
         }),
         h(UP, {
           key: 'petMaxProactivePerDay',
-          label: text('每日主动提醒上限', 'Max proactive alerts per day'),
-          description: text('配合 90 秒事件聚合避免高频打扰；设为 0 则仅响应主动对话。', 'Combined with 90s event batching to prevent alert fatigue; 0 disables proactive alerts.'),
+          label: text('每日提醒上限', 'Daily alert limit'),
+          description: text('限制每天主动提醒次数，设为 0 则仅在你主动发消息时回复。', 'Caps proactive alerts per day; set to 0 for manual chat only.'),
           'data-testid': 'agy-setting-row-petMaxProactivePerDay',
           rightElement: h(Select, {
             value: Number.isInteger(opts.petMaxProactivePerDay) ? opts.petMaxProactivePerDay : 8,
             onChange: v => { void changeFn({ petMaxProactivePerDay: Number(v) }); },
-            label: text('每日主动提醒上限', 'Max proactive alerts per day'),
+            label: text('每日提醒上限', 'Daily alert limit'),
             testId: 'agy-pet-max-proactive',
-            items: [0, 3, 5, 8, 15, 30].map(v => [v, v === 0 ? text('0 (仅被动回复)', '0 (passive only)') : text(`${v} 次/天`, `${v} / day`)])
+            items: [0, 3, 5, 8, 15, 30].map(v => [v, v === 0 ? text('0（仅回复消息）', '0 (chat only)') : text(`${v} 次/天`, `${v} / day`)])
           })
         }),
         h(UP, {
           key: 'petQuietFrom',
-          label: text('勿扰开始时间', 'Quiet hours start'),
-          description: text('支持跨午夜时段（如 23:00 至 08:00），期间静默不弹窗。', 'Supports overnight spans (e.g. 23:00 to 08:00) with no proactive popups.'),
+          label: text('勿扰开始', 'Quiet hours start'),
+          description: text('支持跨午夜时段（如 23:00 至 08:00），期间不主动弹窗。', 'Supports overnight spans (e.g. 23:00 to 08:00) without proactive popups.'),
           'data-testid': 'agy-setting-row-petQuietFrom',
           rightElement: h(Select, {
             value: opts.petQuietFrom ?? '23:00',
             onChange: petQuietFrom => { void changeFn({ petQuietFrom }); },
-            label: text('勿扰开始时间', 'Quiet hours start'),
+            label: text('勿扰开始', 'Quiet hours start'),
             testId: 'agy-pet-quiet-from',
             items: quietItems
           })
         }),
         h(UP, {
           key: 'petQuietTo',
-          label: text('勿扰结束时间', 'Quiet hours end'),
-          description: text('到达结束时间后恢复主动监控提醒。', 'Resumes proactive monitoring notifications after this time.'),
+          label: text('勿扰结束', 'Quiet hours end'),
+          description: text('到达该时间后恢复提醒。', 'Resumes alerts after this time.'),
           'data-testid': 'agy-setting-row-petQuietTo',
           rightElement: h(Select, {
             value: opts.petQuietTo ?? '08:00',
             onChange: petQuietTo => { void changeFn({ petQuietTo }); },
-            label: text('勿扰结束时间', 'Quiet hours end'),
+            label: text('勿扰结束', 'Quiet hours end'),
             testId: 'agy-pet-quiet-to',
             items: quietItems
           })
         }),
         toggle(
           'petAllowAllOps',
-          text('允许宠物执行跨窗口操作', 'Allow cross-window workspace operations'),
-          text('允许伴侣通过 MCP / 对话框在其他本机或 SSH 窗口中新建项目、发起对话、发送指令与停止任务。', 'Allow the companion to create projects, start/send/cancel conversations across local and SSH windows.')
-        ),
-        h(UP, {
-          key: 'petWorkspaceDir',
-          label: text('宠物独立工作区目录', 'Pet workspace folder'),
-          description: status?.workspaceDir
-            ? text(`当前路径：${status.workspaceDir}`, `Current: ${status.workspaceDir}`)
-            : text('留空使用默认目录（plugin_data/agy-max/pet-workspace），内含 BOT.md / SOUL.md / STYLE.md / SELF.md / MEMORY.md / WATCH.md。', 'Leave blank for default (plugin_data/agy-max/pet-workspace) storing BOT.md, SOUL.md, STYLE.md, SELF.md, MEMORY.md, and WATCH.md.'),
-          'data-testid': 'agy-setting-row-petWorkspaceDir',
-          rightElement: h('div', { style: { display: 'flex', alignItems: 'center', gap: 6 } },
-            h('input', {
-              type: 'text',
-              value: wsInput,
-              placeholder: text('默认目录', 'Default directory'),
-              'aria-label': text('宠物独立工作区目录', 'Pet workspace folder'),
-              'data-testid': 'agy-pet-workspace-dir-input',
-              style: { width: 190, padding: '4px 8px', fontSize: 12 },
-              onChange: ev => setWsInput(String(ev?.target?.value ?? ''))
-            }),
-            renderBtn(
-              text('保存', 'Save'),
-              () => void runAction('saveWs', () => changeFn({ petWorkspaceDir: wsInput.trim() }), text('已保存工作区路径', 'Saved workspace path')),
-              { testId: 'agy-pet-save-workspace', disabled: Boolean(busyAction) }
-            )
-          )
-        })
+          text('允许操作其他窗口', 'Allow cross-window actions'),
+          text('允许小狗在已连接窗口中新建项目、发消息或停止任务。', 'Allow creating projects, sending messages, or stopping tasks in connected windows.')
+        )
       ];
 
       const body = h(R?.Fragment || 'div', null, sshNotice, statusBanner, h(TP, null, ...rows.filter(Boolean)));
       return typeof settingsSection === 'function'
-        ? settingsSection(text('3D 桌面伴侣 Bot', '3D Desktop Companion Bot'), body)
+        ? settingsSection(text('桌面宠物', 'Desktop Pet'), body)
         : body;
     }
 

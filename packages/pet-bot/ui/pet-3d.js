@@ -1765,7 +1765,6 @@
     let renderedScale = savedScale;
     let petVisible = true;
     let notifyPaused = false;
-    let workspaceDir = '';
     let documentHidden = Boolean(document.hidden || document.visibilityState === 'hidden');
     let disposed = false;
 
@@ -1885,7 +1884,7 @@
 
     function updateNotifyMenuLabel() {
       if (notifyLabelEl) {
-        notifyLabelEl.textContent = notifyPaused ? '恢复通知' : '暂停通知';
+        notifyLabelEl.textContent = notifyPaused ? '恢复提醒' : '暂停提醒';
       }
     }
 
@@ -2100,9 +2099,6 @@
       if (typeof pet.name === 'string' && pet.name.trim()) {
         petName = pet.name.trim();
       }
-      if (typeof pet.workspaceDir === 'string') {
-        workspaceDir = pet.workspaceDir;
-      }
       if (typeof pet.visible === 'boolean') {
         petVisible = pet.visible;
         syncRenderLoop();
@@ -2306,7 +2302,7 @@
       if (!wasDragging && ev.button === 0 && performHitTest(ev.clientX, ev.clientY)) {
         patBoost = 1.0;
         stateMachine.setState('happy', { durationMs: 1500 });
-        showBubble('来啦来啦，对话框马上开~', 2400);
+        showBubble('来啦~', 2200);
         void openChatDialog();
       }
     });
@@ -2370,7 +2366,7 @@
           apiFetch('/api/pet/visibility', { method: 'POST', body: JSON.stringify({ visible: false }) }),
           apiFetch('/api/shell/command', { method: 'POST', body: JSON.stringify({ action: 'hide_pet' }) }),
         ]);
-        showToast('已隐藏 3D 宠物（GPU 渲染已暂停）');
+        showToast('已隐藏小狗');
       } else if (action === 'toggle_notify') {
         notifyPaused = !notifyPaused;
         updateNotifyMenuLabel();
@@ -2379,13 +2375,7 @@
           method: 'POST',
           body: JSON.stringify({ action: cmd, paused: notifyPaused }),
         }).catch(() => {});
-        showToast(notifyPaused ? '已暂停桌面通知' : '已恢复桌面通知');
-      } else if (action === 'open_workspace') {
-        await apiFetch('/api/shell/command', {
-          method: 'POST',
-          body: JSON.stringify({ action: 'open_workspace', workspaceDir }),
-        }).catch(() => {});
-        showToast(workspaceDir ? `目录: ${workspaceDir}` : '已请求打开宠物项目目录');
+        showToast(notifyPaused ? '已暂停提醒' : '已恢复提醒');
       }
     });
 
@@ -2395,11 +2385,11 @@
       if (stateBtn) {
         const next = stateBtn.getAttribute('data-preview-state');
         stateMachine.setState(next);
-        showBubble(`状态切换为: ${STATE_META[normalizePetState(next)].label}`, 3000);
+        showBubble(STATE_META[normalizePetState(next)].label, 2600);
         return;
       }
       if (ev.target.closest('#preview-bubble-btn')) {
-        showBubble(`汪！我是${petName}，点我就能聊天，窗口我都帮你盯着呢~`, 4800);
+        showBubble(`我是${petName}，点我就能聊天~`, 4200);
       } else if (ev.target.closest('#preview-theme-btn')) {
         const cur = document.documentElement.getAttribute('data-theme');
         const next = cur === 'dark' ? 'light' : 'dark';

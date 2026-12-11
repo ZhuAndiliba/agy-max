@@ -26,7 +26,7 @@
         kind: 'colab',
         label: 'Colab',
         className: 'pet-host-colab',
-        display: hostStr ? `Colab · ${hostStr}` : 'Colab',
+        display: hostStr ? `Colab - ${hostStr}` : 'Colab',
       };
     }
     if (kindHint.includes('wsl')) {
@@ -34,7 +34,7 @@
         kind: 'wsl',
         label: 'WSL',
         className: 'pet-host-wsl',
-        display: hostStr ? `WSL · ${hostStr}` : 'WSL',
+        display: hostStr ? `WSL - ${hostStr}` : 'WSL',
       };
     }
     if (kindHint.includes('ssh') || (hostStr && !/^(local|localhost|127\.0\.0\.1|本机)$/i.test(hostStr))) {
@@ -42,14 +42,14 @@
         kind: 'ssh',
         label: 'SSH',
         className: 'pet-host-ssh',
-        display: hostStr ? `SSH · ${hostStr}` : 'SSH',
+        display: hostStr ? `SSH - ${hostStr}` : 'SSH',
       };
     }
     return {
       kind: 'local',
       label: '本机',
       className: 'pet-host-local',
-      display: item?.windowTitle ? `本机 · ${item.windowTitle}` : '本机',
+      display: item?.windowTitle ? `本机 - ${item.windowTitle}` : '本机',
     };
   }
 
@@ -517,7 +517,7 @@
           }
         } catch {
           replyBtn.disabled = false;
-          showToast('发送失败：无法连接 Bridge');
+          showToast('发送失败，连接已断开');
         }
       });
       el.appendChild(replyForm);
