@@ -271,6 +271,7 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
         shellConnected: Boolean(bridge?.isShellConnected?.()),
         workspaceDir,
         petCascadeId: petState.petCascadeId || '',
+        petProjectId: petState.petProjectId || '',
         settings,
         memory: typeof profile.memory === 'string' ? profile.memory : '',
         later: typeof profile.later === 'string' ? profile.later : '',
@@ -802,18 +803,66 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
     return { ...result, host: win.sshHost || '', targetId: win.targetId };
   }
 
-  async function createConversation({ projectId = '', folderPath = '', folderUri = '', host = '', targetId = '', title = '', model = '', prompt = '', internal = false } = {}) {
+  async function createConversation({ projectId = '', folderPath = '', folderUri = '', host = '', targetId = '', title = '', model = '', prompt = '', tags = [], internal = false } = {}) {
     if (!internal) requireAllOps('conversations.create');
     const cleanHost = typeof host === 'string' ? host.trim() : '';
     const win = await ensureTargetWindow({ host: cleanHost, targetId, allowOpenRemote: true });
     const isRemote = Boolean(win.sshHost || win.sshKind === 'ssh');
     const uri = String(folderUri || '').trim() || (folderPath ? toFolderUri(folderPath, { isRemote }) : '');
+    let cleanProjectId = String(projectId || '').trim();
+    const cleanTitle = String(title || '').trim();
+    const cleanModel = String(model || '').trim();
+    const cleanPrompt = String(prompt || '').trim();
+    const cleanTags = Array.isArray(tags) ? tags.map(t => String(t || '').trim()).filter(Boolean) : [];
+
+    if (!cleanProjectId && (folderPath || uri)) {
+      try {
+        const ensured = await createProject({
+          folderPath,
+          folderUri: uri,
+          host: cleanHost,
+          targetId: win.targetId,
+          internal: true
+        });
+        if (ensured?.projectId) cleanProjectId = String(ensured.projectId).trim();
+      } catch {}
+    }
+
+    if (!isRemote && typeof ctx.conversationService?.call === 'function' && ctx.conversationService.available?.() !== false) {
+      try {
+        const reqBody = {};
+        if (cleanProjectId) reqBody.projectId = cleanProjectId;
+        if (cleanTitle) reqBody.title = cleanTitle;
+        if (cleanModel && cleanModel.toLowerCase() !== 'auto') reqBody.model = cleanModel;
+        if (cleanTags.length) reqBody.tags = cleanTags;
+        if (cleanPrompt) reqBody.prompt = [{ text: cleanPrompt }];
+        const res = await ctx.conversationService.call('CreateConversation', reqBody);
+        const conv = res?.conversation || res || {};
+        const cid = String(conv.id || res?.cascadeId || res?.conversationId || '').trim();
+        if (VALID_CASCADE_RE.test(cid)) {
+          const boundProjectId = String(conv.metadata?.projectId || cleanProjectId || '').trim();
+          return {
+            ok: true,
+            cascadeId: cid,
+            projectId: boundProjectId,
+            folderUri: uri,
+            title: cleanTitle,
+            model: cleanModel,
+            sent: Boolean(cleanPrompt),
+            via: 'conversationService',
+            host: win.sshHost || '',
+            targetId: win.targetId
+          };
+        }
+      } catch {}
+    }
+
     const payload = {
-      projectId: String(projectId || '').trim(),
+      projectId: cleanProjectId,
       folderUri: uri,
-      title: String(title || '').trim(),
-      model: String(model || '').trim(),
-      prompt: String(prompt || '').trim()
+      title: cleanTitle,
+      model: cleanModel,
+      prompt: cleanPrompt
     };
     const result = await ctx.hubWindows.evalIn(
       win.targetId,
@@ -1001,7 +1050,42 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
       }
       const folderUri = pathToFileURL(workspaceDir).href;
 
+      let projectId = petState.petProjectId;
+      if (!projectId) {
+        try {
+          const proj = await createProject({
+            name: profile?.name || petState.name || 'Antigravity Pet',
+            folderUri,
+            targetId: localWin.targetId,
+            internal: true
+          });
+          if (proj?.projectId) {
+            projectId = proj.projectId;
+            petState.petProjectId = projectId;
+            persistPetState();
+          }
+        } catch {}
+      }
+
       let dispatched = false;
+      if (cascadeId && VALID_CASCADE_RE.test(cascadeId)) {
+        let detachedFromProject = false;
+        if (projectId && typeof ctx.conversationService?.call === 'function' && ctx.conversationService.available?.() !== false) {
+          try {
+            const convInfo = await ctx.conversationService.call('GetConversation', { conversationId: cascadeId }, { timeoutMs: 5000 });
+            const convObj = convInfo?.conversation || convInfo || {};
+            const boundPid = String(convObj?.metadata?.projectId || '').trim();
+            if (!boundPid || boundPid === 'outside-of-project' || boundPid !== projectId) {
+              detachedFromProject = true;
+            }
+          } catch {}
+        }
+        if (detachedFromProject) {
+          cascadeId = '';
+          petState.petCascadeId = '';
+          persistPetState();
+        }
+      }
       if (cascadeId && VALID_CASCADE_RE.test(cascadeId)) {
         try {
           const prevTraj = await readConversation({ cascadeId, limit: 8, targetId: localWin.targetId }).catch(() => null);
@@ -1022,7 +1106,6 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
       }
 
       if (!dispatched) {
-        let projectId = petState.petProjectId;
         try {
           const proj = await createProject({
             id: projectId || undefined,
@@ -1041,6 +1124,7 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
           title: profile?.name || petState.name || 'Desktop Pet',
           model: chosenModel,
           prompt: cleanText,
+          tags: ['pet-bot'],
           targetId: localWin.targetId,
           internal: true
         });

@@ -1397,3 +1397,109 @@ test('end-to-end live integration: service + bridge-server + workspace-init + pa
     tmp.clean();
   }
 });
+
+test('createConversation prefers official ConversationService for project binding and repairs detached pet conversations', async () => {
+  const tmp = makeTempDir('agy-pet-bind-');
+  try {
+    const bus = createHookBus();
+    const settingsStore = {
+      data: { petBotEnabled: true, petVisible: true, petAllowAllOps: true, petModel: 'flash' },
+      get() { return { ...this.data }; },
+      set(patch) { Object.assign(this.data, patch); return this.get(); }
+    };
+    // Seed a detached petCascadeId (simulating older startCascade conversation with empty metadata.projectId)
+    writeFileSync(join(tmp.dir, 'pet-state.json'), JSON.stringify({
+      petCascadeId: 'detached-old-cid',
+      petProjectId: 'proj-pet-bound',
+      workspaceDir: join(tmp.dir, 'pet-workspace')
+    }), 'utf8');
+
+    const csCalls = [];
+    const evalCalls = [];
+    const hubWindows = {
+      list() {
+        return [
+          { targetId: 'win-local', sshHost: '', sshKind: '', origin: 'http://127.0.0.1:9222' },
+          { targetId: 'win-ssh', sshHost: 'gpu-box', sshKind: 'ssh', origin: 'http://127.0.0.1:9222' }
+        ];
+      },
+      async evalIn(targetId, expression) {
+        evalCalls.push({ targetId, expression });
+        if (expression.includes('petListConversations')) {
+          return { ok: true, activeCascadeId: '', projects: [], conversations: [] };
+        }
+        if (expression.includes('petCreateProject')) {
+          return { ok: true, projectId: 'proj-pet-bound', reused: true };
+        }
+        if (expression.includes('petCreateConversation')) {
+          return { ok: true, cascadeId: 'ssh-conv-1', projectId: 'proj-remote', sent: true };
+        }
+        if (expression.includes('petReadTrajectory')) {
+          return { ok: true, cascadeId: 'bound-new-cid', totalSteps: 2, running: false, waiting: false, finalReply: 'Bound reply!', messages: [] };
+        }
+        return { ok: true };
+      }
+    };
+
+    const conversationService = {
+      available: () => true,
+      async call(method, body) {
+        csCalls.push({ method, body });
+        if (method === 'GetConversation') {
+          return { conversation: { id: body.conversationId, metadata: { projectId: '' } } };
+        }
+        if (method === 'CreateConversation') {
+          return {
+            conversation: {
+              id: 'bound-new-cid',
+              metadata: { projectId: body.projectId || '', tags: body.tags || [] },
+              annotations: { title: body.title || '' }
+            }
+          };
+        }
+        throw new Error(`unexpected method ${method}`);
+      }
+    };
+
+    const controller = await registerModule(bus, {
+      dataDir: tmp.dir,
+      pluginRoot: REPO_ROOT,
+      settings: settingsStore,
+      hubWindows,
+      conversationService
+    });
+
+    try {
+      // 1. handlePetChat detects detached-old-cid has empty projectId and recreates via ConversationService with projectId bound
+      const chatRes = await controller.handlePetChat({ text: 'Check project binding' });
+      assert.equal(chatRes.ok, true);
+      assert.equal(chatRes.cascadeId, 'bound-new-cid');
+
+      const getCall = csCalls.find(c => c.method === 'GetConversation');
+      assert.equal(getCall?.body?.conversationId, 'detached-old-cid');
+      const createCall = csCalls.find(c => c.method === 'CreateConversation');
+      assert.equal(createCall?.body?.projectId, 'proj-pet-bound');
+      assert.deepEqual(createCall?.body?.tags, ['pet-bot']);
+      assert.deepEqual(createCall?.body?.prompt, [{ text: 'Check project binding' }]);
+      assert.equal(evalCalls.some(c => c.expression.includes('petSendMessage')), false);
+      assert.equal(evalCalls.some(c => c.targetId === 'win-local' && c.expression.includes('petCreateConversation')), false);
+
+      // 2. Remote SSH window still routes through hubWindows.evalIn (not local ConversationService)
+      const beforeCsCount = csCalls.length;
+      const sshRes = await controller.createConversation({
+        host: 'gpu-box',
+        projectId: 'proj-remote',
+        title: 'Remote task',
+        prompt: 'Run train'
+      });
+      assert.equal(sshRes.ok, true);
+      assert.equal(sshRes.cascadeId, 'ssh-conv-1');
+      assert.equal(csCalls.length, beforeCsCount);
+      assert.ok(evalCalls.some(c => c.targetId === 'win-ssh' && c.expression.includes('petCreateConversation')));
+    } finally {
+      await controller.dispose();
+    }
+  } finally {
+    tmp.clean();
+  }
+});
