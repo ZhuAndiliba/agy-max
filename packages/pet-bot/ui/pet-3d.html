@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Antigravity 3D Pet</title>
+  <link rel="stylesheet" href="/assets/shared.css">
+</head>
+<body class="pet-overlay-page">
+  <div class="pet-stage" id="pet-stage">
+    <canvas id="pet-canvas" aria-label="3D Desktop Companion Pet"></canvas>
+
+    <div class="pet-speech-bubble" id="pet-speech-bubble" role="status" aria-live="polite">
+      <div class="pet-speech-meta">
+        <span id="pet-speech-name">星灵小助</span>
+        <span id="pet-speech-mood">休息中</span>
+      </div>
+      <div class="pet-speech-text" id="pet-speech-text"></div>
+    </div>
+
+    <div class="pet-preview-bar" id="pet-preview-bar" aria-label="Preview controls">
+      <span class="pet-preview-label">3D 预览</span>
+      <button type="button" class="pet-btn" data-preview-state="idle">idle</button>
+      <button type="button" class="pet-btn" data-preview-state="working">working</button>
+      <button type="button" class="pet-btn" data-preview-state="thinking">thinking</button>
+      <button type="button" class="pet-btn" data-preview-state="waiting">waiting</button>
+      <button type="button" class="pet-btn" data-preview-state="alert">alert</button>
+      <button type="button" class="pet-btn" data-preview-state="happy">happy</button>
+      <button type="button" class="pet-btn" id="preview-bubble-btn">气泡</button>
+      <button type="button" class="pet-btn" id="preview-theme-btn">主题</button>
+    </div>
+
+    <div class="pet-context-menu" id="pet-context-menu" role="menu" aria-label="宠物菜单">
+      <button type="button" class="pet-context-item" role="menuitem" data-action="open_chat">
+        <span class="pet-context-item-icon">&#9993;</span>
+        <span>打开独立对话框</span>
+      </button>
+      <button type="button" class="pet-context-item" role="menuitem" data-action="hide_pet">
+        <span class="pet-context-item-icon">&#9676;</span>
+        <span>隐藏 3D 宠物</span>
+      </button>
+      <div class="pet-context-divider"></div>
+      <button type="button" class="pet-context-item" role="menuitem" data-action="toggle_notify" id="ctx-toggle-notify">
+        <span class="pet-context-item-icon">&#9834;</span>
+        <span id="ctx-toggle-notify-label">暂停通知</span>
+      </button>
+      <button type="button" class="pet-context-item" role="menuitem" data-action="open_workspace">
+        <span class="pet-context-item-icon">&#9783;</span>
+        <span>打开宠物项目目录</span>
+      </button>
+    </div>
+
+    <div class="pet-toast" id="pet-toast" role="status" aria-live="polite"></div>
+  </div>
+
+  <script src="/assets/pet-3d.js" defer></script>
+</body>
+</html>
