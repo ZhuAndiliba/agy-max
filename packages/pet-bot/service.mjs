@@ -8,6 +8,7 @@ const MODULE_ID = 'pet-bot';
 const POLL_INTERVAL_MS = 5000;
 const MAX_NOTIFICATIONS = 30;
 const VALID_MOODS = new Set(['idle', 'working', 'thinking', 'waiting', 'alert', 'happy']);
+const VALID_SEVERITIES = new Set(['info', 'success', 'warn', 'waiting', 'alert', 'error']);
 const VALID_CASCADE_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/;
 const WINDOWS_REPLACE_ERRORS = new Set(['EPERM', 'EACCES', 'EBUSY']);
 
@@ -267,6 +268,7 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
         anim: petState.anim,
         bubble: petState.bubble,
         busy: Boolean(petState.busy),
+        shellConnected: Boolean(bridge?.isShellConnected?.()),
         workspaceDir,
         petCascadeId: petState.petCascadeId || '',
         settings,
@@ -278,7 +280,7 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
       windows: lastWindowsSnapshot.windows,
       availableHosts: lastWindowsSnapshot.availableHosts,
       windowSummary: lastWindowsSnapshot.summary,
-      notifications: [...notifications],
+      notifications: notifications.filter(entry => !entry.dismissed),
       chat: readChatSafe(50)
     };
   }
@@ -343,6 +345,14 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
     const body = String(payload.body || '').trim().slice(0, 500);
     if (!title && !body) throw httpError('通知内容不能为空', 400);
 
+    const rawSev = String(payload.severity || '').trim().toLowerCase();
+    const severity = rawSev === 'warning' ? 'warn' : (VALID_SEVERITIES.has(rawSev) ? rawSev : 'info');
+    const defaultMood = (severity === 'error' || severity === 'alert')
+      ? 'alert'
+      : (severity === 'warn' || severity === 'waiting')
+        ? 'waiting'
+        : 'happy';
+
     const entry = {
       id: randomUUID(),
       title,
@@ -350,9 +360,10 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
       host: typeof payload.host === 'string' ? payload.host.trim() : '',
       targetId: typeof payload.targetId === 'string' ? payload.targetId.trim() : '',
       cascadeId: typeof payload.cascadeId === 'string' ? payload.cascadeId.trim() : '',
-      severity: ['info', 'success', 'warn', 'error'].includes(payload.severity) ? payload.severity : 'info',
+      severity,
       actions: Array.isArray(payload.actions) ? payload.actions.slice(0, 4) : [],
-      mood: normalizeMood(payload.mood || (payload.severity === 'error' ? 'alert' : payload.severity === 'warn' ? 'waiting' : 'happy'), petState.mood),
+      mood: normalizeMood(payload.mood || defaultMood, petState.mood),
+      dismissed: false,
       ts: Date.now()
     };
 
@@ -497,9 +508,11 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
       return {
         targetId: win.targetId,
         host,
+        title: host || '本机',
         label: host || '本机',
         kind,
         open: true,
+        connected: true,
         email: convData.email || metaByHost.get(host)?.email || '',
         activeCascadeId: convData.activeCascadeId || '',
         counts,
@@ -517,10 +530,12 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
       const isOpen = openHostSet.has(host);
       availableHosts.push({
         host,
+        title: host,
         label: host,
         kind,
         detail: meta.detail || '',
         open: isOpen,
+        connected: isOpen,
         pinned: Boolean(meta.pinned),
         ...(meta.colab ? { colab: meta.colab } : {}),
         ...(meta.wsl ? { wsl: meta.wsl } : {})
@@ -529,9 +544,11 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
         queried.push({
           targetId: '',
           host,
+          title: host,
           label: host,
           kind,
           open: false,
+          connected: false,
           detail: meta.detail || '',
           email: '',
           activeCascadeId: '',
@@ -1031,40 +1048,62 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
     if (!action) throw httpError('缺少命令 action', 400);
     const ts = Date.now();
     const payload = { ...body, action, ts };
+    const shellConnected = Boolean(bridge?.isShellConnected?.());
 
     if (action === 'show_pet') {
       updateVisibility(true);
-      return { ok: true, action, visible: true };
+      return { ok: true, action, visible: true, shellConnected };
     }
     if (action === 'hide_pet') {
       updateVisibility(false);
-      return { ok: true, action, visible: false };
+      return { ok: true, action, visible: false, shellConnected };
     }
     if (action === 'toggle_pet') {
       const next = !petState.visible;
       updateVisibility(next);
-      return { ok: true, action, visible: next };
+      return { ok: true, action, visible: next, shellConnected };
     }
-    if (action === 'toggle_notify_mute') {
+    if (action === 'pause_notify' || action === 'resume_notify' || action === 'toggle_notify_mute') {
       const cur = getSettings().petNotifyMode || 'card';
-      const nextMode = cur === 'off' ? (lastNotifyModeBeforeMute || 'card') : 'off';
+      let wantMuted;
+      if (action === 'pause_notify') wantMuted = true;
+      else if (action === 'resume_notify') wantMuted = false;
+      else if (typeof body.muted === 'boolean') wantMuted = body.muted;
+      else wantMuted = cur !== 'off';
       if (cur !== 'off') lastNotifyModeBeforeMute = cur;
+      const nextMode = wantMuted ? 'off' : (lastNotifyModeBeforeMute || 'card');
       if (ctx.settings?.set) ctx.settings.set({ petNotifyMode: nextMode });
       broadcast('command', { action, petNotifyMode: nextMode, muted: nextMode === 'off', ts });
       broadcast('state', buildStatePayload());
-      return { ok: true, action, petNotifyMode: nextMode, muted: nextMode === 'off' };
+      return { ok: true, action, petNotifyMode: nextMode, muted: nextMode === 'off', shellConnected };
+    }
+    if (action === 'dismiss_notify' || action === 'clear_notify') {
+      const targetId = typeof body.id === 'string' ? body.id.trim() : '';
+      const dismissAll = action === 'clear_notify' || !targetId || Number(body.remaining) === 0;
+      let dismissedCount = 0;
+      for (const entry of notifications) {
+        if (entry.dismissed) continue;
+        if (dismissAll || entry.id === targetId) {
+          entry.dismissed = true;
+          dismissedCount++;
+        }
+      }
+      const remaining = notifications.filter(entry => !entry.dismissed).length;
+      broadcast('command', { ...payload, dismissedCount, remaining });
+      broadcast('state', buildStatePayload());
+      return { ok: true, action, dismissedCount, remaining, shellConnected };
     }
     if (action === 'open_workspace') {
       const revealed = await revealWorkspaceFolder();
-      return { ok: true, action, workspaceDir: petState.workspaceDir, revealed };
+      return { ok: true, action, workspaceDir: petState.workspaceDir, revealed, shellConnected };
     }
     if (action === 'activate_app') {
       const activated = await activateAppFn({ platform });
-      return { ok: true, action, activated };
+      return { ok: true, action, activated, shellConnected };
     }
 
     broadcast('command', payload);
-    return { ok: true, action, deliveredTo: bridge?.clientCount?.() || 0 };
+    return { ok: true, action, deliveredTo: bridge?.clientCount?.() || 0, shellConnected };
   }
 
   function applySettings(nextSettings) {
@@ -1187,7 +1226,8 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
       busy: Boolean(petState.busy),
       notifyMode: s.petNotifyMode || 'card',
       petCascadeId: petState.petCascadeId || '',
-      sseClients: bridge?.clientCount?.() || 0
+      sseClients: bridge?.clientCount?.() || 0,
+      shellConnected: Boolean(bridge?.isShellConnected?.())
     };
   }
 

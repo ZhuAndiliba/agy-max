@@ -333,13 +333,16 @@ test('bridge-server enforces loopback binding, 32-byte token, 0o600 bridge file,
       const queryRes = await fetch(`${bridge.url}/api/state?token=${bridge.token}`);
       assert.equal(queryRes.status, 200);
 
-      // Static HTML routes
+      // Static HTML routes (CSP allows Tauri v2 IPC and disallows inline scripts)
       for (const route of ['/pet', '/chat', '/notify']) {
         const res = await fetch(`${bridge.url}${route}`);
         assert.equal(res.status, 200);
         assert.match(res.headers.get('content-type') || '', /text\/html/);
         assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
-        assert.ok(res.headers.get('content-security-policy'));
+        const csp = res.headers.get('content-security-policy') || '';
+        assert.match(csp, /script-src 'self'(?:;|$)/);
+        assert.equal(csp.includes("script-src 'self' 'unsafe-inline'"), false);
+        assert.match(csp, /connect-src 'self' ipc: http:\/\/ipc\.localhost/);
       }
 
       // Static valid assets
@@ -574,19 +577,42 @@ test('pet-bot service wires all HTTP endpoints, multi-window orchestration, WATC
     };
 
     try {
-      // 1. GET /api/windows combines local, SSH, WSL, and Colab
+      // 1. GET /api/windows combines local, SSH, WSL, and Colab with connected + title fields
       const winRes = await api('/api/windows');
       assert.equal(winRes.status, 200);
       assert.equal(winRes.json.ok, true);
-      const kinds = new Map(winRes.json.windows.map(w => [w.host || 'local', w.kind]));
-      assert.equal(kinds.get('local'), 'local');
-      assert.equal(kinds.get('gpu-box'), 'ssh');
-      assert.equal(kinds.get('ubuntu-wsl'), 'wsl');
-      assert.equal(kinds.get('colab-t4'), 'colab');
+      const byHost = new Map(winRes.json.windows.map(w => [w.host || 'local', w]));
+      assert.equal(byHost.get('local').kind, 'local');
+      assert.equal(byHost.get('local').connected, true);
+      assert.equal(byHost.get('local').title, '本机');
+      assert.equal(byHost.get('gpu-box').kind, 'ssh');
+      assert.equal(byHost.get('gpu-box').connected, true);
+      assert.equal(byHost.get('gpu-box').title, 'gpu-box');
+      assert.equal(byHost.get('ubuntu-wsl').kind, 'wsl');
+      assert.equal(byHost.get('ubuntu-wsl').open, false);
+      assert.equal(byHost.get('ubuntu-wsl').connected, false);
+      assert.equal(byHost.get('ubuntu-wsl').title, 'ubuntu-wsl');
+      assert.equal(byHost.get('colab-t4').kind, 'colab');
+      assert.equal(byHost.get('colab-t4').connected, false);
+      assert.equal(byHost.get('colab-t4').title, 'colab-t4');
 
-      // 2. SSE stream receives chat + emote + notify + command
+      // 2. Plain browser SSE stream keeps shellConnected=false; shell SSE (?client=shell / X-Pet-Shell: 1) sets shellConnected=true
       const sse = await openSseStream(`${url}/api/events?token=${token}`);
-      await sse.waitFor(e => e.event === 'state');
+      const initSse = await sse.waitFor(e => e.event === 'state');
+      assert.equal(initSse.data.pet.shellConnected, false);
+      assert.equal(controller.getStatus().shellConnected, false);
+      assert.equal(controller.bridge.shellClientCount(), 0);
+
+      const shellSse = await openSseStream(`${url}/api/events?token=${token}&client=shell`, { 'X-Pet-Shell': '1' });
+      await shellSse.waitFor(e => e.event === 'state');
+      assert.equal(controller.bridge.shellClientCount(), 1);
+      assert.equal(controller.getStatus().shellConnected, true);
+      const shellCmdCheck = await api('/api/shell/command', { method: 'POST', body: { action: 'open_chat' } });
+      assert.equal(shellCmdCheck.json.shellConnected, true);
+      shellSse.close();
+      await new Promise(r => setTimeout(r, 40));
+      assert.equal(controller.bridge.shellClientCount(), 0);
+      assert.equal(controller.getStatus().shellConnected, false);
 
       // 3. POST /api/pet/chat creates project & pet conversation on first chat, persists pet-state.json
       const chat1 = await api('/api/pet/chat', { method: 'POST', body: { text: 'Hi Mochi' } });
@@ -634,10 +660,53 @@ test('pet-bot service wires all HTTP endpoints, multi-window orchestration, WATC
       const laterDone = await api('/api/pet/later', { method: 'POST', body: { action: 'done', id: laterAdd.json.id } });
       assert.equal(laterDone.json.found, true);
 
-      // 7. Notification modes: card -> SSE, system -> sendSystemNotification, off -> muted
-      const notifyCard = await api('/api/pet/notify', { method: 'POST', body: { title: 'Card alert', body: 'Ready', severity: 'info' } });
+      // 7. Notification modes + severity ('waiting'/'alert') + pause/resume/toggle_notify_mute + dismiss_notify/clear_notify
+      const notifyCard = await api('/api/pet/notify', { method: 'POST', body: { title: 'Card alert', body: 'Ready', severity: 'waiting' } });
       assert.equal(notifyCard.json.ok, true);
+      assert.equal(notifyCard.json.notification.severity, 'waiting');
+      assert.equal(notifyCard.json.notification.mood, 'waiting');
       assert.equal(sysNotifies.length, 0);
+
+      const notifyAlert = await api('/api/pet/notify', { method: 'POST', body: { title: 'Alert card', body: 'Oops', severity: 'alert' } });
+      assert.equal(notifyAlert.json.notification.severity, 'alert');
+      assert.equal(notifyAlert.json.notification.mood, 'alert');
+
+      // Dismiss single notification -> excluded from subsequent GET /api/state (no zombie resurrection)
+      const dismissOne = await api('/api/shell/command', {
+        method: 'POST',
+        body: { action: 'dismiss_notify', id: notifyCard.json.notification.id, remaining: 1 }
+      });
+      assert.equal(dismissOne.status, 200);
+      assert.equal(dismissOne.json.dismissedCount, 1);
+      assert.equal(dismissOne.json.remaining, 1);
+      const stateAfterDismiss = await api('/api/state');
+      assert.equal(stateAfterDismiss.json.notifications.some(n => n.id === notifyCard.json.notification.id), false);
+      assert.equal(stateAfterDismiss.json.notifications.some(n => n.id === notifyAlert.json.notification.id), true);
+
+      // clear_notify dismisses all remaining active notifications
+      const clearRes = await api('/api/shell/command', { method: 'POST', body: { action: 'clear_notify' } });
+      assert.equal(clearRes.json.remaining, 0);
+      assert.equal((await api('/api/state')).json.notifications.length, 0);
+
+      // pause_notify & resume_notify & explicit muted on toggle_notify_mute
+      const pauseRes = await api('/api/shell/command', { method: 'POST', body: { action: 'pause_notify' } });
+      assert.equal(pauseRes.json.muted, true);
+      assert.equal(settingsStore.get().petNotifyMode, 'off');
+      const whilePaused = await api('/api/pet/notify', { method: 'POST', body: { title: 'Paused', body: 'Skip' } });
+      assert.equal(whilePaused.json.muted, true);
+
+      // Explicit muted:true stays muted (no accidental unmute flip)
+      const explicitMute = await api('/api/shell/command', { method: 'POST', body: { action: 'toggle_notify_mute', muted: true } });
+      assert.equal(explicitMute.json.muted, true);
+      assert.equal(settingsStore.get().petNotifyMode, 'off');
+
+      const resumeRes = await api('/api/shell/command', { method: 'POST', body: { action: 'resume_notify' } });
+      assert.equal(resumeRes.json.muted, false);
+      assert.equal(settingsStore.get().petNotifyMode, 'card');
+
+      const explicitUnmute = await api('/api/shell/command', { method: 'POST', body: { action: 'toggle_notify_mute', muted: false } });
+      assert.equal(explicitUnmute.json.muted, false);
+      assert.equal(settingsStore.get().petNotifyMode, 'card');
 
       settingsStore.set({ petNotifyMode: 'system' });
       const notifySys = await api('/api/pet/notify', { method: 'POST', body: { title: 'Sys alert', body: 'Done' } });
@@ -1026,13 +1095,16 @@ test('pet-bot.js client script renders Settings card, wires actions, and dispose
   assert.equal(typeof ctx.__agyCreatePetBot, 'function');
   const rpcCalls = [];
   const openedUrls = [];
+  let mockShellConnected = false;
   const inst = ctx.__agyCreatePetBot({
     window: { open: url => openedUrls.push(url) },
     request: async (method, payload) => {
       rpcCalls.push({ method, payload });
-      if (method === 'petBot.openChat') return { ok: true, chatUrl: 'http://127.0.0.1:9999/chat?token=abc', sseClients: 0 };
+      if (method === 'petBot.openChat') {
+        return { ok: true, chatUrl: 'http://127.0.0.1:9999/chat?token=abc', sseClients: 2, shellConnected: mockShellConnected };
+      }
       if (method === 'petBot.toggleVisibility') return { ok: true, visible: false };
-      return { ok: true, running: true, url: 'http://127.0.0.1:9999', chatUrl: 'http://127.0.0.1:9999/chat?token=abc' };
+      return { ok: true, running: true, url: 'http://127.0.0.1:9999', chatUrl: 'http://127.0.0.1:9999/chat?token=abc', shellConnected: mockShellConnected };
     },
     options: () => ({ ...DEFAULT_SETTINGS, petBotEnabled: true }),
     change: async () => {},
@@ -1055,9 +1127,17 @@ test('pet-bot.js client script renders Settings card, wires actions, and dispose
   assert.ok(tree);
   assert.equal(tree.title, '3D 桌面伴侣 Bot');
 
-  const chatRes = await inst.openChat();
-  assert.equal(chatRes.ok, true);
+  // Even when browser SSE clients exist (sseClients: 2), shellConnected=false falls back to window.open
+  const chatResBrowser = await inst.openChat();
+  assert.equal(chatResBrowser.ok, true);
+  assert.equal(openedUrls.length, 1);
   assert.equal(openedUrls[0], 'http://127.0.0.1:9999/chat?token=abc');
+
+  // When native desktop shell is connected (shellConnected: true), skip window.open
+  mockShellConnected = true;
+  const chatResShell = await inst.openChat();
+  assert.equal(chatResShell.ok, true);
+  assert.equal(openedUrls.length, 1);
 
   await inst.togglePetVisibility(false);
   assert.ok(rpcCalls.some(c => c.method === 'petBot.toggleVisibility' && c.payload.visible === false));

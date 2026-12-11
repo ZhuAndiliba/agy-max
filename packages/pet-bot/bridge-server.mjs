@@ -24,7 +24,7 @@ const ASSET_CONTENT_TYPES = Object.freeze({
   '.css': 'text/css; charset=utf-8'
 });
 
-const STATIC_CSP = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; font-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
+const STATIC_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost; font-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
 
 const WIN_TOAST_SCRIPT = [
   "$t = [string]$env:AGY_PET_NOTIFY_TITLE;",
@@ -320,8 +320,14 @@ export async function createBridgeServer({
   const resolvedUiDir = resolve(uiDir || DEFAULT_UI_DIR);
   const infoFilePath = bridgeInfoPath || (dataDir ? join(dataDir, 'pet-bridge.json') : '');
   const sseClients = new Set();
+  const shellSseClients = new Set();
   let stopped = false;
   let heartbeatTimer = null;
+
+  function dropSseClient(res) {
+    sseClients.delete(res);
+    shellSseClients.delete(res);
+  }
 
   function sendSse(res, eventName, data) {
     if (res.writableEnded || res.destroyed) return false;
@@ -337,7 +343,7 @@ export async function createBridgeServer({
   function broadcast(eventName, data) {
     for (const res of [...sseClients]) {
       if (!sendSse(res, eventName, data)) {
-        sseClients.delete(res);
+        dropSseClient(res);
         try { res.end(); } catch {}
       }
     }
@@ -422,8 +428,11 @@ export async function createBridgeServer({
         });
         res.write(': connected\n\n');
         sseClients.add(res);
+        const isShellClient = parsedUrl.searchParams.get('client') === 'shell'
+          || String(req.headers['x-pet-shell'] || '').trim() === '1';
+        if (isShellClient) shellSseClients.add(res);
         req.on('close', () => {
-          sseClients.delete(res);
+          dropSseClient(res);
         });
         if (typeof handlers.getState === 'function') {
           try {
@@ -576,13 +585,13 @@ export async function createBridgeServer({
     heartbeatTimer = setInterval(() => {
       for (const res of [...sseClients]) {
         if (res.writableEnded || res.destroyed) {
-          sseClients.delete(res);
+          dropSseClient(res);
           continue;
         }
         try {
           res.write(': heartbeat\n\n');
         } catch {
-          sseClients.delete(res);
+          dropSseClient(res);
           try { res.end(); } catch {}
         }
       }
@@ -601,6 +610,7 @@ export async function createBridgeServer({
       try { res.end(); } catch {}
     }
     sseClients.clear();
+    shellSseClients.clear();
     if (infoFilePath) {
       removeOwnedBridgeFile(infoFilePath, token);
     }
@@ -620,6 +630,8 @@ export async function createBridgeServer({
     server,
     broadcast,
     clientCount: () => sseClients.size,
+    shellClientCount: () => shellSseClients.size,
+    isShellConnected: () => shellSseClients.size > 0,
     close
   };
 }

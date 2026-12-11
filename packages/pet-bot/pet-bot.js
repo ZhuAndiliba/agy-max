@@ -32,7 +32,7 @@
       if (disposed) return { ok: false };
       const res = await requestFn('petBot.openChat');
       if (res && typeof res === 'object') cachedStatus = res;
-      if (res?.chatUrl && !(Number(res.sseClients) > 0) && typeof win?.open === 'function') {
+      if (res?.chatUrl && !res.shellConnected && typeof win?.open === 'function') {
         try { win.open(res.chatUrl, '_blank', 'noopener,noreferrer'); } catch {}
       }
       return res;
