@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -1144,4 +1145,255 @@ test('pet-bot.js client script renders Settings card, wires actions, and dispose
 
   inst.dispose();
   assert.equal(inst.renderSettingsSection({ h }), null);
+});
+
+test('end-to-end live integration: service + bridge-server + workspace-init + pacer + real UI assets + mcp-server + hook-runner', async () => {
+  const tmp = makeTempDir('agy-pet-e2e-');
+  try {
+    const settingsStore = createSettingsStore(tmp.dir);
+    settingsStore.set({ petBotEnabled: true, petVisible: true, petNotifyMode: 'card', petAllowAllOps: true });
+    const bus = createHookBus();
+    const sentMessages = [];
+
+    const hubWindows = {
+      list: () => [
+        { targetId: 'win-e2e-local', sshHost: '', sshKind: '', origin: 'https://127.0.0.1:4100' }
+      ],
+      cdpSend: async () => ({ ok: true }),
+      evalIn: async (_targetId, expression) => {
+        if (expression.includes('petListConversations')) {
+          return {
+            ok: true,
+            activeCascadeId: 'conv-e2e',
+            email: 'e2e@example.com',
+            projects: [{ id: 'proj-e2e', name: 'AgyMax', folderUri: 'file:///repo', kind: 'folder' }],
+            conversations: [
+              {
+                id: 'conv-e2e',
+                cascadeId: 'conv-e2e',
+                title: 'Integrated Verification',
+                projectId: 'proj-e2e',
+                projectName: 'AgyMax',
+                status: 'running',
+                running: true,
+                waiting: false,
+                unread: false,
+                failed: false,
+                idle: false,
+                updatedAtMs: Date.now()
+              }
+            ]
+          };
+        }
+        if (expression.includes('petCreateProject')) return { ok: true, projectId: 'proj-pet-e2e', reused: false };
+        if (expression.includes('petCreateConversation')) return { ok: true, cascadeId: 'pet-conv-e2e', sent: true };
+        if (expression.includes('petSendMessage')) {
+          sentMessages.push(expression);
+          return { ok: true, cascadeId: 'conv-e2e' };
+        }
+        if (expression.includes('petReadTrajectory')) {
+          return {
+            ok: true,
+            cascadeId: 'pet-conv-e2e',
+            totalSteps: 2,
+            running: false,
+            waiting: false,
+            finalReply: 'Real E2E reply from companion!',
+            messages: [
+              { role: 'user', stepIndex: 0, text: 'Hello real pet' },
+              { role: 'assistant', stepIndex: 1, text: 'Real E2E reply from companion!' }
+            ]
+          };
+        }
+        if (expression.includes('activateConversationPane')) return true;
+        return null;
+      }
+    };
+
+    // Use REAL default deps (workspace-init.mjs, pacer.mjs, settings.mjs, bridge-server.mjs, packages/pet-bot/ui/)
+    const controller = await registerModule(bus, {
+      dataDir: tmp.dir,
+      pluginRoot: REPO_ROOT,
+      settings: settingsStore,
+      hubWindows
+    });
+
+    try {
+      const bridgeInfoPath = join(tmp.dir, 'pet-bridge.json');
+      const workspaceDir = join(tmp.dir, 'pet-workspace');
+      assert.equal(existsSync(bridgeInfoPath), true);
+      assert.equal(existsSync(join(workspaceDir, 'BOT.md')), true);
+      assert.equal(existsSync(join(workspaceDir, 'MEMORY.md')), true);
+      assert.equal(existsSync(join(workspaceDir, 'LATER.md')), true);
+      assert.equal(existsSync(join(workspaceDir, 'WATCH.md')), true);
+      assert.equal(existsSync(join(workspaceDir, '.git', 'HEAD')), true);
+
+      const mcpCfg = JSON.parse(readFileSync(join(workspaceDir, '.agents', 'plugins', 'pet', 'mcp_config.json'), 'utf8'));
+      const hooksCfg = JSON.parse(readFileSync(join(workspaceDir, '.agents', 'hooks.json'), 'utf8'));
+      assert.equal(mcpCfg.mcpServers.bridge.command, 'node');
+      assert.equal(hooksCfg['pet-bot'].enabled, true);
+
+      const { url, token } = controller.bridge;
+
+      // 1. Verify real packages/pet-bot/ui/* HTML routes and JS/CSS assets served live
+      for (const [route, marker] of [['/pet', 'pet-canvas'], ['/chat', 'chat-shell'], ['/notify', 'notify-stack']]) {
+        const res = await fetch(`${url}${route}`);
+        assert.equal(res.status, 200, `Expected 200 for ${route}`);
+        assert.match(res.headers.get('content-type') || '', /text\/html/);
+        const html = await res.text();
+        assert.ok(html.includes(marker), `${route} should include ${marker}`);
+      }
+      for (const [asset, mime] of [
+        ['shared.css', /text\/css/],
+        ['pet-3d.js', /text\/javascript/],
+        ['chat.js', /text\/javascript/],
+        ['notify.js', /text\/javascript/]
+      ]) {
+        const res = await fetch(`${url}/assets/${asset}`);
+        assert.equal(res.status, 200, `Expected 200 for /assets/${asset}`);
+        assert.match(res.headers.get('content-type') || '', mime);
+        const text = await res.text();
+        assert.ok(text.length > 500, `/assets/${asset} should serve real UI code`);
+      }
+
+      // 2. Open live SSE stream to verify broadcasts from real MCP and Hook processes
+      const sse = await openSseStream(`${url}/api/events?token=${token}`);
+      try {
+        const initEv = await sse.waitFor(e => e.event === 'state');
+        assert.equal(initEv.data.ok, true);
+
+        // 3. Run REAL mcp-server.mjs child process using exact args generated by workspace-init.mjs
+        const mcpRequests = [
+          { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05' } },
+          { jsonrpc: '2.0', method: 'notifications/initialized' },
+          { jsonrpc: '2.0', id: 2, method: 'tools/list' },
+          { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'windows_list', arguments: {} } },
+          { jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'pet_emote', arguments: { mood: 'working', bubble: 'Live E2E' } } },
+          { jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'pet_notify', arguments: { title: 'E2E Alert', body: 'All wired', host: 'local', severity: 'success' } } },
+          { jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'pet_memory_update', arguments: { action: 'append', section: 'Projects', text: 'Verified live pet-bot E2E' } } },
+          { jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'pet_later_add', arguments: { text: 'Ship pet-bot release', due: '2026-12-12', host: 'local' } } },
+          { jsonrpc: '2.0', id: 8, method: 'tools/call', params: { name: 'conversation_send', arguments: { cascadeId: 'conv-e2e', text: 'Continue E2E' } } }
+        ];
+        const mcpRun = await new Promise((resolveRun, rejectRun) => {
+          const child = spawn(process.execPath, mcpCfg.mcpServers.bridge.args, {
+            stdio: ['pipe', 'pipe', 'pipe'],
+            windowsHide: true
+          });
+          let stdout = '';
+          let stderr = '';
+          child.stdout.setEncoding('utf8');
+          child.stderr.setEncoding('utf8');
+          child.stdout.on('data', d => { stdout += d; });
+          child.stderr.on('data', d => { stderr += d; });
+          child.on('error', rejectRun);
+          child.on('close', code => resolveRun({ code, stdout, stderr }));
+          child.stdin.end(`${mcpRequests.map(r => JSON.stringify(r)).join('\n')}\n`);
+        });
+        assert.equal(mcpRun.code, 0, `mcp-server exited ${mcpRun.code}: ${mcpRun.stderr}`);
+        const mcpReplies = new Map(
+          mcpRun.stdout.trim().split(/\r?\n/).filter(Boolean).map(line => {
+            const msg = JSON.parse(line);
+            return [msg.id, msg];
+          })
+        );
+        assert.equal(mcpReplies.get(1)?.result?.serverInfo?.name, 'pet-bridge');
+        assert.equal(mcpReplies.get(2)?.result?.tools?.length, 11);
+        const winListPayload = JSON.parse(mcpReplies.get(3).result.content[0].text);
+        assert.equal(winListPayload.ok, true);
+        assert.equal(winListPayload.windows[0].conversations[0].cascadeId, 'conv-e2e');
+        assert.equal(mcpReplies.get(4).result.isError, false);
+        assert.equal(mcpReplies.get(5).result.isError, false);
+        assert.equal(mcpReplies.get(6).result.isError, false);
+        assert.equal(mcpReplies.get(7).result.isError, false);
+        assert.equal(mcpReplies.get(8).result.isError, false);
+        assert.ok(sentMessages.some(expr => expr.includes('Continue E2E')));
+
+        // Confirm real SSE & disk side effects from live MCP calls
+        const emoteEv = await sse.waitFor(e => e.event === 'emote' && e.data?.bubble === 'Live E2E');
+        assert.equal(emoteEv.data.mood, 'working');
+        const notifyEv = await sse.waitFor(e => e.event === 'notify' && e.data?.title === 'E2E Alert');
+        assert.equal(notifyEv.data.body, 'All wired');
+        assert.ok(readFileSync(join(workspaceDir, 'MEMORY.md'), 'utf8').includes('Verified live pet-bot E2E'));
+        assert.ok(readFileSync(join(workspaceDir, 'LATER.md'), 'utf8').includes('Ship pet-bot release'));
+
+        // 4. Send real pet chat via bridge HTTP API -> writes chat.jsonl + persists pet-state.json
+        const chatRes = await fetch(`${url}/api/pet/chat`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: 'Hello real pet' })
+        });
+        assert.equal(chatRes.status, 200);
+        const chatJson = await chatRes.json();
+        assert.equal(chatJson.ok, true);
+        assert.equal(chatJson.cascadeId, 'pet-conv-e2e');
+
+        // 5. Run REAL hook-runner.mjs child processes against live bridge-server.mjs
+        const runLiveHook = payload => new Promise((resolveRun, rejectRun) => {
+          const child = spawn(process.execPath, [join(HERE, 'hook-runner.mjs'), bridgeInfoPath, workspaceDir], {
+            stdio: ['pipe', 'pipe', 'pipe'],
+            windowsHide: true
+          });
+          let stdout = '';
+          let stderr = '';
+          child.stdout.setEncoding('utf8');
+          child.stderr.setEncoding('utf8');
+          child.stdout.on('data', d => { stdout += d; });
+          child.stderr.on('data', d => { stderr += d; });
+          child.on('error', rejectRun);
+          child.on('close', code => resolveRun({ code, stdout, stderr, json: stdout.trim() ? JSON.parse(stdout.trim()) : {} }));
+          child.stdin.end(JSON.stringify(payload));
+        });
+
+        const startHook = await runLiveHook({ hookEventName: 'SessionStart' });
+        assert.equal(startHook.code, 0);
+        assert.match(startHook.json.injectSteps[0].systemMessage.systemMessage, /Open LATER items: 1\./);
+
+        const preInvHook = await runLiveHook({ hookEventName: 'PreInvocation', invocationNum: 0 });
+        assert.equal(preInvHook.code, 0);
+        assert.match(preInvHook.json.injectSteps[0].systemMessage.systemMessage, /Integrated Verification/);
+
+        const allowMcpHook = await runLiveHook({ hookEventName: 'PreToolUse', toolCall: { name: 'mcp_pet_bridge_pet_emote', args: { mood: 'happy' } } });
+        assert.equal(allowMcpHook.json.decision, 'allow');
+
+        const blockProtectedWrite = await runLiveHook({
+          hookEventName: 'PreToolUse',
+          toolCall: { name: 'write_file', args: { Path: join(workspaceDir, '.agents', 'hooks.json') } }
+        });
+        assert.deepEqual(blockProtectedWrite.json, {});
+
+        const stopHook = await runLiveHook({
+          hookEventName: 'Stop',
+          conversationId: 'pet-conv-e2e',
+          terminationReason: 'completed',
+          transcriptPath: '',
+          error: ''
+        });
+        assert.equal(stopHook.code, 0);
+        assert.deepEqual(stopHook.json, {});
+
+        const replyEv = await sse.waitFor(e => e.event === 'chat' && e.data?.role === 'assistant');
+        assert.equal(replyEv.data.text, 'Real E2E reply from companion!');
+
+        // 6. Confirm final GET /api/state reflects everything persisted across real modules
+        const finalState = await (await fetch(`${url}/api/state`, { headers: { Authorization: `Bearer ${token}` } })).json();
+        assert.equal(finalState.ok, true);
+        assert.ok(finalState.pet.memory.includes('Verified live pet-bot E2E'));
+        assert.equal(finalState.pet.laterItems.length, 1);
+        assert.ok(finalState.notifications.some(n => n.title === 'E2E Alert'));
+        assert.ok(finalState.chat.some(m => m.role === 'user' && m.text === 'Hello real pet'));
+        assert.ok(finalState.chat.some(m => m.role === 'assistant' && m.text === 'Real E2E reply from companion!'));
+      } finally {
+        sse.close();
+      }
+
+      // 7. Unload cleans up live bridge and deletes pet-bridge.json
+      await bus.unload('pet-bot');
+      assert.equal(controller.bridge, null);
+      assert.equal(existsSync(bridgeInfoPath), false);
+    } finally {
+      await controller.dispose();
+    }
+  } finally {
+    tmp.clean();
+  }
 });

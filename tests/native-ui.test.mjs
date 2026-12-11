@@ -117,7 +117,7 @@ test('already-loaded injection initializes with only the 5 default modules and d
   assert.equal(p.context.__agyPowertools.status.healthy, true);
   assert.equal(panelEnv.activeModuleCount(), 5);
   for (const coreId of ['telemetry', 'chat-flow', 'workspace-nav', 'i18n', 'memory-guard']) assert.equal(panelEnv.hasModule(coreId), true);
-  for (const optId of ['optics', 'live-burn', 'accounts', 'proxy', 'ssh-remote']) assert.equal(panelEnv.hasModule(optId), false);
+  for (const optId of ['optics', 'live-burn', 'pet-bot', 'accounts', 'proxy', 'ssh-remote']) assert.equal(panelEnv.hasModule(optId), false);
   assert.equal(p.document.documentElement.hasAttribute('data-agy-keep-outline'), true);
   p.context.__agyPowertools.dispose();
   assert.equal(p.context.__agyPowertools, undefined);

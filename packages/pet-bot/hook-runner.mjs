@@ -276,15 +276,24 @@ export async function handleHookPayload(
         return {};
       }
       const boundedTimeout = Math.min(Math.max(50, Number(timeoutMs) || HOOK_HTTP_TIMEOUT_MS), 1500);
-      const headers = { Accept: 'application/json' };
+      const headers = { Accept: 'application/json', Connection: 'close' };
       if (bridge.token) headers.Authorization = `Bearer ${bridge.token}`;
-      const res = await fetcher(`${bridge.url}/api/windows`, {
-        method: 'GET',
-        headers,
-        signal: AbortSignal.timeout(boundedTimeout)
-      });
-      if (!res?.ok) return {};
-      const data = await res.json();
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(new Error('Hook request timed out')), boundedTimeout);
+      timer.unref?.();
+      let res;
+      let data;
+      try {
+        res = await fetcher(`${bridge.url}/api/windows`, {
+          method: 'GET',
+          headers,
+          signal: controller.signal
+        });
+        if (!res?.ok) return {};
+        data = await res.json();
+      } finally {
+        clearTimeout(timer);
+      }
       const summary = buildWindowsSummaryText(data, currentNow);
       return {
         injectSteps: [
@@ -325,7 +334,8 @@ export async function handleHookPayload(
         const boundedTimeout = Math.min(Math.max(50, Number(timeoutMs) || HOOK_HTTP_TIMEOUT_MS), 1500);
         const headers = {
           'Content-Type': 'application/json',
-          Accept: 'application/json'
+          Accept: 'application/json',
+          Connection: 'close'
         };
         if (bridge.token) headers.Authorization = `Bearer ${bridge.token}`;
         const body = {
@@ -334,15 +344,20 @@ export async function handleHookPayload(
           transcriptPath: String(safePayload.transcriptPath || ''),
           error: String(safePayload.error || '')
         };
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(new Error('Stop hook timed out')), boundedTimeout);
+        timer.unref?.();
         try {
           await fetcher(`${bridge.url}/api/pet/hook/stop`, {
             method: 'POST',
             headers,
             body: JSON.stringify(body),
-            signal: AbortSignal.timeout(boundedTimeout)
+            signal: controller.signal
           });
         } catch {
           // Always fail open on Stop hook HTTP failures.
+        } finally {
+          clearTimeout(timer);
         }
       }
       return {};

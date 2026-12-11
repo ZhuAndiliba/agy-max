@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import { createHookBus } from './hook-bus.mjs';
 import { ALL_MODULE_IDS, DEFAULT_MODULE_IDS, MODULE_CATALOG, OPTIONAL_MODULE_IDS, coreRangeSatisfied, detectLegacyUsedOptionalModules } from './catalog.mjs';
 
-test('core catalog partitions 9 modules into 6 default and 3 optional without overlapping settings keys', async () => {
-  assert.equal(ALL_MODULE_IDS.length, 9);
+test('core catalog partitions 10 modules into 6 default and 4 optional without overlapping settings keys', async () => {
+  assert.equal(ALL_MODULE_IDS.length, 10);
   assert.deepEqual(DEFAULT_MODULE_IDS, ['telemetry', 'chat-flow', 'workspace-nav', 'i18n', 'memory-guard', 'ssh-remote']);
-  assert.deepEqual(OPTIONAL_MODULE_IDS, ['optics', 'live-burn', 'proxy']);
+  assert.deepEqual(OPTIONAL_MODULE_IDS, ['optics', 'live-burn', 'pet-bot', 'proxy']);
   const seenKeys = new Set();
   for (const meta of MODULE_CATALOG) {
     const schema = await import(`../${meta.id}/settings.mjs`);

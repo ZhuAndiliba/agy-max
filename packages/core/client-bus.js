@@ -1,7 +1,7 @@
 (() => {
   const initialIds = Array.isArray(globalThis.__agyInstalledModules)
     ? globalThis.__agyInstalledModules
-    : ['telemetry', 'chat-flow', 'workspace-nav', 'i18n', 'memory-guard', 'optics', 'live-burn', 'proxy', 'ssh-remote'];
+    : ['telemetry', 'chat-flow', 'workspace-nav', 'i18n', 'memory-guard', 'optics', 'live-burn', 'pet-bot', 'proxy', 'ssh-remote'];
   let activeSet = new Set(initialIds);
   const tabs = new Map();
   const settingsGroups = new Map();

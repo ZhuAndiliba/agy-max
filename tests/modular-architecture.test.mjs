@@ -42,7 +42,7 @@ test('fresh install pre-installs only the 4 core modules and excludes optional m
     });
 
     assert.deepEqual(registry.activeIds(), DEFAULT_MODULE_IDS);
-    for (const optId of ['optics', 'live-burn', 'proxy']) {
+    for (const optId of ['optics', 'live-burn', 'pet-bot', 'proxy']) {
       assert.equal(registry.isActive(optId), false);
       assert.equal(existsSync(join(s.dataDir, 'modules', optId)), false);
     }
@@ -54,6 +54,7 @@ test('fresh install pre-installs only the 4 core modules and excludes optional m
     });
     assert.equal(leanSrc.includes('function createOptics'), false);
     assert.equal(leanSrc.includes('client script live-burn.js failed'), false);
+    assert.equal(leanSrc.includes('client script pet-bot.js failed'), false);
     assert.equal(leanSrc.includes('globalThis.__agyCreateSshProjects ='), true);
     assert.equal(leanSrc.includes('function installSshCommandPaste'), true);
     assert.equal(leanSrc.includes('__agyInlineImages'), true);
@@ -411,7 +412,7 @@ test('all unpacked module bundles load service.mjs cleanly outside repo tree wit
       defaultSettings: DEFAULT_SETTINGS,
       version: PKG_VERSION
     });
-    for (const optId of ['optics', 'live-burn', 'proxy']) {
+    for (const optId of ['optics', 'live-burn', 'pet-bot', 'proxy']) {
       await registry.installModule(optId, { preferSeed: true });
     }
     const bus = createHookBus();
@@ -725,13 +726,14 @@ test('coreRange is enforced at install and load time', async () => {
     }
     await makeRegistry(s, { version: '1.4.10' }).installModule('workspace-nav', { preferSeed: true });
 
-    // memory-guard passes isBusy and onResourcesSampled to lib/memory-booster.mjs, and live-burn targets 1.5.0+.
+    // memory-guard passes isBusy and onResourcesSampled to lib/memory-booster.mjs; live-burn and pet-bot target 1.5.0+.
     const v1410Core = makeRegistry(s, { version: '1.4.10' });
-    for (const id of ['memory-guard', 'live-burn']) {
+    for (const id of ['memory-guard', 'live-burn', 'pet-bot']) {
       await assert.rejects(() => v1410Core.installModule(id, { preferSeed: true }), /核心版本 >=1\.5\.0/);
     }
     await makeRegistry(s, { version: '1.5.0' }).installModule('memory-guard', { preferSeed: true });
     await makeRegistry(s, { version: '1.5.0' }).installModule('live-burn', { preferSeed: true });
+    await makeRegistry(s, { version: '1.5.0' }).installModule('pet-bot', { preferSeed: true });
   } finally {
     s.clean();
   }
@@ -1141,6 +1143,130 @@ test('live-burn optional pack injects zero bytes when uninstalled, changes build
     assert.equal(settingsStore.get().liveBurnMode, 'rolling');
     assert.equal(settingsStore.get().liveBurnMicroDecimals, true);
     assert.equal(settingsStore.get().liveBurnBackgroundSync, true);
+  } finally {
+    s.clean();
+  }
+});
+
+test('pet-bot optional pack bundles ui/* and all runtime scripts (excluding *.test.mjs), injects zero bytes when uninstalled, cleans global factory on uninstall, and restores/purges data', async () => {
+  buildAllModuleSeeds(REPO_ROOT);
+  const s = makeSandbox();
+  try {
+    const settingsStore = createSettingsStore(s.dataDir);
+    const registry = makeRegistry(s, { settingsStore });
+
+    assert.equal(registry.isActive('pet-bot'), false);
+    assert.equal(existsSync(join(s.dataDir, 'modules', 'pet-bot')), false);
+    const leanSrc = nativeSource('https://127.0.0.1:5000', [], {
+      activeModules: registry.activeIds(),
+      modulesCatalog: registry.listModules(),
+      resolveModuleDir: id => registry.moduleDir(id)
+    });
+    assert.equal(leanSrc.includes('client script pet-bot.js failed'), false);
+    const leanHash = leanSrc.match(/__agyNativeBuildHash="([0-9a-f]+)"/)?.[1];
+    assert.ok(leanHash);
+
+    const resInstall = await registry.installModule('pet-bot', { preferSeed: true });
+    assert.equal(resInstall.ok, true);
+    assert.equal(registry.isActive('pet-bot'), true);
+
+    const unpackedDir = join(s.dataDir, 'modules', 'pet-bot');
+    const expectedFiles = [
+      'module.json',
+      'pet-bot.js',
+      'settings.mjs',
+      'service.mjs',
+      'bridge-server.mjs',
+      'workspace-init.mjs',
+      'pacer.mjs',
+      'mcp-server.mjs',
+      'hook-runner.mjs',
+      'ui/pet-3d.html',
+      'ui/pet-3d.js',
+      'ui/chat.html',
+      'ui/chat.js',
+      'ui/notify.html',
+      'ui/notify.js',
+      'ui/shared.css'
+    ];
+    for (const rel of expectedFiles) {
+      assert.equal(existsSync(join(unpackedDir, ...rel.split('/'))), true, `Expected unpacked pet-bot file: ${rel}`);
+    }
+    for (const testFile of ['pet-core.test.mjs', 'pet-bridge.test.mjs', 'pet-ui.test.mjs']) {
+      assert.equal(existsSync(join(unpackedDir, testFile)), false, `Seed must exclude test file: ${testFile}`);
+    }
+
+    const installedSrc = nativeSource('https://127.0.0.1:5000', [], {
+      activeModules: registry.activeIds(),
+      modulesCatalog: registry.listModules(),
+      resolveModuleDir: id => registry.moduleDir(id)
+    });
+    const installedHash = installedSrc.match(/__agyNativeBuildHash="([0-9a-f]+)"/)?.[1];
+    assert.ok(installedHash);
+    assert.notEqual(installedHash, leanHash);
+    assert.equal(installedSrc.includes('client script pet-bot.js failed'), true);
+
+    // Same-window uninstall cleans globalThis.__agyCreatePetBot
+    let disposed = false;
+    const winCtx = vm.createContext({
+      location: { origin: 'https://127.0.0.1:5000', pathname: '/' },
+      document: {
+        head: {},
+        body: {},
+        getElementById: id => (id === 'root' ? { firstElementChild: {} } : null)
+      },
+      ReactDOM: { createRoot: () => ({}) },
+      createFileRoute: () => {},
+      console: { error() {}, warn() {}, log() {} },
+      setTimeout: () => 0,
+      clearTimeout: () => {},
+      __agyPowertools: { version: 'old', buildHash: installedHash, dispose() { disposed = true; } },
+      __agyCreatePetBot: () => ({ dispose() {} })
+    });
+    winCtx.window = winCtx;
+    winCtx.top = winCtx;
+    vm.runInContext(leanSrc, winCtx);
+    assert.equal(disposed, true);
+    assert.equal(winCtx.__agyModuleBus.isInstalled('pet-bot'), false);
+    assert.equal(Object.hasOwn(winCtx, '__agyCreatePetBot'), false);
+
+    // Settings snapshot preserve/restore on uninstall and full cleanup on purge
+    settingsStore.set({
+      petBotEnabled: true,
+      petVisible: false,
+      petNotifyMode: 'system',
+      petMaxProactivePerDay: 12,
+      petAllowAllOps: false
+    });
+    writeFileSync(join(s.dataDir, 'pet-bridge.json'), '{}');
+    writeFileSync(join(s.dataDir, 'pet-state.json'), '{}');
+    mkdirSync(join(s.dataDir, 'pet-workspace'), { recursive: true });
+    writeFileSync(join(s.dataDir, 'pet-workspace', 'BOT.md'), '# Mochi\n');
+
+    await registry.uninstallModule('pet-bot', { purgeData: false });
+    assert.equal(registry.isActive('pet-bot'), false);
+    assert.equal(registry.listModules().find(m => m.id === 'pet-bot').hasSavedData, true);
+    assert.equal(existsSync(join(s.dataDir, 'pet-workspace', 'BOT.md')), true);
+
+    settingsStore.set({ petBotEnabled: false, petVisible: true, petNotifyMode: 'card', petMaxProactivePerDay: 8, petAllowAllOps: true });
+    await registry.installModule('pet-bot', { preferSeed: true });
+    assert.equal(settingsStore.get().petBotEnabled, true);
+    assert.equal(settingsStore.get().petVisible, false);
+    assert.equal(settingsStore.get().petNotifyMode, 'system');
+    assert.equal(settingsStore.get().petMaxProactivePerDay, 12);
+    assert.equal(settingsStore.get().petAllowAllOps, false);
+
+    await registry.uninstallModule('pet-bot', { purgeData: true });
+    assert.equal(registry.isActive('pet-bot'), false);
+    assert.equal(registry.listModules().find(m => m.id === 'pet-bot').hasSavedData, false);
+    assert.equal(existsSync(join(s.dataDir, 'pet-bridge.json')), false);
+    assert.equal(existsSync(join(s.dataDir, 'pet-state.json')), false);
+    assert.equal(existsSync(join(s.dataDir, 'pet-workspace')), false);
+    assert.equal(settingsStore.get().petBotEnabled, false);
+    assert.equal(settingsStore.get().petVisible, true);
+    assert.equal(settingsStore.get().petNotifyMode, 'card');
+    assert.equal(settingsStore.get().petMaxProactivePerDay, 8);
+    assert.equal(settingsStore.get().petAllowAllOps, true);
   } finally {
     s.clean();
   }

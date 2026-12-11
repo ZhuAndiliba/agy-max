@@ -333,19 +333,28 @@ export async function callBridgeTool(name, args, { bridgeInfoPath, fetcher = glo
   }
   try {
     const { url, token } = readBridgeInfo(bridgeInfoPath);
-    const headers = { Accept: 'application/json' };
+    const headers = { Accept: 'application/json', Connection: 'close' };
     if (token) headers.Authorization = `Bearer ${token}`;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(new Error('Bridge request timed out')), timeoutMs);
+    timer.unref?.();
     const init = {
       method: reqSpec.method,
       headers,
-      signal: AbortSignal.timeout(timeoutMs)
+      signal: controller.signal
     };
     if (reqSpec.body !== undefined) {
       headers['Content-Type'] = 'application/json';
       init.body = JSON.stringify(reqSpec.body);
     }
-    const res = await fetcher(`${url}${reqSpec.path}`, init);
-    const rawText = await res.text();
+    let res;
+    let rawText;
+    try {
+      res = await fetcher(`${url}${reqSpec.path}`, init);
+      rawText = await res.text();
+    } finally {
+      clearTimeout(timer);
+    }
     let parsed;
     try {
       parsed = rawText ? JSON.parse(rawText) : { ok: res.ok };
@@ -455,13 +464,11 @@ function startStdioServer(bridgeInfoPath, workspaceDir) {
   function exitNow() {
     if (exiting) return;
     exiting = true;
-    const forceTimer = setTimeout(() => process.exit(0), 100);
-    forceTimer.unref();
-    try {
-      process.stdout.write('', () => process.exit(0));
-    } catch {
-      process.exit(0);
-    }
+    process.exitCode = 0;
+    try { process.stdin.pause(); } catch {}
+    try { process.stdin.unref?.(); } catch {}
+    const forceTimer = setTimeout(() => process.exit(0), 250);
+    forceTimer.unref?.();
   }
 
   function maybeExit() {
