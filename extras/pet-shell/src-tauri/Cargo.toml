@@ -1,0 +1,43 @@
+[package]
+name = "agy-pet-shell"
+version = "1.5.0"
+description = "Thin cross-platform (Windows + macOS) Tauri v2 desktop window host for the agy-max pet-bot module"
+authors = ["agy-max contributors"]
+license = "MIT"
+edition = "2021"
+rust-version = "1.77.2"
+
+[lib]
+name = "agy_pet_shell_lib"
+crate-type = ["rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon", "macos-private-api"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri-plugin-global-shortcut = "2"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", features = ["NSArray", "NSEnumerator", "NSString"] }
+objc2-app-kit = { version = "0.3", features = [
+  "bitflags",
+  "NSApplication",
+  "NSPanel",
+  "NSResponder",
+  "NSRunningApplication",
+  "NSWindow",
+  "NSWorkspace",
+] }
+
+[profile.release]
+panic = "abort"
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true
