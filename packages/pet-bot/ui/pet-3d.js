@@ -18,7 +18,7 @@
 
   const STATE_META = Object.freeze({
     idle: {
-      label: '休息中',
+      label: '趴着休息',
       fps: 20,
       accent: [0.16, 0.80, 0.72],
       eye: [0.18, 0.86, 0.78],
@@ -26,7 +26,7 @@
       rim: [0.35, 0.92, 0.85],
     },
     working: {
-      label: '工作中',
+      label: '干活中',
       fps: 30,
       accent: [0.14, 0.72, 0.96],
       eye: [0.22, 0.82, 1.00],
@@ -34,7 +34,7 @@
       rim: [0.30, 0.86, 1.00],
     },
     thinking: {
-      label: '思考中',
+      label: '琢磨中',
       fps: 30,
       accent: [0.46, 0.50, 0.96],
       eye: [0.56, 0.62, 1.00],
@@ -42,7 +42,7 @@
       rim: [0.64, 0.68, 1.00],
     },
     waiting: {
-      label: '等待回复',
+      label: '等你回话',
       fps: 60,
       accent: [0.96, 0.70, 0.14],
       eye: [1.00, 0.80, 0.22],
@@ -50,7 +50,7 @@
       rim: [1.00, 0.84, 0.36],
     },
     alert: {
-      label: '需要注意',
+      label: '有情况！',
       fps: 60,
       accent: [0.94, 0.30, 0.38],
       eye: [1.00, 0.36, 0.36],
@@ -58,7 +58,7 @@
       rim: [1.00, 0.46, 0.38],
     },
     happy: {
-      label: '开心',
+      label: '摇尾巴',
       fps: 60,
       accent: [0.22, 0.86, 0.58],
       eye: [0.98, 0.52, 0.64],
@@ -691,24 +691,25 @@
 
     if (activeSkin === 'dog') {
       // =====================================================================
-      // Cozy Matte Plush-Voxel Shiba Puppy Skin
-      // Soft milk-cream fur, warm caramel-biscuit ears/tail, espresso eyes, Shiba brow dots
+      // Cozy Chibi Voxel Shiba Inu Puppy (warm honey-apricot coat + cream face mask)
+      // Stepped-voxel soft silhouette, chibi 1.4:1 head-to-body, warm matte plush lighting
       // =====================================================================
-      const dogCream = [0.96, 0.92, 0.85];
-      const dogSnout = [0.98, 0.95, 0.90];
-      const dogCaramel = [0.89, 0.56, 0.30];
-      const dogEarInner = [0.95, 0.78, 0.64];
-      const dogPaw = [0.94, 0.82, 0.68];
-      const dogEye = [0.17, 0.12, 0.11];
-      const dogNose = [0.22, 0.16, 0.15];
-      const dogBlush = [0.95, 0.62, 0.64];
-      const dogTongue = [0.92, 0.50, 0.55];
-      const dogCollar = [0.82, 0.40, 0.38];
-      const matteRim = [0.10, 0.08, 0.06];
+      const shibaGold = [0.92, 0.62, 0.32];
+      const shibaGoldDeep = [0.85, 0.52, 0.25];
+      const shibaCream = [0.99, 0.95, 0.88];
+      const shibaEarInner = [0.97, 0.76, 0.68];
+      const shibaPaw = [0.98, 0.92, 0.82];
+      const shibaEye = [0.16, 0.11, 0.10];
+      const shibaNose = [0.20, 0.14, 0.13];
+      const shibaBlush = [0.96, 0.58, 0.62];
+      const shibaTongue = [0.95, 0.48, 0.54];
+      const shibaBandana = [0.86, 0.33, 0.34];
+      const shibaBell = [0.97, 0.80, 0.34];
+      const matteRim = [0.12, 0.08, 0.05];
       const softAccent = [
-        meta.accent[0] * 0.72 + 0.18,
-        meta.accent[1] * 0.72 + 0.18,
-        meta.accent[2] * 0.72 + 0.18,
+        meta.accent[0] * 0.68 + 0.22,
+        meta.accent[1] * 0.68 + 0.22,
+        meta.accent[2] * 0.68 + 0.22,
       ];
 
       const pushBox = (parent, spec, color, { emissive = [0, 0, 0], alpha = 1, rim = matteRim, gloss = 0.0 } = {}) => {
@@ -723,100 +724,143 @@
         });
       };
 
-      // Chunky matte voxel torso + soft belly + cozy red/pastel bandana collar & bell tag
-      pushBox(rootM, { pos: [0, -0.44, 0], scale: [0.94, 0.74, 0.76] }, dogCream);
-      pushBox(rootM, { pos: [0, -0.49, 0.33], scale: [0.56, 0.44, 0.14] }, dogSnout);
-      pushBox(rootM, { pos: [0, -0.06, 0.02], scale: [0.78, 0.13, 0.70] }, dogCollar);
+      // Chibi chubby torso (smaller than head for cute 1.4:1 plush ratio)
+      pushBox(rootM, { pos: [0, -0.44, -0.02], scale: [0.78, 0.58, 0.68] }, shibaGold);
+      // Soft stepped side/back fur rounds out the silhouette
+      pushBox(rootM, { pos: [0, -0.44, -0.02], scale: [0.84, 0.46, 0.56] }, shibaGold);
+      // Cream chest/belly patch
+      pushBox(rootM, { pos: [0, -0.46, 0.29], scale: [0.52, 0.44, 0.12] }, shibaCream);
+
+      // Cozy red bandana scarf snugly joining head and body (zero floating neck gap)
+      pushBox(rootM, { pos: [0, -0.14, 0.02], scale: [0.76, 0.16, 0.68] }, shibaBandana);
+      pushBox(rootM, { pos: [0, -0.24, 0.35], rot: [0, 0, Math.PI * 0.25], scale: [0.22, 0.22, 0.08] }, shibaBandana);
+      // Little warm golden bell / state charm on bandana
       pushBox(
         rootM,
-        { pos: [0, -0.10, 0.40], rot: [0, tSec * 1.1, Math.PI * 0.25], scale: [0.14, 0.14, 0.10] },
-        softAccent,
-        { emissive: [softAccent[0] * 0.22, softAccent[1] * 0.22, softAccent[2] * 0.22], gloss: 0.26 }
+        { pos: [0, -0.22, 0.41], rot: [0, tSec * 1.1, 0], scale: [0.13, 0.13, 0.11] },
+        state === 'idle' ? shibaBell : softAccent,
+        { emissive: [0.14, 0.11, 0.04], gloss: 0.25 }
       );
 
-      // Seated chubby voxel feet
-      pushBox(rootM, { pos: [-0.28, -0.87, 0.24], rot: [0, 0.14, 0], scale: [0.27, 0.20, 0.35] }, dogPaw);
-      pushBox(rootM, { pos: [0.28, -0.87, 0.24], rot: [0, -0.14, 0], scale: [0.27, 0.20, 0.35] }, dogPaw);
+      // Seated chubby cream voxel feet
+      pushBox(rootM, { pos: [-0.23, -0.78, 0.22], rot: [0, 0.16, 0], scale: [0.24, 0.17, 0.32] }, shibaPaw);
+      pushBox(rootM, { pos: [0.23, -0.78, 0.22], rot: [0, -0.16, 0], scale: [0.24, 0.17, 0.32] }, shibaPaw);
 
-      // Articulated cozy voxel paws
-      pushBox(rootM, { pos: pawL.pos, rot: pawL.rot, scale: [0.24, 0.38, 0.24] }, dogPaw);
-      pushBox(rootM, { pos: pawR.pos, rot: pawR.rot, scale: [0.24, 0.38, 0.24] }, dogPaw);
+      // Chubby paws positioned cleanly outside torso & below head (never clipping cheeks!)
+      const dogPawL = state === 'happy'
+        ? { pos: [-0.52, -0.22 + Math.abs(Math.sin(tSec * 6.2)) * 0.10, 0.22], rot: [-0.35, 0.15, 0.85] }
+        : state === 'waiting'
+          ? { pos: [-0.46, -0.40, 0.24], rot: [0.20, 0.10, 0.18] }
+          : state === 'working'
+            ? { pos: [-0.28, -0.44 + Math.sin(tSec * 14.0) * 0.07, 0.48], rot: [-0.45, 0.10, 0.08] }
+            : state === 'alert'
+              ? { pos: [-0.52, -0.26, 0.32], rot: [-0.55, 0.20, 0.45] }
+              : { pos: [-0.46, -0.44, 0.22], rot: [0.28, 0.12, 0.16] };
+      const dogPawR = state === 'happy'
+        ? { pos: [0.52, -0.22 + Math.abs(Math.sin(tSec * 6.2)) * 0.10, 0.22], rot: [-0.35, -0.15, -0.85] }
+        : state === 'waiting'
+          ? { pos: [0.54, -0.18, 0.28], rot: [-0.35, -0.10, -0.92 + Math.sin(tSec * 11.5) * 0.32] }
+          : state === 'working'
+            ? { pos: [0.28, -0.44 + Math.sin(tSec * 14.0 + Math.PI) * 0.07, 0.48], rot: [-0.45, -0.10, -0.08] }
+            : state === 'thinking'
+              ? { pos: [0.24, -0.22, 0.46], rot: [-0.85, -0.25, -0.35] }
+              : state === 'alert'
+                ? { pos: [0.52, -0.26, 0.32], rot: [-0.55, -0.20, -0.45] }
+                : { pos: [0.46, -0.44, 0.22], rot: [0.28, -0.12, -0.16] };
 
-      // Articulated fluffy caramel Shiba voxel tail with cream tip
-      const tailBaseM = mat4Multiply(rootM, mat4Compose({ pos: [0, -0.44, -0.48], rot: [0.34, tailSwing * 0.72, 0] }));
-      pushBox(tailBaseM, { pos: [0, 0.08, -0.16], scale: [0.38, 0.40, 0.54] }, dogCaramel);
-      const tailTipM = mat4Multiply(tailBaseM, mat4Compose({ pos: [0, 0.24, -0.42], rot: [0.28, tailSwing * 0.55, 0] }));
-      pushBox(tailTipM, { pos: [0, 0, 0], scale: [0.26, 0.26, 0.26] }, dogSnout);
+      pushBox(rootM, { pos: dogPawL.pos, rot: dogPawL.rot, scale: [0.21, 0.30, 0.21] }, shibaPaw);
+      pushBox(rootM, { pos: dogPawR.pos, rot: dogPawR.rot, scale: [0.21, 0.30, 0.21] }, shibaPaw);
 
-      // Articulated boxy puppy head with warm caramel Shiba crown cap
+      // Curled fluffy Shiba tail wagging behind torso
+      const tailBaseM = mat4Multiply(rootM, mat4Compose({ pos: [0, -0.42, -0.40], rot: [0.45, tailSwing * 0.78, 0] }));
+      pushBox(tailBaseM, { pos: [0, 0.10, -0.14], scale: [0.34, 0.34, 0.44] }, shibaGold);
+      const tailTipM = mat4Multiply(tailBaseM, mat4Compose({ pos: [0, 0.28, -0.26], rot: [0.55, tailSwing * 0.45, 0] }));
+      pushBox(tailTipM, { pos: [0, 0, 0], scale: [0.25, 0.25, 0.25] }, shibaCream);
+
+      // Articulated Chibi Stepped-Voxel Shiba Head (tucked snugly onto bandana collar)
       const headM = mat4Multiply(rootM, mat4Compose({
-        pos: [0, 0.38, 0.05],
+        pos: [0, 0.29, 0.04],
         rot: [headPitch, headYaw, headRoll],
       }));
-      pushBox(headM, { pos: [0, 0, 0], scale: [1.14, 0.88, 0.94] }, dogCream);
-      // Warm caramel Shiba forehead cap (frames the face warmly & softens top whiteness)
-      pushBox(headM, { pos: [0, 0.33, -0.02], scale: [1.155, 0.24, 0.955] }, dogCaramel);
-      // Chubby cream cheek puffs
-      pushBox(headM, { pos: [-0.52, -0.14, 0.14], scale: [0.22, 0.34, 0.48] }, dogSnout);
-      pushBox(headM, { pos: [0.52, -0.14, 0.14], scale: [0.22, 0.34, 0.48] }, dogSnout);
-      // Soft cream snout + warm cocoa nose
-      pushBox(headM, { pos: [0, -0.16, 0.51], scale: [0.48, 0.28, 0.28] }, dogSnout);
-      pushBox(headM, { pos: [0, -0.10, 0.66], scale: [0.16, 0.11, 0.09] }, dogNose, { gloss: 0.20 });
+      // Main golden Shiba head core + stepped top/side bevels for plush softness
+      pushBox(headM, { pos: [0, 0.03, 0], scale: [1.04, 0.80, 0.88] }, shibaGold);
+      pushBox(headM, { pos: [0, 0.44, -0.01], scale: [0.88, 0.10, 0.74] }, shibaGold);
+      pushBox(headM, { pos: [0, -0.02, 0.01], scale: [1.14, 0.62, 0.74] }, shibaGold);
 
-      // Tiny happy/waiting pink tongue peeking out
+      // Classic Shiba cream face mask: plump cream lower cheeks + chin + cute nose bridge
+      pushBox(headM, { pos: [0, -0.18, 0.22], scale: [1.07, 0.40, 0.50] }, shibaCream);
+      pushBox(headM, { pos: [-0.47, -0.15, 0.16], scale: [0.26, 0.34, 0.48] }, shibaCream);
+      pushBox(headM, { pos: [0.47, -0.15, 0.16], scale: [0.26, 0.34, 0.48] }, shibaCream);
+      // Center cream muzzle bridge reaching softly between eyes
+      pushBox(headM, { pos: [0, -0.09, 0.42], scale: [0.44, 0.28, 0.12] }, shibaCream);
+      // Cute protruding rounded-stepped snout + warm espresso button nose
+      pushBox(headM, { pos: [0, -0.18, 0.50], scale: [0.44, 0.24, 0.24] }, shibaCream);
+      pushBox(headM, { pos: [0, -0.12, 0.63], scale: [0.16, 0.10, 0.08] }, shibaNose, { gloss: 0.22 });
+      // Subtle cute little cocoa mouth line under nose
+      pushBox(headM, { pos: [0, -0.22, 0.625], scale: [0.14, 0.035, 0.03] }, shibaNose);
+
+      // Tiny happy/waiting pink tongue peeking below smile
       if (state === 'happy' || state === 'waiting') {
-        const tongueBob = Math.sin(tSec * 12.0) * 0.02;
-        pushBox(headM, { pos: [0, -0.29 + tongueBob, 0.59], scale: [0.13, 0.11, 0.06] }, dogTongue);
+        const tongueBob = Math.sin(tSec * 12.0) * 0.015;
+        pushBox(headM, { pos: [0, -0.275 + tongueBob, 0.60], scale: [0.12, 0.095, 0.05] }, shibaTongue);
       }
 
-      // Expressive blinking espresso-brown eyes + gentle catchlights + Shiba brow dots ("豆眉") + rosy blush
-      const eyeScaleY = state === 'happy' ? 0.36 : Math.max(0.14, blink);
+      // Expressive chibi eyes + crisp white catchlight (ONLY when open!) + Shiba cream brow dots ("豆眉")
+      const isSquintHappy = state === 'happy';
+      const eyeScaleY = isSquintHappy ? 0.26 : Math.max(0.14, blink);
       for (const side of [-1, 1]) {
-        // Adorable cream Shiba eyebrow dots on the caramel cap
+        // Iconic cream Shiba "豆眉" eyebrow dots popping clearly against the golden forehead
         pushBox(
           headM,
-          { pos: [side * 0.26, 0.26, 0.47], scale: [0.13, 0.085, 0.05] },
-          dogSnout
+          { pos: [side * 0.24, 0.23, 0.445], scale: [0.13, 0.085, 0.04] },
+          shibaCream
         );
-        // Glossy warm espresso eyes
+        // Cute espresso eyes
         pushBox(
           headM,
-          { pos: [side * 0.27, 0.06, 0.485], scale: [0.17, 0.18 * eyeScaleY, 0.07] },
-          dogEye,
-          { gloss: 0.24 }
+          { pos: [side * 0.26, 0.03, 0.455], scale: [0.17, 0.20 * eyeScaleY, 0.06] },
+          shibaEye,
+          { gloss: isSquintHappy ? 0.08 : 0.24 }
         );
-        if (eyeScaleY > 0.35) {
+        // Inner sparkle catchlight only when eye is open (never floats above squinting eyes!)
+        if (eyeScaleY > 0.60) {
           pushBox(
             headM,
-            { pos: [side * 0.24 + 0.032, 0.10, 0.528], scale: [0.052, 0.052, 0.026] },
-            [0.98, 0.96, 0.92],
-            { emissive: [0.28, 0.27, 0.25] }
+            { pos: [side * 0.26 - 0.035, 0.075, 0.49], scale: [0.058, 0.058, 0.02] },
+            [1.0, 0.99, 0.96],
+            { emissive: [0.22, 0.21, 0.20] }
+          );
+          pushBox(
+            headM,
+            { pos: [side * 0.26 + 0.04, -0.01, 0.49], scale: [0.032, 0.032, 0.02] },
+            [1.0, 0.99, 0.96],
+            { emissive: [0.16, 0.16, 0.15] }
           );
         }
-        // Soft coral-pink blush cheeks
-        const blushBoost = showBlush ? 1.16 : 1.0;
+        // Soft warm rosy cheek blushes tucked nicely on the cream cheek puffs
+        const blushBoost = showBlush ? 1.15 : 1.0;
         pushBox(
           headM,
-          { pos: [side * 0.40, -0.12, 0.48], scale: [0.17 * blushBoost, 0.085 * blushBoost, 0.045] },
-          dogBlush,
-          { alpha: 0.88 }
+          { pos: [side * 0.40, -0.14, 0.472], scale: [0.16 * blushBoost, 0.08 * blushBoost, 0.035] },
+          shibaBlush,
+          { alpha: 0.85 }
         );
       }
 
-      // Warm caramel blocky pyramid ears with soft peach inner triangle
+      // Perky Shiba triangular voxel ears (warm gold outer, soft coral-cream inner)
       const dogEars = [
-        { side: -1, tilt: earLTilt * 0.72 },
-        { side: 1, tilt: earRTilt * 0.72 },
+        { side: -1, tilt: 0.18 + (earLTilt - 0.26) * 0.7 },
+        { side: 1, tilt: -0.18 + (earRTilt + 0.26) * 0.7 },
       ];
       for (const ear of dogEars) {
         const earM = mat4Multiply(headM, mat4Compose({
-          pos: [ear.side * 0.36, 0.60, -0.02],
-          rot: [earPitch, ear.side * 0.08, ear.tilt],
+          pos: [ear.side * 0.35, 0.56, 0.02],
+          rot: [earPitch, ear.side * 0.10, ear.tilt],
         }));
         items.push({
           mesh: 'voxelPyramid',
-          matrix: mat4Multiply(earM, mat4Compose({ scale: [0.42, 0.52, 0.42] })),
-          color: dogCaramel,
+          matrix: mat4Multiply(earM, mat4Compose({ scale: [0.40, 0.48, 0.38] })),
+          color: shibaGoldDeep,
           emissive: [0, 0, 0],
           alpha: 1,
           rim: matteRim,
@@ -824,8 +868,8 @@
         });
         items.push({
           mesh: 'voxelPyramid',
-          matrix: mat4Multiply(earM, mat4Compose({ pos: [0, -0.04, 0.10], scale: [0.22, 0.29, 0.18] })),
-          color: dogEarInner,
+          matrix: mat4Multiply(earM, mat4Compose({ pos: [0, -0.04, 0.09], scale: [0.22, 0.28, 0.16] })),
+          color: shibaEarInner,
           emissive: [0, 0, 0],
           alpha: 1,
           rim: matteRim,
@@ -833,20 +877,20 @@
         });
       }
 
-      // Soft pastel companion cube orbiting gently above head
-      const orbitA = tSec * (state === 'thinking' ? 3.0 : 1.6);
+      // Tiny soft pastel floating status charm orbiting gently above ear height
+      const orbitA = tSec * (state === 'thinking' ? 2.8 : 1.5);
       pushBox(
         rootM,
         {
-          pos: [Math.cos(orbitA) * 0.84, 1.12 + Math.sin(tSec * 2.6) * 0.05, Math.sin(orbitA) * 0.42],
-          rot: [tSec * 1.2, tSec * 1.8, 0],
-          scale: [0.14, 0.14, 0.14],
+          pos: [Math.cos(orbitA) * 0.82, 1.02 + Math.sin(tSec * 2.5) * 0.05, Math.sin(orbitA) * 0.38],
+          rot: [tSec * 1.1, tSec * 1.6, 0],
+          scale: [0.12, 0.12, 0.12],
         },
         softAccent,
         {
-          emissive: [softAccent[0] * 0.20, softAccent[1] * 0.20, softAccent[2] * 0.20],
-          alpha: 0.90,
-          gloss: 0.18,
+          emissive: [softAccent[0] * 0.14, softAccent[1] * 0.14, softAccent[2] * 0.14],
+          alpha: 0.88,
+          gloss: 0.14,
         }
       );
     } else {
@@ -1150,25 +1194,26 @@
         rim: [1, 1, 1],
       });
     } else if (state === 'happy') {
-      // Celebratory sparkle burst
+      // Soft pastel celebratory sparkle burst
       for (let i = 0; i < 7; i++) {
-        const a = tSec * 2.8 + (i * Math.PI * 2) / 7;
-        const burst = (tSec * 1.4 + i * 0.19) % 1;
-        const r = 0.65 + burst * 0.58;
-        const y = 0.15 + Math.sin(burst * Math.PI) * 1.25;
-        const sc = Math.sin(burst * Math.PI) * 1.1;
-        const col = i % 3 === 0 ? [1.0, 0.82, 0.26] : (i % 3 === 1 ? [0.24, 0.92, 0.68] : [1.0, 0.52, 0.66]);
+        const a = tSec * 2.6 + (i * Math.PI * 2) / 7;
+        const burst = (tSec * 1.2 + i * 0.19) % 1;
+        const r = 0.72 + burst * 0.48;
+        const y = 0.25 + Math.sin(burst * Math.PI) * 1.10;
+        const sc = Math.sin(burst * Math.PI) * 0.82;
+        const col = i % 3 === 0 ? [0.98, 0.85, 0.46] : (i % 3 === 1 ? [0.56, 0.88, 0.76] : [0.98, 0.72, 0.78]);
         items.push({
           mesh: 'sparkle',
           matrix: mat4Multiply(rootM, mat4Compose({
-            pos: [Math.cos(a) * r, y, Math.sin(a) * r * 0.65],
-            rot: [tSec * 4 + i, tSec * 5, i],
+            pos: [Math.cos(a) * r, y, Math.sin(a) * r * 0.55],
+            rot: [tSec * 3 + i, tSec * 4, i],
             scale: [sc, sc, sc],
           })),
           color: col,
-          emissive: [col[0] * 0.8, col[1] * 0.8, col[2] * 0.8],
-          alpha: Math.min(1, sc * 1.1),
-          rim: [1, 1, 1],
+          emissive: [col[0] * 0.24, col[1] * 0.24, col[2] * 0.24],
+          alpha: Math.min(0.88, sc * 0.95),
+          rim: [0.6, 0.6, 0.6],
+          spec: 0.08,
         });
       }
     }
@@ -1252,8 +1297,8 @@
     '  float keyWrap = pow(dot(N, keyDir) * 0.5 + 0.5, 1.45);',
     '  float fillWrap = max(dot(N, fillDir) * 0.5 + 0.5, 0.0);',
     '  float hemi = 0.5 + 0.5 * N.y;',
-    '  vec3 shadowTint = mix(vec3(0.68, 0.64, 0.66), vec3(0.84, 0.82, 0.80), hemi);',
-    '  vec3 lightCol = shadowTint * 0.60 + vec3(0.42, 0.40, 0.37) * keyWrap + vec3(0.14, 0.14, 0.16) * fillWrap;',
+    '  vec3 shadowTint = mix(vec3(0.76, 0.68, 0.66), vec3(0.90, 0.86, 0.82), hemi);',
+    '  vec3 lightCol = shadowTint * 0.58 + vec3(0.42, 0.39, 0.36) * keyWrap + vec3(0.12, 0.12, 0.13) * fillWrap;',
     '  vec3 H = normalize(keyDir + V);',
     '  float spec = pow(max(dot(N, H), 0.0), 32.0) * uSpec;',
     '  float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.0) * 0.16;',
@@ -1548,7 +1593,7 @@
       return DEFAULT_SKIN;
     })();
 
-    let petName = '星灵小助';
+    let petName = '旺财';
     let petSkin = savedSkin;
     let petVisible = true;
     let notifyPaused = false;
@@ -2014,7 +2059,7 @@
 
       if (!wasDragging && ev.button === 0 && performHitTest(ev.clientX, ev.clientY)) {
         stateMachine.setState('happy', { durationMs: 1400 });
-        showBubble('正在打开独立对话窗口...', 2400);
+        showBubble('来啦来啦，对话框马上开~', 2400);
         void openChatDialog();
       }
     });
@@ -2097,7 +2142,7 @@
         return;
       }
       if (ev.target.closest('#preview-bubble-btn')) {
-        showBubble('你好！我是星灵小助，点击我即可打开独立对话框。', 4800);
+        showBubble(`汪！我是${petName}，点我就能聊天，窗口我都帮你盯着呢~`, 4800);
       } else if (ev.target.closest('#preview-theme-btn')) {
         const cur = document.documentElement.getAttribute('data-theme');
         const next = cur === 'dark' ? 'light' : 'dark';
