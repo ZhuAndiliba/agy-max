@@ -5059,3 +5059,68 @@ test('regression review-3: empty or unchanged background sessionDelta preserves 
   R._unmountAll();
   engine.dispose();
 });
+
+test('renderSettingsSection warns when Eco mode or OS reduced-motion pauses animations and offers one-click Eco disable', () => {
+  const { createLiveBurn } = loadFactoryInVm();
+  const dom = createFakeDom();
+  const { R, h, renderTree, findByTestId } = createMiniReact();
+
+  let opts = { enabled: true, liveBurnEnabled: true, memoryEcoCss: false };
+  const changes = [];
+  const engine = createLiveBurn({
+    document: dom.doc,
+    window: dom.win,
+    options: () => opts,
+    change: patch => {
+      changes.push({ ...patch });
+      opts = { ...opts, ...patch };
+    }
+  });
+
+  const UP = props => h('div', { 'data-testid': props['data-testid'], 'data-label': props.label }, props.rightElement);
+  const TP = ({ children }) => h('div', null, children);
+  const Select = props => h('select', { 'data-testid': props.testId, value: props.value });
+  const toggle = (key, label) => h(UP, { key, label, 'data-testid': `agy-setting-row-${key}` });
+  const renderSettings = () => renderTree(engine.renderSettingsSection({
+    R,
+    h,
+    t: s => s,
+    text: zh => zh,
+    settingsSection: (_title, body) => h('section', null, body),
+    toggle,
+    Select,
+    UP,
+    TP,
+    hasTelemetry: true,
+    options: opts
+  }));
+
+  // 1) Normal mode: no motion notice
+  const treeNormal = renderSettings();
+  assert.equal(findByTestId(treeNormal, 'agy-live-burn-motion-notice'), null);
+
+  // 2) Eco mode: shows eco notice + one-click button that clears memoryEcoCss
+  opts = { ...opts, memoryEcoCss: true };
+  const treeEco = renderSettings();
+  const ecoNotice = findByTestId(treeEco, 'agy-live-burn-motion-notice');
+  assert.ok(ecoNotice, 'eco mode should display motion pause notice');
+  assert.equal(ecoNotice.props['data-reason'], 'eco');
+  const disableBtn = findByTestId(treeEco, 'agy-live-burn-disable-eco');
+  assert.ok(disableBtn, 'eco notice should render one-click disable button');
+  disableBtn.props.onClick();
+  assert.deepEqual(changes, [{ memoryEcoCss: false }]);
+  assert.equal(opts.memoryEcoCss, false);
+  assert.equal(findByTestId(renderSettings(), 'agy-live-burn-motion-notice'), null);
+
+  // 3) OS prefers-reduced-motion: takes P0 priority over Eco mode and hides the Eco toggle button
+  opts = { ...opts, memoryEcoCss: true };
+  dom.mql._setMatches(true);
+  const treeReduced = renderSettings();
+  const reducedNotice = findByTestId(treeReduced, 'agy-live-burn-motion-notice');
+  assert.ok(reducedNotice, 'OS reduced-motion should display motion pause notice');
+  assert.equal(reducedNotice.props['data-reason'], 'reduced');
+  assert.equal(findByTestId(treeReduced, 'agy-live-burn-disable-eco'), null);
+
+  R._unmountAll();
+  engine.dispose();
+});
