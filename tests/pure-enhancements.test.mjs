@@ -9,6 +9,7 @@ import { interceptWorkbenchMainScript, patchWorkbenchScript } from '../lib/workb
 import { contextSnapshot, normalizeLiveContextUsage } from '../lib/context.mjs';
 import {
   COLD_START_WINDOW_MS,
+  inspectRunningColdStartHost,
   markColdStartConnected,
   maybeReopenColdStart,
   parseDarwinPsOutput,
@@ -314,7 +315,8 @@ test('contextSnapshot incorporates live contextWindowUsage.tokenGroups on Turn 0
   assert.equal(activeCats.reduce((s, c) => s + c.tokens, 0), 60000);
 });
 
-test('cold-start-reopen enforces 12s window, argument safety, -psn stripping, and anti-loop cooldown stamp', () => {
+test('cold-start-reopen enforces 30s window, macOS pgrep -a ancestor lookup, argument safety, -psn stripping, and anti-loop cooldown stamp', () => {
+  assert.equal(COLD_START_WINDOW_MS, 30_000);
   const bundles = ['/Applications/Antigravity.app'];
   const psPlain = '  4321 Wed Dec  2 03:00:05 2026 /Applications/Antigravity.app/Contents/MacOS/Antigravity -psn_0_123456';
   const hostPlain = parseDarwinPsOutput(psPlain, bundles);
@@ -324,6 +326,33 @@ test('cold-start-reopen enforces 12s window, argument safety, -psn stripping, an
 
   const psWithFile = '  4322 Wed Dec  2 03:00:05 2026 /Applications/Antigravity.app/Contents/MacOS/Antigravity /Users/dev/project';
   assert.equal(parseDarwinPsOutput(psWithFile, bundles).hasArguments, true);
+
+  const customDir = mkdtempSync(join(tmpdir(), 'agy-darwin-custom-'));
+  try {
+    const customApp = join(customDir, 'Antigravity.app');
+    const customExe = join(customApp, 'Contents', 'Resources', 'bin', 'agentapi');
+    mkdirSync(join(customApp, 'Contents', 'Resources', 'bin'), { recursive: true });
+    const calls = [];
+    const hostFromInspect = inspectRunningColdStartHost({
+      platform: 'darwin',
+      home: customDir,
+      uid: 502,
+      env: { ANTIGRAVITY_AGENTAPI_EXE: customExe },
+      execSyncFn: (cmd, args) => {
+        calls.push([cmd, args]);
+        if (cmd === '/usr/bin/pgrep') return '78922\n';
+        if (cmd === '/bin/ps') return `78922 Fri Dec 11 02:51:01 2026 ${customApp}/Contents/MacOS/Antigravity\n`;
+        throw new Error(`unexpected command: ${cmd}`);
+      }
+    });
+    assert.deepEqual(calls[0], ['/usr/bin/pgrep', ['-a', '-x', '-u', '502', 'Antigravity']], 'macOS pgrep must pass -a so ancestor Antigravity host is included');
+    assert.equal(hostFromInspect?.pid, 78922);
+    assert.equal(hostFromInspect?.app, customApp);
+    assert.equal(hostFromInspect?.debug, false);
+    assert.equal(hostFromInspect?.hasArguments, false);
+  } finally {
+    rmSync(customDir, { recursive: true, force: true });
+  }
 
   const winHost = parseWin32CimJson(JSON.stringify([
     {
@@ -352,7 +381,7 @@ test('cold-start-reopen enforces 12s window, argument safety, -psn stripping, an
     const startedAt = 1_000_000;
     let relaunchCalls = [];
 
-    // Outside 12s window (>= 12_000ms) -> untouched
+    // Outside 30s window (>= 30_000ms) -> untouched
     const late = maybeReopenColdStart({
       dataDir,
       installDir,
@@ -365,12 +394,12 @@ test('cold-start-reopen enforces 12s window, argument safety, -psn stripping, an
     assert.equal(late.reason, 'outside-cold-start-window');
     assert.equal(relaunchCalls.length, 0);
 
-    // Within 12s plain cold start -> schedules gracefulOnly relaunch
+    // Within 30s plain cold start (e.g. 15s sidecar startup) -> schedules gracefulOnly relaunch
     const ok = maybeReopenColdStart({
       dataDir,
       installDir,
       env,
-      now: startedAt + 3500,
+      now: startedAt + 15_000,
       inspectHost: () => ({ pid: 101, startedAt, key: '101/t0', debug: false, hasArguments: false }),
       relaunch: opts => { relaunchCalls.push(opts); return { scheduled: true }; }
     });
