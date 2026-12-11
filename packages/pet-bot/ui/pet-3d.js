@@ -691,20 +691,27 @@
 
     if (activeSkin === 'dog') {
       // =====================================================================
-      // Voxel Pixel Puppy Skin (blocky ceramic white body + Shiba orange ears/tail + pink blush)
+      // Cozy Matte Plush-Voxel Shiba Puppy Skin
+      // Soft milk-cream fur, warm caramel-biscuit ears/tail, espresso eyes, Shiba brow dots
       // =====================================================================
-      const dogWhite = [0.98, 0.98, 0.99];
-      const dogCream = [0.92, 0.94, 0.97];
-      const dogOrange = [0.98, 0.57, 0.24];
-      const dogEarInner = [0.99, 0.84, 0.62];
-      const dogPaw = [0.99, 0.84, 0.67];
-      const dogEye = [0.07, 0.10, 0.16];
-      const dogNose = [0.12, 0.16, 0.23];
-      const dogBlush = [0.99, 0.64, 0.69];
-      const dogTongue = [0.96, 0.46, 0.54];
-      const dogRim = [meta.rim[0] * 0.55, meta.rim[1] * 0.55, meta.rim[2] * 0.55];
+      const dogCream = [0.96, 0.92, 0.85];
+      const dogSnout = [0.98, 0.95, 0.90];
+      const dogCaramel = [0.89, 0.56, 0.30];
+      const dogEarInner = [0.95, 0.78, 0.64];
+      const dogPaw = [0.94, 0.82, 0.68];
+      const dogEye = [0.17, 0.12, 0.11];
+      const dogNose = [0.22, 0.16, 0.15];
+      const dogBlush = [0.95, 0.62, 0.64];
+      const dogTongue = [0.92, 0.50, 0.55];
+      const dogCollar = [0.82, 0.40, 0.38];
+      const matteRim = [0.10, 0.08, 0.06];
+      const softAccent = [
+        meta.accent[0] * 0.72 + 0.18,
+        meta.accent[1] * 0.72 + 0.18,
+        meta.accent[2] * 0.72 + 0.18,
+      ];
 
-      const pushBox = (parent, spec, color, emissive = [0.03, 0.03, 0.03], alpha = 1, rim = dogRim) => {
+      const pushBox = (parent, spec, color, { emissive = [0, 0, 0], alpha = 1, rim = matteRim, gloss = 0.0 } = {}) => {
         items.push({
           mesh: 'voxelBox',
           matrix: mat4Multiply(parent, mat4Compose(spec)),
@@ -712,93 +719,91 @@
           emissive,
           alpha,
           rim,
+          spec: gloss,
         });
       };
 
-      // Chunky voxel torso + chest accent badge + collar
-      pushBox(rootM, { pos: [0, -0.44, 0], scale: [0.94, 0.76, 0.76] }, dogWhite, [0.04, 0.04, 0.04]);
+      // Chunky matte voxel torso + soft belly + cozy red/pastel bandana collar & bell tag
+      pushBox(rootM, { pos: [0, -0.44, 0], scale: [0.94, 0.74, 0.76] }, dogCream);
+      pushBox(rootM, { pos: [0, -0.49, 0.33], scale: [0.56, 0.44, 0.14] }, dogSnout);
+      pushBox(rootM, { pos: [0, -0.06, 0.02], scale: [0.78, 0.13, 0.70] }, dogCollar);
       pushBox(
         rootM,
-        { pos: [0, -0.48, 0.34], scale: [0.54, 0.44, 0.14] },
-        meta.accent,
-        [meta.accent[0] * 0.30, meta.accent[1] * 0.30, meta.accent[2] * 0.30],
-        1,
-        [1, 1, 1]
-      );
-      pushBox(rootM, { pos: [0, -0.05, 0.02], scale: [0.76, 0.12, 0.68] }, collarCol, [0.02, 0.04, 0.05], 1, meta.accent);
-      pushBox(
-        rootM,
-        { pos: [0, -0.07, 0.39], rot: [0, tSec * 1.4, Math.PI * 0.25], scale: [0.15, 0.15, 0.10] },
-        meta.accent,
-        [meta.accent[0] * 0.62, meta.accent[1] * 0.62, meta.accent[2] * 0.62],
-        0.96,
-        [1, 1, 1]
+        { pos: [0, -0.10, 0.40], rot: [0, tSec * 1.1, Math.PI * 0.25], scale: [0.14, 0.14, 0.10] },
+        softAccent,
+        { emissive: [softAccent[0] * 0.22, softAccent[1] * 0.22, softAccent[2] * 0.22], gloss: 0.26 }
       );
 
-      // Seated voxel feet
-      pushBox(rootM, { pos: [-0.28, -0.88, 0.24], rot: [0, 0.12, 0], scale: [0.26, 0.20, 0.34] }, dogPaw);
-      pushBox(rootM, { pos: [0.28, -0.88, 0.24], rot: [0, -0.12, 0], scale: [0.26, 0.20, 0.34] }, dogPaw);
+      // Seated chubby voxel feet
+      pushBox(rootM, { pos: [-0.28, -0.87, 0.24], rot: [0, 0.14, 0], scale: [0.27, 0.20, 0.35] }, dogPaw);
+      pushBox(rootM, { pos: [0.28, -0.87, 0.24], rot: [0, -0.14, 0], scale: [0.27, 0.20, 0.35] }, dogPaw);
 
-      // Articulated voxel paws (reusing state-driven pawL / pawR animations)
-      pushBox(rootM, { pos: pawL.pos, rot: pawL.rot, scale: [0.24, 0.40, 0.24] }, dogPaw);
-      pushBox(rootM, { pos: pawR.pos, rot: pawR.rot, scale: [0.24, 0.40, 0.24] }, dogPaw);
+      // Articulated cozy voxel paws
+      pushBox(rootM, { pos: pawL.pos, rot: pawL.rot, scale: [0.24, 0.38, 0.24] }, dogPaw);
+      pushBox(rootM, { pos: pawR.pos, rot: pawR.rot, scale: [0.24, 0.38, 0.24] }, dogPaw);
 
-      // Articulated wagging Shiba orange voxel tail with white tip
-      const tailBaseM = mat4Multiply(rootM, mat4Compose({ pos: [0, -0.44, -0.48], rot: [0.32, tailSwing * 0.72, 0] }));
-      pushBox(tailBaseM, { pos: [0, 0.08, -0.16], scale: [0.38, 0.40, 0.54] }, dogOrange, [0.08, 0.04, 0.01]);
+      // Articulated fluffy caramel Shiba voxel tail with cream tip
+      const tailBaseM = mat4Multiply(rootM, mat4Compose({ pos: [0, -0.44, -0.48], rot: [0.34, tailSwing * 0.72, 0] }));
+      pushBox(tailBaseM, { pos: [0, 0.08, -0.16], scale: [0.38, 0.40, 0.54] }, dogCaramel);
       const tailTipM = mat4Multiply(tailBaseM, mat4Compose({ pos: [0, 0.24, -0.42], rot: [0.28, tailSwing * 0.55, 0] }));
-      pushBox(tailTipM, { pos: [0, 0, 0], scale: [0.26, 0.26, 0.26] }, dogWhite, [0.05, 0.05, 0.05]);
+      pushBox(tailTipM, { pos: [0, 0, 0], scale: [0.26, 0.26, 0.26] }, dogSnout);
 
-      // Articulated boxy puppy head
+      // Articulated boxy puppy head with warm caramel Shiba crown cap
       const headM = mat4Multiply(rootM, mat4Compose({
         pos: [0, 0.38, 0.05],
         rot: [headPitch, headYaw, headRoll],
       }));
-      pushBox(headM, { pos: [0, 0, 0], scale: [1.14, 0.88, 0.94] }, dogWhite, [0.05, 0.05, 0.05]);
-      // Protruding square snout & voxel nose
-      pushBox(headM, { pos: [0, -0.16, 0.52], scale: [0.46, 0.28, 0.30] }, dogCream, [0.04, 0.04, 0.04]);
-      pushBox(headM, { pos: [0, -0.11, 0.69], scale: [0.16, 0.11, 0.10] }, dogNose, [0.02, 0.02, 0.02], 1, [0.6, 0.6, 0.6]);
+      pushBox(headM, { pos: [0, 0, 0], scale: [1.14, 0.88, 0.94] }, dogCream);
+      // Warm caramel Shiba forehead cap (frames the face warmly & softens top whiteness)
+      pushBox(headM, { pos: [0, 0.33, -0.02], scale: [1.155, 0.24, 0.955] }, dogCaramel);
+      // Chubby cream cheek puffs
+      pushBox(headM, { pos: [-0.52, -0.14, 0.14], scale: [0.22, 0.34, 0.48] }, dogSnout);
+      pushBox(headM, { pos: [0.52, -0.14, 0.14], scale: [0.22, 0.34, 0.48] }, dogSnout);
+      // Soft cream snout + warm cocoa nose
+      pushBox(headM, { pos: [0, -0.16, 0.51], scale: [0.48, 0.28, 0.28] }, dogSnout);
+      pushBox(headM, { pos: [0, -0.10, 0.66], scale: [0.16, 0.11, 0.09] }, dogNose, { gloss: 0.20 });
 
-      // Happy / waiting little pink tongue peeking out
+      // Tiny happy/waiting pink tongue peeking out
       if (state === 'happy' || state === 'waiting') {
         const tongueBob = Math.sin(tSec * 12.0) * 0.02;
-        pushBox(headM, { pos: [0, -0.29 + tongueBob, 0.61], scale: [0.13, 0.11, 0.07] }, dogTongue, [0.25, 0.08, 0.10]);
+        pushBox(headM, { pos: [0, -0.29 + tongueBob, 0.59], scale: [0.13, 0.11, 0.06] }, dogTongue);
       }
 
-      // Expressive blinking pixel eyes + crisp white catchlights + cute pink cheek blushes
-      const eyeScaleY = state === 'happy' ? 0.38 : Math.max(0.14, blink);
+      // Expressive blinking espresso-brown eyes + gentle catchlights + Shiba brow dots ("豆眉") + rosy blush
+      const eyeScaleY = state === 'happy' ? 0.36 : Math.max(0.14, blink);
       for (const side of [-1, 1]) {
+        // Adorable cream Shiba eyebrow dots on the caramel cap
         pushBox(
           headM,
-          { pos: [side * 0.27, 0.07, 0.49], scale: [0.17, 0.18 * eyeScaleY, 0.07] },
+          { pos: [side * 0.26, 0.26, 0.47], scale: [0.13, 0.085, 0.05] },
+          dogSnout
+        );
+        // Glossy warm espresso eyes
+        pushBox(
+          headM,
+          { pos: [side * 0.27, 0.06, 0.485], scale: [0.17, 0.18 * eyeScaleY, 0.07] },
           dogEye,
-          [0.02, 0.03, 0.04],
-          1,
-          [0.5, 0.5, 0.5]
+          { gloss: 0.24 }
         );
         if (eyeScaleY > 0.35) {
           pushBox(
             headM,
-            { pos: [side * 0.24 + 0.035, 0.11, 0.535], scale: [0.055, 0.055, 0.03] },
-            [1, 1, 1],
-            [0.95, 0.98, 1.0],
-            1,
-            [1, 1, 1]
+            { pos: [side * 0.24 + 0.032, 0.10, 0.528], scale: [0.052, 0.052, 0.026] },
+            [0.98, 0.96, 0.92],
+            { emissive: [0.28, 0.27, 0.25] }
           );
         }
-        // Always-on soft pink pixel blush cheeks (brighter when happy/waiting)
-        const blushBoost = showBlush ? 1.15 : 1.0;
+        // Soft coral-pink blush cheeks
+        const blushBoost = showBlush ? 1.16 : 1.0;
         pushBox(
           headM,
-          { pos: [side * 0.39, -0.12, 0.48], scale: [0.17 * blushBoost, 0.085 * blushBoost, 0.05] },
+          { pos: [side * 0.40, -0.12, 0.48], scale: [0.17 * blushBoost, 0.085 * blushBoost, 0.045] },
           dogBlush,
-          [0.24, 0.08, 0.10],
-          0.92,
-          [1, 0.78, 0.80]
+          { alpha: 0.88 }
         );
       }
 
-      // Orange blocky pyramid ears with warm inner triangle
+      // Warm caramel blocky pyramid ears with soft peach inner triangle
       const dogEars = [
         { side: -1, tilt: earLTilt * 0.72 },
         { side: 1, tilt: earRTilt * 0.72 },
@@ -810,35 +815,39 @@
         }));
         items.push({
           mesh: 'voxelPyramid',
-          matrix: mat4Multiply(earM, mat4Compose({ scale: [0.42, 0.54, 0.42] })),
-          color: dogOrange,
-          emissive: [0.09, 0.04, 0.01],
+          matrix: mat4Multiply(earM, mat4Compose({ scale: [0.42, 0.52, 0.42] })),
+          color: dogCaramel,
+          emissive: [0, 0, 0],
           alpha: 1,
-          rim: dogRim,
+          rim: matteRim,
+          spec: 0.0,
         });
         items.push({
           mesh: 'voxelPyramid',
-          matrix: mat4Multiply(earM, mat4Compose({ pos: [0, -0.04, 0.10], scale: [0.22, 0.30, 0.18] })),
+          matrix: mat4Multiply(earM, mat4Compose({ pos: [0, -0.04, 0.10], scale: [0.22, 0.29, 0.18] })),
           color: dogEarInner,
-          emissive: [0.12, 0.08, 0.04],
+          emissive: [0, 0, 0],
           alpha: 1,
-          rim: [1, 0.9, 0.8],
+          rim: matteRim,
+          spec: 0.0,
         });
       }
 
-      // Floating pixel companion cube orbiting above head (like the original voxel puppy!)
-      const orbitA = tSec * (state === 'thinking' ? 3.2 : 1.7);
+      // Soft pastel companion cube orbiting gently above head
+      const orbitA = tSec * (state === 'thinking' ? 3.0 : 1.6);
       pushBox(
         rootM,
         {
-          pos: [Math.cos(orbitA) * 0.86, 1.12 + Math.sin(tSec * 2.8) * 0.06, Math.sin(orbitA) * 0.44],
-          rot: [tSec * 1.4, tSec * 2.0, 0],
-          scale: [0.16, 0.16, 0.16],
+          pos: [Math.cos(orbitA) * 0.84, 1.12 + Math.sin(tSec * 2.6) * 0.05, Math.sin(orbitA) * 0.42],
+          rot: [tSec * 1.2, tSec * 1.8, 0],
+          scale: [0.14, 0.14, 0.14],
         },
-        meta.accent,
-        [meta.accent[0] * 0.72, meta.accent[1] * 0.72, meta.accent[2] * 0.72],
-        0.94,
-        [1, 1, 1]
+        softAccent,
+        {
+          emissive: [softAccent[0] * 0.20, softAccent[1] * 0.20, softAccent[2] * 0.20],
+          alpha: 0.90,
+          gloss: 0.18,
+        }
       );
     } else {
       // =====================================================================
@@ -1034,9 +1043,9 @@
       });
     }
 
-    // State-Specific Live 3D Props
+    // State-Specific Live 3D Props (gentle pastel illumination, no blinding neon)
     if (state === 'working') {
-      // Floating holographic keyboard + rising particles
+      // Soft floating mini keyboard + gentle rising sparkles
       const deckM = mat4Multiply(rootM, mat4Compose({
         pos: [0, -0.62, 0.78],
         rot: [0.28, 0, 0],
@@ -1044,10 +1053,11 @@
       items.push({
         mesh: 'holoDeck',
         matrix: deckM,
-        color: [0.14, 0.78, 0.98],
-        emissive: [0.14, 0.56, 0.74],
-        alpha: 0.48,
-        rim: [0.6, 0.96, 1],
+        color: [0.42, 0.74, 0.88],
+        emissive: [0.08, 0.18, 0.24],
+        alpha: 0.56,
+        rim: [0.35, 0.62, 0.75],
+        spec: 0.06,
       });
       for (let i = 0; i < 4; i++) {
         const kx = -0.33 + i * 0.22;
@@ -1055,10 +1065,11 @@
         items.push({
           mesh: 'holoKey',
           matrix: mat4Multiply(deckM, mat4Compose({ pos: [kx, 0.045 + glow * 0.02, 0.02] })),
-          color: [0.46, 0.94, 1.0],
-          emissive: [0.32 * glow, 0.75 * glow, 0.95 * glow],
-          alpha: 0.85,
-          rim: [1, 1, 1],
+          color: [0.76, 0.90, 0.96],
+          emissive: [0.10 * glow, 0.22 * glow, 0.28 * glow],
+          alpha: 0.86,
+          rim: [0.4, 0.65, 0.75],
+          spec: 0.08,
         });
       }
       for (let i = 0; i < 4; i++) {
@@ -1069,12 +1080,13 @@
           matrix: mat4Multiply(rootM, mat4Compose({
             pos: [Math.cos(angle) * 0.72, -0.3 + pPhase * 1.25, Math.sin(angle) * 0.52 + 0.25],
             rot: [tSec * 2, tSec * 3, 0],
-            scale: [0.62 * (1 - pPhase * 0.5), 0.62 * (1 - pPhase * 0.5), 0.62 * (1 - pPhase * 0.5)],
+            scale: [0.52 * (1 - pPhase * 0.5), 0.52 * (1 - pPhase * 0.5), 0.52 * (1 - pPhase * 0.5)],
           })),
-          color: meta.accent,
-          emissive: [meta.accent[0] * 0.8, meta.accent[1] * 0.8, meta.accent[2] * 0.8],
-          alpha: (1 - pPhase) * 0.9,
-          rim: [1, 1, 1],
+          color: [0.55, 0.82, 0.94],
+          emissive: [0.14, 0.24, 0.30],
+          alpha: (1 - pPhase) * 0.78,
+          rim: [0.4, 0.6, 0.7],
+          spec: 0.12,
         });
       }
     } else if (state === 'thinking') {
@@ -1230,22 +1242,24 @@
     'uniform vec3 uEmissive;',
     'uniform vec3 uRimColor;',
     'uniform float uAlpha;',
+    'uniform float uSpec;',
     'uniform vec3 uCameraPos;',
     'void main() {',
     '  vec3 N = normalize(vNormal);',
     '  vec3 V = normalize(uCameraPos - vWorldPos);',
-    '  vec3 keyDir = normalize(vec3(0.55, 0.85, 0.72));',
-    '  vec3 fillDir = normalize(vec3(-0.70, 0.25, 0.45));',
-    '  float keyDiff = max(dot(N, keyDir), 0.0);',
-    '  float fillDiff = max(dot(N, fillDir), 0.0);',
+    '  vec3 keyDir = normalize(vec3(0.45, 0.80, 0.78));',
+    '  vec3 fillDir = normalize(vec3(-0.65, 0.25, 0.55));',
+    '  float keyWrap = pow(dot(N, keyDir) * 0.5 + 0.5, 1.45);',
+    '  float fillWrap = max(dot(N, fillDir) * 0.5 + 0.5, 0.0);',
     '  float hemi = 0.5 + 0.5 * N.y;',
-    '  vec3 ambient = mix(vec3(0.30, 0.32, 0.38), vec3(0.56, 0.58, 0.62), hemi);',
+    '  vec3 shadowTint = mix(vec3(0.68, 0.64, 0.66), vec3(0.84, 0.82, 0.80), hemi);',
+    '  vec3 lightCol = shadowTint * 0.60 + vec3(0.42, 0.40, 0.37) * keyWrap + vec3(0.14, 0.14, 0.16) * fillWrap;',
     '  vec3 H = normalize(keyDir + V);',
-    '  float spec = pow(max(dot(N, H), 0.0), 22.0) * 0.26;',
-    '  float fresnel = pow(1.0 - max(dot(N, V), 0.0), 2.4) * 0.48;',
-    '  vec3 lit = uColor * (ambient + vec3(0.76, 0.75, 0.72) * keyDiff + vec3(0.24, 0.30, 0.36) * fillDiff)',
-    '           + vec3(spec) + uRimColor * fresnel + uEmissive;',
-    '  gl_FragColor = vec4(clamp(lit, 0.0, 1.0) * uAlpha, uAlpha);',
+    '  float spec = pow(max(dot(N, H), 0.0), 32.0) * uSpec;',
+    '  float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.0) * 0.16;',
+    '  vec3 lit = uColor * lightCol + vec3(spec) + uRimColor * fresnel + uEmissive;',
+    '  lit = lit / (vec3(1.0) + max(lit - vec3(0.86), vec3(0.0)) * 0.75);',
+    '  gl_FragColor = vec4(clamp(lit, 0.0, 0.97) * uAlpha, uAlpha);',
     '}',
   ].join('\n');
 
@@ -1298,6 +1312,7 @@
       uEmissive: gl.getUniformLocation(program, 'uEmissive'),
       uRimColor: gl.getUniformLocation(program, 'uRimColor'),
       uAlpha: gl.getUniformLocation(program, 'uAlpha'),
+      uSpec: gl.getUniformLocation(program, 'uSpec'),
       uCameraPos: gl.getUniformLocation(program, 'uCameraPos'),
     };
 
@@ -1366,6 +1381,7 @@
             gl.uniform3f(loc.uEmissive, item.emissive[0], item.emissive[1], item.emissive[2]);
             gl.uniform3f(loc.uRimColor, item.rim[0], item.rim[1], item.rim[2]);
             gl.uniform1f(loc.uAlpha, item.alpha);
+            gl.uniform1f(loc.uSpec, typeof item.spec === 'number' ? item.spec : 0.04);
             gl.drawElements(gl.TRIANGLES, gm.count, gl.UNSIGNED_SHORT, 0);
           }
         };
@@ -1427,12 +1443,12 @@
             const wnz = nMat[2] * nx + nMat[5] * ny + nMat[8] * nz;
             const nLen = Math.hypot(wnx, wny, wnz) || 1;
             const diff = Math.max(0, (wnx * lx + wny * ly + wnz * lz) / nLen);
-            const rim = Math.pow(1 - Math.max(0, wnz / nLen), 2.2) * 0.35;
-            const shade = 0.42 + diff * 0.62;
+            const rim = Math.pow(1 - Math.max(0, wnz / nLen), 2.8) * 0.14;
+            const shade = 0.56 + diff * 0.36;
 
-            const r = Math.min(255, Math.round((item.color[0] * shade + item.rim[0] * rim + item.emissive[0]) * 255));
-            const g = Math.min(255, Math.round((item.color[1] * shade + item.rim[1] * rim + item.emissive[1]) * 255));
-            const b = Math.min(255, Math.round((item.color[2] * shade + item.rim[2] * rim + item.emissive[2]) * 255));
+            const r = Math.min(246, Math.round((item.color[0] * shade + item.rim[0] * rim + item.emissive[0]) * 255));
+            const g = Math.min(244, Math.round((item.color[1] * shade + item.rim[1] * rim + item.emissive[1]) * 255));
+            const b = Math.min(240, Math.round((item.color[2] * shade + item.rim[2] * rim + item.emissive[2]) * 255));
 
             tris.push({
               z: (p0.z + p1.z + p2.z) / 3,
