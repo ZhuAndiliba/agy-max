@@ -376,7 +376,7 @@
     .agy-lb-metrics[data-motion="eco"] .agy-lb-canvas,.agy-lb-metrics[data-motion="reduced"] .agy-lb-canvas,.agy-lb-metrics[data-motion="eco"] .agy-lb-float,.agy-lb-metrics[data-motion="reduced"] .agy-lb-float,.agy-lb-metrics[data-motion="eco"] .agy-lb-spark-dot,.agy-lb-metrics[data-motion="reduced"] .agy-lb-spark-dot,.agy-lb-metrics[data-motion="eco"] .agy-lb-card::before,.agy-lb-metrics[data-motion="reduced"] .agy-lb-card::before{display:none!important}
     .agy-lb-metrics[data-motion="eco"] .agy-lb-card,.agy-lb-metrics[data-motion="reduced"] .agy-lb-card,.agy-lb-metrics[data-motion="eco"] .agy-lb-card-flash,.agy-lb-metrics[data-motion="reduced"] .agy-lb-card-flash,.agy-lb-metrics[data-motion="eco"] .agy-lb-pulse-dot,.agy-lb-metrics[data-motion="reduced"] .agy-lb-pulse-dot,.agy-lb-metrics[data-motion="eco"] .agy-lb-combo,.agy-lb-metrics[data-motion="reduced"] .agy-lb-combo,.agy-lb-metrics[data-motion="eco"] .agy-lb-pulse,.agy-lb-metrics[data-motion="reduced"] .agy-lb-pulse,.agy-lb-metrics[data-motion="eco"] .agy-lb-pop,.agy-lb-metrics[data-motion="reduced"] .agy-lb-pop,.agy-lb-metrics[data-motion="eco"] .agy-lb-crit,.agy-lb-metrics[data-motion="reduced"] .agy-lb-crit,.agy-lb-metrics[data-motion="eco"] .agy-lb-card-shake,.agy-lb-metrics[data-motion="reduced"] .agy-lb-card-shake{animation:none!important}
     .agy-lb-metrics[data-motion="eco"] .agy-lb-micro,.agy-lb-metrics[data-motion="reduced"] .agy-lb-micro,.agy-lb-metrics[data-motion="eco"] .agy-lb-tok-delta,.agy-lb-metrics[data-motion="reduced"] .agy-lb-tok-delta,.agy-lb-metrics[data-motion="eco"] .agy-lb-rate,.agy-lb-metrics[data-motion="reduced"] .agy-lb-rate{box-shadow:none!important;text-shadow:none!important}
-    .agy-lb-notice{margin-bottom:10px}
+    .agy-lb-notice{margin-bottom:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
   `;
 
   globalThis.__agyCreateLiveBurn = function createLiveBurn(env = {}) {
@@ -3957,6 +3957,31 @@
           }, h('span', null, text('需先启用「统计与额度」模块后在「概览」生效', 'Enable the "Telemetry & Quota" module first to activate Live Burn Meter in Overview')))
         : null;
 
+      const motionNotice = prefersReducedMotion
+        ? h('div', {
+            className: 'pt-acct-warn-box agy-lb-notice',
+            role: 'status',
+            'data-testid': 'agy-live-burn-motion-notice',
+            'data-reason': 'reduced'
+          }, h('span', null, text('系统已开启「减少动态效果」，粒子、连击与 60fps 滚表动效已自动暂停（数值仍实时更新）。', 'System "Reduce motion" is enabled. Particles, COMBO, and 60fps rolling animations are paused (numbers still update live).')))
+        : opts.memoryEcoCss === true
+          ? h('div', {
+              className: 'pt-acct-warn-box agy-lb-notice',
+              role: 'status',
+              'data-testid': 'agy-live-burn-motion-notice',
+              'data-reason': 'eco'
+            },
+            h('span', null, text('已开启「省电样式」，粒子、连击与 60fps 滚表动效已自动暂停（数值仍实时更新）。', 'Eco mode is enabled. Particles, COMBO, and 60fps rolling animations are paused (numbers still update live).')),
+            h('button', {
+              type: 'button',
+              className: 'pt-mod-cfg-link',
+              'data-testid': 'agy-live-burn-disable-eco',
+              onClick: () => { void changeFn({ memoryEcoCss: false }); }
+            }, text('关闭省电样式', 'Turn off Eco mode')))
+          : null;
+
+      if (notice || motionNotice) ensureStyle();
+
       const rows = [
         toggle(
           'liveBurnEnabled',
@@ -3991,7 +4016,7 @@
         )
       ];
 
-      const body = h(api.R?.Fragment || 'div', null, notice, h(TP, null, ...rows));
+      const body = h(api.R?.Fragment || 'div', null, notice, motionNotice, h(TP, null, ...rows));
       return typeof settingsSection === 'function'
         ? settingsSection(text('更牛逼的消耗量', 'Live Burn Meter'), body)
         : body;

@@ -58,6 +58,7 @@ if (isMain()) {
       const current = settings.get();
       if (current.enabled === false) return;
       missingPortPolls++;
+      const detectedAt = Date.now();
       if (!shortcutsHealed) {
         shortcutsHealed = true;
         if (!hasCustomLauncher(paths.data)) {
@@ -70,7 +71,8 @@ if (isMain()) {
           installDir: paths.installed,
           enabled: true,
           coldStartReopen: current.coldStartReopen !== false,
-          home: paths.home
+          home: paths.home,
+          now: detectedAt
         });
         if (coldRes?.reopened) {
           coldStartHandled = true;
