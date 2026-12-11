@@ -146,6 +146,26 @@ export const MODULE_CATALOG = Object.freeze([
     dataFiles: Object.freeze([])
   }),
   Object.freeze({
+    id: 'pet-bot',
+    order: 58,
+    defaultInstalled: false,
+    category: 'optional-pack',
+    displayName: Object.freeze({ 'zh-CN': '3D 桌面伴侣 Bot', 'zh-TW': '3D 桌面伴侶 Bot', en: '3D Desktop Companion Bot' }),
+    description: Object.freeze({
+      'zh-CN': '独立 3D 桌面宠物与单 Bot 对话框，跨本机 / SSH / WSL / Colab 多窗口监控会话、主动提醒并执行项目与对话操作。',
+      'zh-TW': '獨立 3D 桌面寵物與單 Bot 對話框，跨本機 / SSH / WSL / Colab 多視窗監控會話、主動提醒並執行專案與對話操作。',
+      en: 'Standalone 3D desktop pet and single-bot dialog monitoring local, SSH, WSL, and Colab windows with proactive alerts and cross-window actions.'
+    }),
+    settingsKeys: Object.freeze([
+      'petBotEnabled', 'petVisible', 'petWorkspaceDir', 'petModel',
+      'petNotifyMode', 'petQuietFrom', 'petQuietTo',
+      'petMaxProactivePerDay', 'petAllowAllOps'
+    ]),
+    clientHelpers: Object.freeze([]),
+    clientScripts: Object.freeze(['pet-bot.js']),
+    dataFiles: Object.freeze(['pet-bridge.json', 'pet-state.json', 'pet-workspace'])
+  }),
+  Object.freeze({
     id: 'proxy',
     order: 70,
     defaultInstalled: false,

@@ -1,0 +1,1147 @@
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { request as httpRequest } from 'node:http';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
+
+import {
+  buildSystemNotificationCommand,
+  createBridgeServer,
+  resolveSafeAssetPath,
+  sanitizeNotificationText,
+  sendSystemNotification,
+  timingSafeTokenEqual
+} from './bridge-server.mjs';
+import { createPetBotController, registerModule } from './service.mjs';
+import { MODULE_BY_ID, OPTIONAL_MODULE_IDS } from '../core/catalog.mjs';
+import { createHookBus } from '../core/hook-bus.mjs';
+import { PACKAGE_ITEMS, safePackagePath } from '../../lib/package.mjs';
+import { createSettingsStore, DEFAULT_SETTINGS, normalizeSettings, PET_NOTIFY_MODE_OPTIONS } from '../../lib/settings.mjs';
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = resolve(HERE, '..', '..');
+
+function makeTempDir(prefix = 'agy-pet-bridge-') {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  return {
+    dir,
+    clean() {
+      try { rmSync(dir, { recursive: true, force: true }); } catch {}
+    }
+  };
+}
+
+function makeMockCoreDeps() {
+  const memState = {
+    name: 'Mochi',
+    bot: '# Mochi\nCompanion bot',
+    style: 'Warm and concise',
+    memory: '# Memory\n- Prefers TypeScript',
+    later: '',
+    watch: 'waiting -> notify\nfailed -> notify\ndone -> tell',
+    laterItems: [],
+    chat: [],
+    timeline: [],
+    initCalls: []
+  };
+
+  const workspaceInit = {
+    resolvePetWorkspaceDir(dataDir, customDir) {
+      return customDir ? resolve(customDir) : resolve(dataDir, 'pet-workspace');
+    },
+    ensurePetWorkspace(opts) {
+      memState.initCalls.push(opts);
+      mkdirSync(opts.workspaceDir, { recursive: true });
+      return {
+        workspaceDir: opts.workspaceDir,
+        bridgeInfoPath: opts.bridgeInfoPath || '',
+        createdFiles: ['BOT.md'],
+        refreshedFiles: ['.agents/hooks.json', '.agents/plugins/pet/mcp_config.json']
+      };
+    },
+    readPetProfile(workspaceDir) {
+      return {
+        workspaceDir,
+        name: memState.name,
+        bot: memState.bot,
+        style: memState.style,
+        memory: memState.memory,
+        later: memState.later,
+        watch: memState.watch,
+        laterItems: [...memState.laterItems]
+      };
+    },
+    updatePetMemory(_workspaceDir, { action = 'append', text = '', section = 'Notes' } = {}) {
+      if (action === 'replace') memState.memory = text;
+      else if (action === 'remove') memState.memory = memState.memory.replace(text, '').trim();
+      else memState.memory = `${memState.memory}\n- ${text}`.trim();
+      return { ok: true, action, section, changed: true, memory: memState.memory, path: 'MEMORY.md' };
+    },
+    appendTimeline(_workspaceDir, entry) {
+      memState.timeline.push(entry);
+      return { ok: true, entry };
+    },
+    readPetChat(_workspaceDir, limit = 50) {
+      return memState.chat.slice(-limit);
+    },
+    appendPetChat(_workspaceDir, msg) {
+      const saved = { id: `msg-${memState.chat.length + 1}`, ...msg };
+      memState.chat.push(saved);
+      return saved;
+    },
+    addLaterItem(_workspaceDir, item) {
+      const obj = typeof item === 'string' ? { text: item } : item;
+      const saved = {
+        id: `later-${memState.laterItems.length + 1}`,
+        done: false,
+        text: obj.text || obj.title || '',
+        due: obj.due || '',
+        host: obj.host || '',
+        cascadeId: obj.cascadeId || '',
+        note: obj.note || '',
+        createdAt: new Date().toISOString()
+      };
+      memState.laterItems.push(saved);
+      return saved;
+    },
+    listLaterItems() {
+      return [...memState.laterItems];
+    },
+    markLaterDone(_workspaceDir, id) {
+      const item = memState.laterItems.find(x => x.id === id);
+      if (!item) return { ok: true, found: false };
+      item.done = true;
+      return { ok: true, found: true, item };
+    }
+  };
+
+  const pacerMod = {
+    parseWatchRules(markdown) {
+      return String(markdown || '')
+        .split(/\r?\n/)
+        .map(line => line.trim())
+        .filter(Boolean)
+        .map((raw, idx) => {
+          const [typePart, actionPart] = raw.split('->').map(s => s.trim());
+          return { type: typePart, filters: {}, action: actionPart || 'tell', raw, line: idx + 1 };
+        });
+    },
+    matchWatchRule(rules, event) {
+      const t = event?.type || event?.status;
+      return rules.find(r => r.type === t || r.type === 'any') || null;
+    },
+    createBotPacer({ maxPerDay = 8 } = {}) {
+      let queue = [];
+      let sentToday = 0;
+      let limit = maxPerDay;
+      return {
+        push(ev) { queue.push(ev); },
+        flushDue() {
+          const out = queue;
+          queue = [];
+          return out;
+        },
+        clear() { queue = []; },
+        canProactive() { return sentToday < limit; },
+        recordProactive() { sentToday++; },
+        snapshot() { return { queued: queue.length, sentToday, maxPerDay: limit }; },
+        updateConfig(patch) {
+          if (Number.isInteger(patch?.maxPerDay)) limit = patch.maxPerDay;
+        }
+      };
+    }
+  };
+
+  const petSettings = {
+    PET_BOT_DEFAULTS: {
+      petBotEnabled: false,
+      petVisible: true,
+      petWorkspaceDir: '',
+      petModel: 'flash',
+      petNotifyMode: 'card',
+      petQuietFrom: '23:00',
+      petQuietTo: '08:00',
+      petMaxProactivePerDay: 8,
+      petAllowAllOps: true
+    },
+    PET_BOT_KEYS: [
+      'petBotEnabled', 'petVisible', 'petWorkspaceDir', 'petModel',
+      'petNotifyMode', 'petQuietFrom', 'petQuietTo',
+      'petMaxProactivePerDay', 'petAllowAllOps'
+    ]
+  };
+
+  return { memState, workspaceInit, pacerMod, petSettings };
+}
+
+function rawHttpGet(urlStr, headers = {}) {
+  const parsed = new URL(urlStr);
+  return new Promise((resolvePromise, rejectPromise) => {
+    const req = httpRequest({
+      hostname: parsed.hostname,
+      port: parsed.port,
+      path: `${parsed.pathname}${parsed.search}`,
+      method: 'GET',
+      headers
+    }, res => {
+      const chunks = [];
+      res.on('data', c => chunks.push(c));
+      res.on('end', () => resolvePromise({
+        status: res.statusCode,
+        headers: res.headers,
+        body: Buffer.concat(chunks).toString('utf8')
+      }));
+    });
+    req.on('error', rejectPromise);
+    req.end();
+  });
+}
+
+function openSseStream(urlStr, headers = {}) {
+  const parsed = new URL(urlStr);
+  return new Promise((resolvePromise, rejectPromise) => {
+    const events = [];
+    let buffer = '';
+    const waiters = [];
+    const req = httpRequest({
+      hostname: parsed.hostname,
+      port: parsed.port,
+      path: `${parsed.pathname}${parsed.search}`,
+      method: 'GET',
+      headers
+    }, res => {
+      res.setEncoding('utf8');
+      let closed = false;
+      res.on('data', chunk => {
+        buffer += chunk;
+        let idx;
+        while ((idx = buffer.indexOf('\n\n')) >= 0) {
+          const block = buffer.slice(0, idx);
+          buffer = buffer.slice(idx + 2);
+          if (!block.trim()) continue;
+          if (block.startsWith(':')) {
+            events.push({ comment: block.slice(1).trim() });
+          } else {
+            let eventName = 'message';
+            const dataLines = [];
+            for (const line of block.split('\n')) {
+              if (line.startsWith('event:')) eventName = line.slice(6).trim();
+              else if (line.startsWith('data:')) dataLines.push(line.slice(5).trim());
+            }
+            let data = dataLines.join('\n');
+            try { data = JSON.parse(data); } catch {}
+            events.push({ event: eventName, data });
+          }
+          for (let i = waiters.length - 1; i >= 0; i--) {
+            const w = waiters[i];
+            const found = events.find(w.pred);
+            if (found) {
+              waiters.splice(i, 1);
+              clearTimeout(w.timer);
+              w.resolve(found);
+            }
+          }
+        }
+      });
+      res.on('end', () => { closed = true; });
+      resolvePromise({
+        status: res.statusCode,
+        headers: res.headers,
+        events,
+        isClosed: () => closed,
+        waitFor(pred, timeoutMs = 2000) {
+          const hit = events.find(pred);
+          if (hit) return Promise.resolve(hit);
+          return new Promise((resP, rejP) => {
+            const timer = setTimeout(() => rejP(new Error('SSE wait timed out')), timeoutMs);
+            waiters.push({ pred, resolve: resP, timer });
+          });
+        },
+        close() {
+          try { req.destroy(); } catch {}
+        }
+      });
+    });
+    req.on('error', rejectPromise);
+    req.end();
+  });
+}
+
+test('bridge-server enforces loopback binding, 32-byte token, 0o600 bridge file, timingSafeEqual auth, and clean teardown', async () => {
+  const tmp = makeTempDir();
+  try {
+    const uiDir = join(tmp.dir, 'ui');
+    mkdirSync(uiDir, { recursive: true });
+    writeFileSync(join(uiDir, 'pet-3d.html'), '<!doctype html><h1>Pet</h1>', 'utf8');
+    writeFileSync(join(uiDir, 'chat.html'), '<!doctype html><h1>Chat</h1>', 'utf8');
+    writeFileSync(join(uiDir, 'notify.html'), '<!doctype html><h1>Notify</h1>', 'utf8');
+    writeFileSync(join(uiDir, 'shared.css'), 'body{margin:0}', 'utf8');
+    writeFileSync(join(uiDir, 'pet-3d.js'), 'console.log("pet");', 'utf8');
+    writeFileSync(join(tmp.dir, 'secret.txt'), 'TOP_SECRET', 'utf8');
+
+    const bridge = await createBridgeServer({
+      dataDir: tmp.dir,
+      uiDir,
+      heartbeatMs: 60,
+      handlers: {
+        getState: () => ({ ok: true, pet: { visible: true, mood: 'idle' }, windows: [], notifications: [], chat: [] })
+      }
+    });
+
+    try {
+      assert.equal(bridge.server.address().address, '127.0.0.1');
+      assert.ok(bridge.port > 0);
+      assert.match(bridge.token, /^[0-9a-f]{64}$/);
+      assert.equal(bridge.url, `http://127.0.0.1:${bridge.port}`);
+
+      const infoPath = join(tmp.dir, 'pet-bridge.json');
+      assert.equal(existsSync(infoPath), true);
+      const info = JSON.parse(readFileSync(infoPath, 'utf8'));
+      assert.equal(info.port, bridge.port);
+      assert.equal(info.url, bridge.url);
+      assert.equal(info.token, bridge.token);
+      assert.equal(info.pid, process.pid);
+      assert.ok(info.startedAt);
+      if (process.platform !== 'win32') {
+        assert.equal(statSync(infoPath).mode & 0o777, 0o600);
+      }
+
+      // timingSafeTokenEqual checks
+      assert.equal(timingSafeTokenEqual(bridge.token, bridge.token), true);
+      assert.equal(timingSafeTokenEqual('short', bridge.token), false);
+      assert.equal(timingSafeTokenEqual('0'.repeat(64), bridge.token), false);
+      assert.equal(timingSafeTokenEqual('', bridge.token), false);
+
+      // Auth rejections
+      assert.equal((await fetch(`${bridge.url}/api/state`)).status, 401);
+      assert.equal((await fetch(`${bridge.url}/api/state?token=wrong`)).status, 401);
+      assert.equal((await fetch(`${bridge.url}/api/state`, { headers: { Authorization: 'Bearer wrong' } })).status, 401);
+      assert.equal((await fetch(`${bridge.url}/api/events`)).status, 401);
+
+      // Auth via Authorization: Bearer header
+      const bearerRes = await fetch(`${bridge.url}/api/state`, {
+        headers: { Authorization: `Bearer ${bridge.token}` }
+      });
+      assert.equal(bearerRes.status, 200);
+      const bearerJson = await bearerRes.json();
+      assert.equal(bearerJson.pet.mood, 'idle');
+
+      // Auth via ?token= query param
+      const queryRes = await fetch(`${bridge.url}/api/state?token=${bridge.token}`);
+      assert.equal(queryRes.status, 200);
+
+      // Static HTML routes (CSP allows Tauri v2 IPC and disallows inline scripts)
+      for (const route of ['/pet', '/chat', '/notify']) {
+        const res = await fetch(`${bridge.url}${route}`);
+        assert.equal(res.status, 200);
+        assert.match(res.headers.get('content-type') || '', /text\/html/);
+        assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
+        const csp = res.headers.get('content-security-policy') || '';
+        assert.match(csp, /script-src 'self'(?:;|$)/);
+        assert.equal(csp.includes("script-src 'self' 'unsafe-inline'"), false);
+        assert.match(csp, /connect-src 'self' ipc: http:\/\/ipc\.localhost/);
+      }
+
+      // Static valid assets
+      const cssRes = await fetch(`${bridge.url}/assets/shared.css`);
+      assert.equal(cssRes.status, 200);
+      assert.match(cssRes.headers.get('content-type') || '', /text\/css/);
+      const jsRes = await fetch(`${bridge.url}/assets/pet-3d.js`);
+      assert.equal(jsRes.status, 200);
+      assert.match(jsRes.headers.get('content-type') || '', /text\/javascript/);
+
+      // Path traversal and forbidden extension attacks on /assets/
+      assert.equal(resolveSafeAssetPath(uiDir, '../secret.txt'), null);
+      assert.equal(resolveSafeAssetPath(uiDir, '%2e%2e%2fsecret.txt'), null);
+      assert.equal(resolveSafeAssetPath(uiDir, 'sub/pet-3d.js'), null);
+      assert.equal(resolveSafeAssetPath(uiDir, 'pet-3d.html'), null);
+      assert.equal(resolveSafeAssetPath(uiDir, 'bad\0.js'), null);
+
+      const traversalPaths = [
+        '/assets/%2e%2e%2fsecret.txt',
+        '/assets/..%5csecret.txt',
+        '/assets/sub/pet-3d.js',
+        '/assets/pet-3d.html',
+        '/assets/bad%00.js'
+      ];
+      for (const badPath of traversalPaths) {
+        const raw = await rawHttpGet(`${bridge.url}${badPath}`);
+        assert.ok(raw.status === 400 || raw.status === 404, `Expected 400/404 for ${badPath}, got ${raw.status}`);
+        assert.equal(raw.body.includes('TOP_SECRET'), false);
+      }
+
+      // Symlink inside uiDir must be refused
+      const linkPath = join(uiDir, 'linked.js');
+      try {
+        symlinkSync(join(tmp.dir, 'secret.txt'), linkPath);
+        const symRes = await fetch(`${bridge.url}/assets/linked.js`);
+        assert.equal(symRes.status, 404);
+      } catch {
+        // Windows without Developer Mode may disallow symlink creation; skip only symlink assertion.
+      }
+
+      // SSE streaming + initial state + broadcast + heartbeat
+      const sse = await openSseStream(`${bridge.url}/api/events?token=${bridge.token}`);
+      assert.equal(sse.status, 200);
+      assert.match(String(sse.headers['content-type'] || ''), /text\/event-stream/);
+      const initEv = await sse.waitFor(e => e.event === 'state');
+      assert.equal(initEv.data.pet.visible, true);
+
+      bridge.broadcast('emote', { mood: 'happy', anim: 'happy', bubble: 'Yay!' });
+      const emoteEv = await sse.waitFor(e => e.event === 'emote');
+      assert.equal(emoteEv.data.bubble, 'Yay!');
+
+      const hbEv = await sse.waitFor(e => e.comment === 'heartbeat', 1500);
+      assert.equal(hbEv.comment, 'heartbeat');
+
+      // Teardown closes SSE client and cleans up pet-bridge.json
+      await bridge.close();
+      await new Promise(r => setTimeout(r, 30));
+      assert.equal(existsSync(infoPath), false);
+      assert.equal(bridge.clientCount(), 0);
+      assert.equal(sse.isClosed(), true);
+      sse.close();
+    } finally {
+      await bridge.close();
+    }
+  } finally {
+    tmp.clean();
+  }
+});
+
+test('pet-bot service wires all HTTP endpoints, multi-window orchestration, WATCH/Pacer alerts, pet chat lifecycle, and bus unload', async () => {
+  const tmp = makeTempDir();
+  try {
+    const settingsStore = createSettingsStore(tmp.dir);
+    settingsStore.set({ petBotEnabled: true, petVisible: true, petNotifyMode: 'card', petAllowAllOps: true });
+    const bus = createHookBus();
+    const { memState, workspaceInit, pacerMod, petSettings } = makeMockCoreDeps();
+
+    const sysNotifies = [];
+    const activatedApps = [];
+    const revealedPaths = [];
+    const cdpCalls = [];
+    const evalLog = [];
+    const switchedHosts = [];
+
+    let openWindows = [
+      { targetId: 'win-local', sshHost: '', sshKind: '', origin: 'https://127.0.0.1:4000' },
+      { targetId: 'win-ssh-1', sshHost: 'gpu-box', sshKind: 'ssh', origin: 'https://127.0.0.1:4001' }
+    ];
+    let localConvStatus = 'running';
+    let createdCounter = 0;
+
+    // Register mock sshTabs.* RPCs on the hook bus
+    bus.registerRpc('ssh-remote', 'sshTabs.', async request => {
+      if (request.method === 'sshTabs.list') {
+        return {
+          ok: true,
+          tabs: [{ host: 'gpu-box', open: true, pinned: true }],
+          availableHosts: [
+            { host: 'gpu-box', detail: 'root@10.0.0.5', source: 'config', open: true },
+            { host: 'ubuntu-wsl', detail: 'WSL 2 (Ubuntu)', source: 'wsl', wsl: { distro: 'Ubuntu', version: 2 }, open: false },
+            { host: 'colab-t4', detail: 'Colab T4', source: 'colab', colab: { gpu: 'T4', running: false }, open: false }
+          ]
+        };
+      }
+      if (request.method === 'sshTabs.switch') {
+        switchedHosts.push(request.host);
+        if (request.host === 'ubuntu-wsl' && !openWindows.some(w => w.sshHost === 'ubuntu-wsl')) {
+          openWindows.push({ targetId: 'win-wsl-1', sshHost: 'ubuntu-wsl', sshKind: 'ssh', origin: 'https://127.0.0.1:4002' });
+        }
+        return { ok: true, host: request.host };
+      }
+      return { ok: false };
+    });
+
+    const hubWindows = {
+      list: () => openWindows.map(w => ({ ...w })),
+      cdpSend: async (targetId, method, params) => {
+        cdpCalls.push({ targetId, method, params });
+        return { ok: true };
+      },
+      evalIn: async (targetId, expression) => {
+        evalLog.push({ targetId, expression });
+        if (expression.includes('petListConversations')) {
+          if (targetId === 'win-local') {
+            return {
+              ok: true,
+              activeCascadeId: 'conv-1',
+              email: 'dev@example.com',
+              projects: [{ id: 'proj-a', name: 'AgyMax', folderUri: 'file:///repo', kind: 'folder' }],
+              conversations: [
+                {
+                  id: 'conv-1',
+                  cascadeId: 'conv-1',
+                  title: 'Build feature',
+                  projectId: 'proj-a',
+                  projectName: 'AgyMax',
+                  status: localConvStatus,
+                  running: localConvStatus === 'running',
+                  waiting: localConvStatus === 'waiting',
+                  unread: localConvStatus === 'unread',
+                  failed: localConvStatus === 'failed',
+                  idle: localConvStatus === 'idle',
+                  updatedAtMs: Date.now()
+                }
+              ]
+            };
+          }
+          return {
+            ok: true,
+            activeCascadeId: 'remote-c1',
+            email: 'dev@example.com',
+            projects: [],
+            conversations: [
+              { id: 'remote-c1', cascadeId: 'remote-c1', title: 'Train model', projectName: 'ML', status: 'idle', running: false, waiting: false, unread: false, failed: false, idle: true, updatedAtMs: Date.now() }
+            ]
+          };
+        }
+        if (expression.includes('petCreateProject')) {
+          return { ok: true, projectId: `proj-${++createdCounter}`, reused: false };
+        }
+        if (expression.includes('petCreateConversation')) {
+          return { ok: true, cascadeId: `pet-cid-${++createdCounter}`, sent: true };
+        }
+        if (expression.includes('petSendMessage')) {
+          return { ok: true, cascadeId: 'conv-1' };
+        }
+        if (expression.includes('petCancelConversation')) {
+          return { ok: true, cascadeId: 'conv-1' };
+        }
+        if (expression.includes('petReadTrajectory')) {
+          return {
+            ok: true,
+            cascadeId: 'pet-cid-2',
+            totalSteps: 2,
+            running: false,
+            waiting: false,
+            finalReply: 'Hello from Mochi!',
+            messages: [
+              { role: 'user', stepIndex: 0, text: 'Hi Mochi' },
+              { role: 'assistant', stepIndex: 1, text: 'Hello from Mochi!' }
+            ]
+          };
+        }
+        if (expression.includes('activateConversationPane')) {
+          return true;
+        }
+        return null;
+      }
+    };
+
+    const controller = await createPetBotController({
+      bus,
+      ctx: {
+        dataDir: tmp.dir,
+        pluginRoot: REPO_ROOT,
+        platform: 'darwin',
+        settings: settingsStore,
+        hubWindows
+      },
+      pollIntervalMs: 0,
+      deps: {
+        workspaceInit,
+        pacerMod,
+        petSettings,
+        createBridgeServer,
+        sendSystemNotification: async payload => {
+          sysNotifies.push(payload);
+          return { ok: true };
+        },
+        activateAntigravityApp: async opts => {
+          activatedApps.push(opts);
+          return { ok: true };
+        },
+        openLocalFile: async (p, opts) => {
+          revealedPaths.push({ p, opts });
+          return { ok: true, path: p };
+        }
+      }
+    });
+
+    const { url, token } = controller.bridge;
+    const api = async (path, { method = 'GET', body } = {}) => {
+      const res = await fetch(`${url}${path}`, {
+        method,
+        headers: {
+          Authorization: `Bearer ${token}`,
+          ...(body !== undefined ? { 'Content-Type': 'application/json' } : {})
+        },
+        ...(body !== undefined ? { body: JSON.stringify(body) } : {})
+      });
+      return { status: res.status, json: await res.json() };
+    };
+
+    try {
+      // 1. GET /api/windows combines local, SSH, WSL, and Colab with connected + title fields
+      const winRes = await api('/api/windows');
+      assert.equal(winRes.status, 200);
+      assert.equal(winRes.json.ok, true);
+      const byHost = new Map(winRes.json.windows.map(w => [w.host || 'local', w]));
+      assert.equal(byHost.get('local').kind, 'local');
+      assert.equal(byHost.get('local').connected, true);
+      assert.equal(byHost.get('local').title, '本机');
+      assert.equal(byHost.get('gpu-box').kind, 'ssh');
+      assert.equal(byHost.get('gpu-box').connected, true);
+      assert.equal(byHost.get('gpu-box').title, 'gpu-box');
+      assert.equal(byHost.get('ubuntu-wsl').kind, 'wsl');
+      assert.equal(byHost.get('ubuntu-wsl').open, false);
+      assert.equal(byHost.get('ubuntu-wsl').connected, false);
+      assert.equal(byHost.get('ubuntu-wsl').title, 'ubuntu-wsl');
+      assert.equal(byHost.get('colab-t4').kind, 'colab');
+      assert.equal(byHost.get('colab-t4').connected, false);
+      assert.equal(byHost.get('colab-t4').title, 'colab-t4');
+
+      // 2. Plain browser SSE stream keeps shellConnected=false; shell SSE (?client=shell / X-Pet-Shell: 1) sets shellConnected=true
+      const sse = await openSseStream(`${url}/api/events?token=${token}`);
+      const initSse = await sse.waitFor(e => e.event === 'state');
+      assert.equal(initSse.data.pet.shellConnected, false);
+      assert.equal(controller.getStatus().shellConnected, false);
+      assert.equal(controller.bridge.shellClientCount(), 0);
+
+      const shellSse = await openSseStream(`${url}/api/events?token=${token}&client=shell`, { 'X-Pet-Shell': '1' });
+      await shellSse.waitFor(e => e.event === 'state');
+      assert.equal(controller.bridge.shellClientCount(), 1);
+      assert.equal(controller.getStatus().shellConnected, true);
+      const shellCmdCheck = await api('/api/shell/command', { method: 'POST', body: { action: 'open_chat' } });
+      assert.equal(shellCmdCheck.json.shellConnected, true);
+      shellSse.close();
+      await new Promise(r => setTimeout(r, 40));
+      assert.equal(controller.bridge.shellClientCount(), 0);
+      assert.equal(controller.getStatus().shellConnected, false);
+
+      // 3. POST /api/pet/chat creates project & pet conversation on first chat, persists pet-state.json
+      const chat1 = await api('/api/pet/chat', { method: 'POST', body: { text: 'Hi Mochi' } });
+      assert.equal(chat1.status, 200);
+      assert.equal(chat1.json.ok, true);
+      assert.ok(chat1.json.cascadeId);
+      const firstCascadeId = chat1.json.cascadeId;
+      const savedState = JSON.parse(readFileSync(join(tmp.dir, 'pet-state.json'), 'utf8'));
+      assert.equal(savedState.petCascadeId, firstCascadeId);
+
+      // 4. POST /api/pet/hook/stop extracts reply, appends to chat, emits SSE chat & happy emote
+      const stopRes = await api('/api/pet/hook/stop', {
+        method: 'POST',
+        body: { conversationId: firstCascadeId, terminationReason: 'completed', transcriptPath: '', error: '' }
+      });
+      assert.equal(stopRes.status, 200);
+      assert.equal(stopRes.json.replied, true);
+      assert.equal(memState.chat.at(-1).role, 'assistant');
+      assert.equal(memState.chat.at(-1).text, 'Hello from Mochi!');
+      const sseAssistant = await sse.waitFor(e => e.event === 'chat' && e.data?.role === 'assistant');
+      assert.equal(sseAssistant.data.text, 'Hello from Mochi!');
+
+      // 5. Second chat reuses persisted petCascadeId via petSendMessage
+      const chat2 = await api('/api/pet/chat', { method: 'POST', body: { text: 'Follow up' } });
+      assert.equal(chat2.status, 200);
+      assert.equal(chat2.json.cascadeId, firstCascadeId);
+
+      // 6. Emote, visibility, memory, later (add & mark done)
+      const visRes = await api('/api/pet/visibility', { method: 'POST', body: { visible: false } });
+      assert.equal(visRes.json.visible, false);
+      assert.equal(settingsStore.get().petVisible, false);
+      const cmdEv = await sse.waitFor(e => e.event === 'command' && e.data?.action === 'hide_pet');
+      assert.equal(cmdEv.data.visible, false);
+
+      const emoteRes = await api('/api/pet/emote', { method: 'POST', body: { mood: 'waiting', anim: 'waiting', bubble: 'Need input!' } });
+      assert.equal(emoteRes.json.mood, 'waiting');
+
+      const memRes = await api('/api/pet/memory', { method: 'POST', body: { action: 'append', text: 'Uses dark mode' } });
+      assert.equal(memRes.json.ok, true);
+      assert.ok(memRes.json.memory.includes('Uses dark mode'));
+
+      const laterAdd = await api('/api/pet/later', { method: 'POST', body: { text: 'Review PR #140', due: '18:00' } });
+      assert.equal(laterAdd.json.ok, true);
+      assert.ok(laterAdd.json.id);
+      const laterDone = await api('/api/pet/later', { method: 'POST', body: { action: 'done', id: laterAdd.json.id } });
+      assert.equal(laterDone.json.found, true);
+
+      // 7. Notification modes + severity ('waiting'/'alert') + pause/resume/toggle_notify_mute + dismiss_notify/clear_notify
+      const notifyCard = await api('/api/pet/notify', { method: 'POST', body: { title: 'Card alert', body: 'Ready', severity: 'waiting' } });
+      assert.equal(notifyCard.json.ok, true);
+      assert.equal(notifyCard.json.notification.severity, 'waiting');
+      assert.equal(notifyCard.json.notification.mood, 'waiting');
+      assert.equal(sysNotifies.length, 0);
+
+      const notifyAlert = await api('/api/pet/notify', { method: 'POST', body: { title: 'Alert card', body: 'Oops', severity: 'alert' } });
+      assert.equal(notifyAlert.json.notification.severity, 'alert');
+      assert.equal(notifyAlert.json.notification.mood, 'alert');
+
+      // Dismiss single notification -> excluded from subsequent GET /api/state (no zombie resurrection)
+      const dismissOne = await api('/api/shell/command', {
+        method: 'POST',
+        body: { action: 'dismiss_notify', id: notifyCard.json.notification.id, remaining: 1 }
+      });
+      assert.equal(dismissOne.status, 200);
+      assert.equal(dismissOne.json.dismissedCount, 1);
+      assert.equal(dismissOne.json.remaining, 1);
+      const stateAfterDismiss = await api('/api/state');
+      assert.equal(stateAfterDismiss.json.notifications.some(n => n.id === notifyCard.json.notification.id), false);
+      assert.equal(stateAfterDismiss.json.notifications.some(n => n.id === notifyAlert.json.notification.id), true);
+
+      // clear_notify dismisses all remaining active notifications
+      const clearRes = await api('/api/shell/command', { method: 'POST', body: { action: 'clear_notify' } });
+      assert.equal(clearRes.json.remaining, 0);
+      assert.equal((await api('/api/state')).json.notifications.length, 0);
+
+      // pause_notify & resume_notify & explicit muted on toggle_notify_mute
+      const pauseRes = await api('/api/shell/command', { method: 'POST', body: { action: 'pause_notify' } });
+      assert.equal(pauseRes.json.muted, true);
+      assert.equal(settingsStore.get().petNotifyMode, 'off');
+      const whilePaused = await api('/api/pet/notify', { method: 'POST', body: { title: 'Paused', body: 'Skip' } });
+      assert.equal(whilePaused.json.muted, true);
+
+      // Explicit muted:true stays muted (no accidental unmute flip)
+      const explicitMute = await api('/api/shell/command', { method: 'POST', body: { action: 'toggle_notify_mute', muted: true } });
+      assert.equal(explicitMute.json.muted, true);
+      assert.equal(settingsStore.get().petNotifyMode, 'off');
+
+      const resumeRes = await api('/api/shell/command', { method: 'POST', body: { action: 'resume_notify' } });
+      assert.equal(resumeRes.json.muted, false);
+      assert.equal(settingsStore.get().petNotifyMode, 'card');
+
+      const explicitUnmute = await api('/api/shell/command', { method: 'POST', body: { action: 'toggle_notify_mute', muted: false } });
+      assert.equal(explicitUnmute.json.muted, false);
+      assert.equal(settingsStore.get().petNotifyMode, 'card');
+
+      settingsStore.set({ petNotifyMode: 'system' });
+      const notifySys = await api('/api/pet/notify', { method: 'POST', body: { title: 'Sys alert', body: 'Done' } });
+      assert.equal(notifySys.json.ok, true);
+      assert.equal(sysNotifies.length, 1);
+      assert.equal(sysNotifies[0].title, 'Sys alert');
+
+      settingsStore.set({ petNotifyMode: 'off' });
+      const notifyMuted = await api('/api/pet/notify', { method: 'POST', body: { title: 'Muted', body: 'Skip' } });
+      assert.equal(notifyMuted.json.muted, true);
+      settingsStore.set({ petNotifyMode: 'card' });
+
+      // 8. Focus existing window (macOS activates app + brings to front + activates cascade)
+      const focusLocal = await api('/api/windows/focus', { method: 'POST', body: { host: '', cascadeId: 'conv-1' } });
+      assert.equal(focusLocal.status, 200);
+      assert.equal(focusLocal.json.activatedCascade, true);
+      assert.ok(cdpCalls.some(c => c.targetId === 'win-local' && c.method === 'Page.bringToFront'));
+      assert.equal(activatedApps.length, 1);
+
+      // Focus closed WSL host triggers sshTabs.switch to open it
+      const focusWsl = await api('/api/windows/focus', { method: 'POST', body: { host: 'ubuntu-wsl' } });
+      assert.equal(focusWsl.status, 200);
+      assert.deepEqual(switchedHosts, ['ubuntu-wsl']);
+      assert.equal(focusWsl.json.targetId, 'win-wsl-1');
+
+      // 9. Cross-window workspace ops + petAllowAllOps guard
+      const projRes = await api('/api/projects/create', { method: 'POST', body: { name: 'Demo', folderPath: join(tmp.dir, 'demo-proj') } });
+      assert.equal(projRes.status, 200);
+      assert.equal(projRes.json.ok, true);
+
+      const convCreate = await api('/api/conversations/create', { method: 'POST', body: { projectId: projRes.json.projectId, title: 'Init', prompt: 'Hello' } });
+      assert.equal(convCreate.status, 200);
+      assert.equal(convCreate.json.ok, true);
+
+      const convSend = await api('/api/conversations/send', { method: 'POST', body: { cascadeId: 'conv-1', text: 'Continue' } });
+      assert.equal(convSend.status, 200);
+      assert.equal(convSend.json.ok, true);
+
+      const convCancel = await api('/api/conversations/cancel', { method: 'POST', body: { cascadeId: 'conv-1' } });
+      assert.equal(convCancel.status, 200);
+      assert.equal(convCancel.json.ok, true);
+
+      const convRead = await api('/api/conversations/read?cascadeId=conv-1&limit=10');
+      assert.equal(convRead.status, 200);
+      assert.equal(convRead.json.finalReply, 'Hello from Mochi!');
+
+      // Disable petAllowAllOps -> cross-window mutations return 403
+      settingsStore.set({ petAllowAllOps: false });
+      const blockedSend = await api('/api/conversations/send', { method: 'POST', body: { cascadeId: 'conv-1', text: 'Blocked' } });
+      assert.equal(blockedSend.status, 403);
+      const blockedProj = await api('/api/projects/create', { method: 'POST', body: { name: 'Nope', folderPath: join(tmp.dir, 'nope') } });
+      assert.equal(blockedProj.status, 403);
+      settingsStore.set({ petAllowAllOps: true });
+
+      // 10. Shell commands + bus RPCs
+      const shellWs = await api('/api/shell/command', { method: 'POST', body: { action: 'open_workspace' } });
+      assert.equal(shellWs.status, 200);
+      assert.equal(revealedPaths.length, 1);
+
+      const rpcStatus = await bus.dispatchRpc('petBot.status', { method: 'petBot.status' });
+      assert.equal(rpcStatus.handled, true);
+      assert.equal(rpcStatus.reply.running, true);
+      assert.ok(rpcStatus.reply.chatUrl.includes('/chat?token='));
+
+      // 11. Multi-window transition detection -> waiting triggers WATCH.md notify & mood update
+      await controller.refreshWindows({ emitChanges: true });
+      localConvStatus = 'waiting';
+      await controller.refreshWindows({ emitChanges: true });
+      const stateAfter = await api('/api/state');
+      assert.ok(stateAfter.json.notifications.some(n => n.title.includes('等待确认')));
+
+      sse.close();
+
+      // 12. bus.unload('pet-bot') tears down HTTP server & deletes pet-bridge.json
+      await bus.unload('pet-bot');
+      assert.equal(controller.bridge, null);
+      assert.equal(existsSync(join(tmp.dir, 'pet-bridge.json')), false);
+    } finally {
+      await controller.dispose();
+    }
+  } finally {
+    tmp.clean();
+  }
+});
+
+test('registerModule stays idle when petBotEnabled is false and starts/stops cleanly on settings.changed', async () => {
+  const tmp = makeTempDir();
+  try {
+    const settingsStore = createSettingsStore(tmp.dir);
+    const bus = createHookBus();
+    const { workspaceInit, pacerMod, petSettings } = makeMockCoreDeps();
+
+    const ctrl = await registerModule(bus, {
+      dataDir: tmp.dir,
+      pluginRoot: REPO_ROOT,
+      settings: settingsStore,
+      petBotDeps: { workspaceInit, pacerMod, petSettings, createBridgeServer }
+    });
+    try {
+      assert.equal(ctrl.bridge, null);
+      assert.equal(existsSync(join(tmp.dir, 'pet-bridge.json')), false);
+
+      const nextOn = settingsStore.set({ petBotEnabled: true });
+      bus.runSync('settings.changed', nextOn, {});
+      const statusOn = await bus.dispatchRpc('petBot.status', { method: 'petBot.status' });
+      assert.equal(statusOn.reply.running, true);
+      assert.equal(existsSync(join(tmp.dir, 'pet-bridge.json')), true);
+
+      const nextOff = settingsStore.set({ petBotEnabled: false });
+      bus.runSync('settings.changed', nextOff, {});
+      await new Promise(r => setTimeout(r, 40));
+      const statusOff = await bus.dispatchRpc('petBot.status', { method: 'petBot.status' });
+      assert.equal(statusOff.reply.running, false);
+      assert.equal(existsSync(join(tmp.dir, 'pet-bridge.json')), false);
+    } finally {
+      await bus.unload('pet-bot');
+    }
+  } finally {
+    tmp.clean();
+  }
+});
+
+test('sendSystemNotification prevents command and script injection across Windows, macOS, and Linux', async () => {
+  const hostile = {
+    title: '"; rm -rf /; $(whoami) `id` -u critical\n<script>alert(1)</script>\x00',
+    body: "O'Brien & \"quoted\" $(calc.exe) ]]><toast/>"
+  };
+
+  // Sanitization strips NUL/control chars and flattens newlines
+  assert.equal(sanitizeNotificationText('a\x00b\nc\rd'), 'ab c d');
+
+  // macOS: untrusted text is passed strictly via argv after --, never interpolated into AppleScript
+  const macCmd = buildSystemNotificationCommand(hostile, 'darwin');
+  assert.equal(macCmd.file, 'osascript');
+  const sepIdx = macCmd.args.indexOf('--');
+  assert.ok(sepIdx > 0);
+  const scriptArgs = macCmd.args.slice(0, sepIdx).join(' ');
+  assert.equal(scriptArgs.includes('rm -rf'), false);
+  assert.equal(scriptArgs.includes('whoami'), false);
+  assert.equal(scriptArgs.includes("O'Brien"), false);
+  assert.equal(macCmd.args[sepIdx + 1].includes('rm -rf'), true);
+
+  // Windows: untrusted text is passed strictly via env vars, never interpolated into PowerShell command
+  const winCmd = buildSystemNotificationCommand(hostile, 'win32');
+  assert.equal(winCmd.file, 'powershell.exe');
+  const psCommand = winCmd.args[winCmd.args.length - 1];
+  assert.equal(psCommand.includes('rm -rf'), false);
+  assert.equal(psCommand.includes('calc.exe'), false);
+  assert.equal(psCommand.includes('<script>'), false);
+  assert.ok(psCommand.includes('[System.Security.SecurityElement]::Escape'));
+  assert.ok(winCmd.env.AGY_PET_NOTIFY_TITLE);
+  assert.ok(winCmd.env.AGY_PET_NOTIFY_BODY);
+
+  // Linux: notify-send uses -- option terminator so leading dashes cannot inject flags
+  const linuxCmd = buildSystemNotificationCommand({ title: '--urgency=critical', body: 'hello' }, 'linux');
+  assert.equal(linuxCmd.file, 'notify-send');
+  assert.deepEqual(linuxCmd.args, ['--', '--urgency=critical', 'hello']);
+
+  // sendSystemNotification uses execFile (not exec/shell)
+  const calls = [];
+  const res = await sendSystemNotification(hostile, {
+    platform: 'darwin',
+    execFileImpl(file, args, opts, cb) {
+      calls.push({ file, args, opts });
+      cb(null);
+    }
+  });
+  assert.equal(res.ok, true);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].file, 'osascript');
+});
+
+test('host catalog, settings validation, and package exclusion of extras/ match contract', () => {
+  const entry = MODULE_BY_ID.get('pet-bot');
+  assert.ok(entry);
+  assert.equal(entry.order, 58);
+  assert.equal(entry.defaultInstalled, false);
+  assert.equal(entry.category, 'optional-pack');
+  assert.deepEqual(entry.clientScripts, ['pet-bot.js']);
+  assert.equal(OPTIONAL_MODULE_IDS.includes('pet-bot'), true);
+
+  // Settings defaults & sanitization
+  assert.equal(DEFAULT_SETTINGS.petBotEnabled, false);
+  assert.equal(DEFAULT_SETTINGS.petVisible, true);
+  assert.equal(DEFAULT_SETTINGS.petModel, 'flash');
+  assert.equal(DEFAULT_SETTINGS.petNotifyMode, 'card');
+  assert.equal(DEFAULT_SETTINGS.petQuietFrom, '23:00');
+  assert.equal(DEFAULT_SETTINGS.petQuietTo, '08:00');
+  assert.equal(DEFAULT_SETTINGS.petMaxProactivePerDay, 8);
+  assert.equal(DEFAULT_SETTINGS.petAllowAllOps, true);
+  assert.deepEqual(PET_NOTIFY_MODE_OPTIONS, ['card', 'system', 'off']);
+
+  const norm = normalizeSettings({
+    petBotEnabled: true,
+    petNotifyMode: 'invalid-mode',
+    petQuietFrom: '99:99',
+    petQuietTo: '07:30',
+    petMaxProactivePerDay: -5,
+    petWorkspaceDir: '  /tmp/my-pet  ',
+    petModel: '  Gemini 2.5 Flash (Preview)  '
+  });
+  assert.equal(norm.petBotEnabled, true);
+  assert.equal(norm.petNotifyMode, 'card');
+  assert.equal(norm.petQuietFrom, '23:00');
+  assert.equal(norm.petQuietTo, '07:30');
+  assert.equal(norm.petMaxProactivePerDay, 8);
+  assert.equal(norm.petWorkspaceDir, '/tmp/my-pet');
+  assert.equal(norm.petModel, 'Gemini 2.5 Flash (Preview)');
+
+  // Packaging strictly excludes extras/ (desktop shell sources)
+  assert.equal(PACKAGE_ITEMS.includes('extras'), false);
+  assert.equal(safePackagePath('extras/pet-shell/src-tauri/Cargo.toml'), false);
+  assert.equal(safePackagePath('packages/pet-bot/bridge-server.mjs'), true);
+});
+
+test('native-client exposes pet* adapter helpers without hijacking active route', async () => {
+  const src = readFileSync(join(REPO_ROOT, 'lib', 'native-client.js'), 'utf8');
+  const createdProjects = [];
+  const startedCascades = [];
+  const sentMessages = [];
+  const cancelledIds = [];
+  const navigatedRoutes = [];
+
+  const mockSvc = {
+    forkConversation() {},
+    async startCascade(req) {
+      startedCascades.push(req);
+      return { cascadeId: req.cascadeId || 'new-cid-1' };
+    },
+    async sendUserCascadeMessage(req) {
+      sentMessages.push(req);
+      return { ok: true };
+    },
+    async cancelCascadeInvocation(req) {
+      cancelledIds.push(req.cascadeId);
+      return { ok: true };
+    },
+    async updateConversationAnnotations() {
+      return { ok: true };
+    },
+    async getCascadeTrajectory({ cascadeId }) {
+      return {
+        trajectory: {
+          steps: [
+            { metadata: { index: 0 }, step: { case: 'userInput', value: { items: [{ chunk: { case: 'text', value: 'Check status' } }] } } },
+            { metadata: { index: 1 }, step: { case: 'plannerResponse', value: { response: 'All green!' } } }
+          ]
+        },
+        cascadeId
+      };
+    }
+  };
+
+  const mockStore = {
+    getState: () => ({
+      trajectorySummaries: {
+        summaries: {
+          'cid-run': {
+            summary: 'Running Task',
+            notFullyIdle: true,
+            status: 2,
+            lastModifiedTime: { seconds: 1700000100 },
+            trajectoryMetadata: { projectId: 'proj-1', workspaces: [{ workspaceFolderAbsoluteUri: 'file:///proj1' }] }
+          },
+          'cid-wait': {
+            summary: 'Waiting Task',
+            waitingSteps: [{}],
+            status: 2,
+            lastModifiedTime: { seconds: 1700000200 },
+            trajectoryMetadata: { projectId: 'proj-1' }
+          }
+        }
+      },
+      sidebarProjects: {
+        projects: [{ id: 'proj-1', name: 'ProjOne', folderUris: ['file:///proj1'] }]
+      },
+      userStatus: {
+        email: 'user@example.com',
+        cascadeModelConfigData: {
+          clientModelConfigs: [{ label: 'Gemini 2.5 Flash', modelId: 'gemini-2.5-flash' }]
+        }
+      },
+      conversation: { localLastViewedTimes: {} }
+    }),
+    dispatch() {}
+  };
+
+  const mockRouter = {
+    buildRouteTree() {},
+    async navigate(args) { navigatedRoutes.push(args); }
+  };
+
+  const mockPms = {
+    projectsStateProvider: { getState: () => [] },
+    async createProject(proto) { createdProjects.push(proto); }
+  };
+
+  // Build React fiber provider chain on a mock DOM node
+  const providerChain = [
+    { value: mockSvc },
+    { value: { store: mockStore } },
+    { value: mockRouter },
+    { value: { core: { projectManagementService: mockPms } } }
+  ];
+  let fiberHead = null;
+  for (let i = providerChain.length - 1; i >= 0; i--) {
+    fiberHead = { tag: 10, type: `P${i}`, memoizedProps: providerChain[i], return: fiberHead };
+  }
+  const rootChild = { __reactFiber$test: fiberHead };
+  const mockDoc = {
+    querySelector: sel => (sel === '#root' ? { firstElementChild: rootChild } : null),
+    querySelectorAll: () => [],
+    body: { children: [], firstElementChild: rootChild },
+    hasFocus: () => true
+  };
+
+  const ctx = vm.createContext({
+    document: mockDoc,
+    location: { pathname: '/c/cid-run', search: '' },
+    crypto: { randomUUID: () => 'uuid-pet-1234' },
+    setTimeout,
+    clearTimeout,
+    console,
+    I: { TextOrScopeItemSchema: {}, CascadeConfigSchema: {} },
+    Wb: (_schema, v) => v,
+    tc: (_schema, v) => structuredClone(v),
+    HU: m => m?.index ?? 0
+  });
+  ctx.globalThis = ctx;
+
+  vm.runInContext(src, ctx);
+  const adapter = ctx.__agyNativeAdapter;
+  assert.ok(adapter);
+
+  const list = adapter.petListConversations();
+  assert.equal(list.ok, true);
+  assert.equal(list.counts.total, 2);
+  assert.equal(list.counts.waiting, 1);
+  assert.equal(list.counts.running, 2);
+
+  // petCreateProject does NOT navigate by default
+  const createdProj = await adapter.petCreateProject({ name: 'PetWS', folderUri: 'file:///pet-ws' });
+  assert.equal(createdProj.ok, true);
+  assert.equal(createdProjects.length, 1);
+  assert.equal(navigatedRoutes.length, 0);
+
+  // petCreateProject reuses existing project by folderUri
+  const reusedProj = await adapter.petCreateProject({ name: 'ProjOne', folderUri: 'file:///proj1' });
+  assert.equal(reusedProj.reused, true);
+  assert.equal(reusedProj.projectId, 'proj-1');
+
+  // petCreateConversation starts cascade + sends initial prompt
+  const createdConv = await adapter.petCreateConversation({
+    projectId: 'proj-1',
+    title: 'Pet Chat',
+    model: 'flash',
+    prompt: 'Hello pet'
+  });
+  assert.equal(createdConv.ok, true);
+  assert.equal(createdConv.cascadeId, 'uuid-pet-1234');
+  assert.equal(createdConv.model, 'gemini-2.5-flash');
+  assert.equal(startedCascades.length, 1);
+  assert.equal(sentMessages.length, 1);
+
+  // petSendMessage + petCancelConversation + petReadTrajectory
+  const sendRes = await adapter.petSendMessage('cid-run', 'Ping');
+  assert.equal(sendRes.ok, true);
+  const cancelRes = await adapter.petCancelConversation('cid-run');
+  assert.equal(cancelRes.ok, true);
+  assert.deepEqual(cancelledIds, ['cid-run']);
+
+  const traj = await adapter.petReadTrajectory('cid-run', 10);
+  assert.equal(traj.ok, true);
+  assert.equal(traj.finalReply, 'All green!');
+  assert.equal(traj.messages.length, 2);
+
+  adapter.dispose();
+});
+
+test('pet-bot.js client script renders Settings card, wires actions, and disposes cleanly', async () => {
+  const src = readFileSync(join(REPO_ROOT, 'packages', 'pet-bot', 'pet-bot.js'), 'utf8');
+  const ctx = vm.createContext({ console });
+  ctx.globalThis = ctx;
+  vm.runInContext(src, ctx);
+
+  assert.equal(typeof ctx.__agyCreatePetBot, 'function');
+  const rpcCalls = [];
+  const openedUrls = [];
+  let mockShellConnected = false;
+  const inst = ctx.__agyCreatePetBot({
+    window: { open: url => openedUrls.push(url) },
+    request: async (method, payload) => {
+      rpcCalls.push({ method, payload });
+      if (method === 'petBot.openChat') {
+        return { ok: true, chatUrl: 'http://127.0.0.1:9999/chat?token=abc', sseClients: 2, shellConnected: mockShellConnected };
+      }
+      if (method === 'petBot.toggleVisibility') return { ok: true, visible: false };
+      return { ok: true, running: true, url: 'http://127.0.0.1:9999', chatUrl: 'http://127.0.0.1:9999/chat?token=abc', shellConnected: mockShellConnected };
+    },
+    options: () => ({ ...DEFAULT_SETTINGS, petBotEnabled: true }),
+    change: async () => {},
+    hasModule: () => true,
+    isSsh: () => false
+  });
+
+  const h = (type, props, ...children) => ({ type, props: props || {}, children });
+  const tree = inst.renderSettingsSection({
+    R: { Fragment: 'Fragment' },
+    h,
+    t: s => s,
+    text: zh => zh,
+    settingsSection: (title, body) => ({ title, body }),
+    Select: 'Select',
+    UP: 'UP',
+    TP: 'TP',
+    options: { ...DEFAULT_SETTINGS, petBotEnabled: true }
+  });
+  assert.ok(tree);
+  assert.equal(tree.title, '3D 桌面伴侣 Bot');
+
+  // Even when browser SSE clients exist (sseClients: 2), shellConnected=false falls back to window.open
+  const chatResBrowser = await inst.openChat();
+  assert.equal(chatResBrowser.ok, true);
+  assert.equal(openedUrls.length, 1);
+  assert.equal(openedUrls[0], 'http://127.0.0.1:9999/chat?token=abc');
+
+  // When native desktop shell is connected (shellConnected: true), skip window.open
+  mockShellConnected = true;
+  const chatResShell = await inst.openChat();
+  assert.equal(chatResShell.ok, true);
+  assert.equal(openedUrls.length, 1);
+
+  await inst.togglePetVisibility(false);
+  assert.ok(rpcCalls.some(c => c.method === 'petBot.toggleVisibility' && c.payload.visible === false));
+
+  inst.dispose();
+  assert.equal(inst.renderSettingsSection({ h }), null);
+});
