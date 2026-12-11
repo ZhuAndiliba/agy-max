@@ -358,6 +358,7 @@ export function createModuleRegistry({
 
   function syncIntegrationsIfNeeded(manifest) {
     if (!syncIntegrations || !manifest) return;
+    if (dataDir && existsSync(join(dataDir, 'install.lock'))) return;
     const targetDir = installedPluginDir || resolvedPluginRoot;
     const curOpts = settingsStore?.get?.() || defaultSettings || {};
     const telemetryActive = Boolean(resolveModuleState('telemetry', manifest)?.active);

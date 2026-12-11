@@ -629,8 +629,9 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
         if (!prev || prev.status === curStatus) continue;
 
         let eventType = '';
+        const benignCancel = /context canceled by user|USER_CANCELED|cancel(?:ed|led) by user/i.test(String(conv.error || ''));
         if (curStatus === 'waiting') eventType = 'waiting';
-        else if (curStatus === 'failed') eventType = 'failed';
+        else if (curStatus === 'failed' && !benignCancel) eventType = 'failed';
         else if (curStatus === 'running') eventType = 'running';
         else if ((prev.status === 'running' || prev.status === 'waiting') && (curStatus === 'unread' || curStatus === 'idle')) {
           eventType = 'done';
@@ -867,6 +868,109 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
     return { ...result, host: win.sshHost || '', targetId: win.targetId };
   }
 
+  let replyPollTimer = null;
+  let replyPollNonce = 0;
+
+  function clearReplyPoll() {
+    replyPollNonce++;
+    if (replyPollTimer) {
+      clearTimeout(replyPollTimer);
+      replyPollTimer = null;
+    }
+  }
+
+  function deliverPetTurnOutcome({ cascadeId = '', replyText = '', errorText = '', terminationReason = '', transcriptPath = '', resetCascadeOnError = false } = {}) {
+    clearReplyPoll();
+    petState.busy = false;
+    const workspaceDir = resolveWorkspaceDir();
+    const cleanReply = String(replyText || '').trim();
+    const cleanErr = String(errorText || '').trim();
+    const finalText = cleanReply || (cleanErr ? `执行出错: ${cleanErr}` : '');
+    const replySig = `${cascadeId}:${finalText.slice(0, 120)}:${finalText.length}`;
+    let emitted = false;
+    if (finalText && replySig !== petState.lastReplySig) {
+      petState.lastReplySig = replySig;
+      const ts = Date.now();
+      const assistantMessage = workspaceInit.appendPetChat(workspaceDir, {
+        role: 'assistant',
+        text: finalText,
+        ts,
+        cascadeId,
+        mood: cleanErr && !cleanReply ? 'alert' : 'happy',
+        meta: { terminationReason: String(terminationReason || ''), transcriptPath: String(transcriptPath || '') }
+      });
+      try {
+        workspaceInit.appendTimeline(workspaceDir, { who: 'pet', text: finalText.slice(0, 200), place: 'pet-chat', ts });
+      } catch {}
+      broadcast('chat', assistantMessage);
+      emitted = true;
+    }
+    if (resetCascadeOnError && cleanErr && !cleanReply && cascadeId && petState.petCascadeId === cascadeId) {
+      petState.petCascadeId = '';
+      persistPetState();
+    }
+    setEmote({
+      mood: cleanErr && !cleanReply ? 'alert' : 'happy',
+      anim: cleanErr && !cleanReply ? 'alert' : 'happy',
+      bubble: finalText ? finalText.slice(0, 100) : '',
+      durationMs: 5000
+    });
+    broadcast('state', buildStatePayload());
+    return { emitted, finalText };
+  }
+
+  function startPetReplyPoller({ cascadeId, preStepCount = 0, targetId = '' } = {}) {
+    clearReplyPoll();
+    if (!VALID_CASCADE_RE.test(cascadeId || '') || disposed) return;
+    const myNonce = replyPollNonce;
+    const deadline = Date.now() + 90000;
+    const tick = async () => {
+      if (disposed || myNonce !== replyPollNonce || !petState.busy) return;
+      try {
+        const traj = await readConversation({ cascadeId, limit: 12, targetId });
+        if (disposed || myNonce !== replyPollNonce || !petState.busy) return;
+        const msgs = Array.isArray(traj?.messages) ? traj.messages : [];
+        const after = msgs.filter(m => Number(m?.stepIndex ?? -1) >= preStepCount);
+        const lastAssistant = [...after].reverse().find(m => m.role === 'assistant' && m.text);
+        const lastError = [...after].reverse().find(m => m.role === 'error' && m.text);
+        const settled = !traj?.running && (Number(traj?.totalSteps || 0) > preStepCount || Boolean(lastAssistant) || Boolean(lastError));
+        if (settled && (lastAssistant || lastError || traj?.finalReply)) {
+          const replyText = String(lastAssistant?.text || traj?.finalReply || '').trim();
+          const errorText = replyText ? '' : String(lastError?.text || '').trim();
+          const hadAnyAssistantBefore = msgs.some(m => m.role === 'assistant' && m.text);
+          deliverPetTurnOutcome({
+            cascadeId,
+            replyText,
+            errorText,
+            terminationReason: errorText ? 'ERROR' : 'POLL_SETTLED',
+            resetCascadeOnError: Boolean(errorText && !hadAnyAssistantBefore)
+          });
+          return;
+        }
+        if (!traj?.running && Date.now() >= deadline - 75000 && Number(traj?.totalSteps || 0) <= preStepCount) {
+          // Conversation never advanced after 15s and is already idle: release busy state cleanly.
+          deliverPetTurnOutcome({
+            cascadeId,
+            errorText: '伴侣会话未能启动响应，请重试一次',
+            terminationReason: 'IDLE_NO_ADVANCE',
+            resetCascadeOnError: preStepCount === 0
+          });
+          return;
+        }
+      } catch {}
+      if (Date.now() >= deadline) {
+        petState.busy = false;
+        setEmote({ mood: 'idle', anim: 'idle', bubble: '' });
+        broadcast('state', buildStatePayload());
+        return;
+      }
+      replyPollTimer = setTimeout(tick, 1200);
+      replyPollTimer.unref?.();
+    };
+    replyPollTimer = setTimeout(tick, 1200);
+    replyPollTimer.unref?.();
+  }
+
   async function handlePetChat({ text = '', model = '' } = {}) {
     const cleanText = String(text || '').trim();
     if (!cleanText) throw httpError('请输入消息内容', 400);
@@ -889,6 +993,7 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
     setEmote({ mood: 'thinking', anim: 'thinking', bubble: '' });
 
     let cascadeId = petState.petCascadeId;
+    let preStepCount = 0;
     try {
       const localWin = findOpenWindow({ host: '' });
       if (!localWin || typeof ctx.hubWindows?.evalIn !== 'function') {
@@ -899,8 +1004,18 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
       let dispatched = false;
       if (cascadeId && VALID_CASCADE_RE.test(cascadeId)) {
         try {
-          await sendConversation({ cascadeId, text: cleanText, targetId: localWin.targetId, internal: true });
-          dispatched = true;
+          const prevTraj = await readConversation({ cascadeId, limit: 8, targetId: localWin.targetId }).catch(() => null);
+          const prevMsgs = Array.isArray(prevTraj?.messages) ? prevTraj.messages : [];
+          const hasOnlyErrors = prevMsgs.length > 0 && !prevMsgs.some(m => m.role === 'assistant') && prevMsgs.some(m => m.role === 'error');
+          if (hasOnlyErrors) {
+            cascadeId = '';
+            petState.petCascadeId = '';
+            persistPetState();
+          } else {
+            preStepCount = Number(prevTraj?.totalSteps) || 0;
+            await sendConversation({ cascadeId, text: cleanText, targetId: localWin.targetId, internal: true });
+            dispatched = true;
+          }
         } catch {
           cascadeId = '';
         }
@@ -919,6 +1034,7 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
           if (proj?.projectId) projectId = proj.projectId;
         } catch {}
 
+        preStepCount = 0;
         const created = await createConversation({
           projectId,
           folderUri,
@@ -935,6 +1051,7 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
         persistPetState();
       }
 
+      startPetReplyPoller({ cascadeId, preStepCount, targetId: localWin.targetId });
       broadcast('state', buildStatePayload());
       return {
         ok: true,
@@ -943,6 +1060,7 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
         busy: true
       };
     } catch (err) {
+      clearReplyPoll();
       petState.busy = false;
       const errText = String(err?.message || err || '发送失败');
       setEmote({ mood: 'alert', anim: 'alert', bubble: errText.slice(0, 120), durationMs: 6000 });
@@ -956,42 +1074,33 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
     const errText = String(error || '').trim();
 
     if (isPetConv || (petState.busy && !cleanCid)) {
-      petState.busy = false;
-      const workspaceDir = resolveWorkspaceDir();
       let replyText = '';
+      let trajErr = errText;
+      let hadAnyAssistant = false;
       if (cleanCid) {
         const traj = await readConversation({ cascadeId: cleanCid, limit: 8 }).catch(() => null);
         replyText = String(traj?.finalReply || '').trim();
-        if (!replyText && Array.isArray(traj?.messages)) {
-          const lastAssistant = [...traj.messages].reverse().find(m => m.role === 'assistant' && m.text);
-          if (lastAssistant) replyText = String(lastAssistant.text).trim();
+        if (Array.isArray(traj?.messages)) {
+          hadAnyAssistant = traj.messages.some(m => m.role === 'assistant' && m.text);
+          if (!replyText) {
+            const lastAssistant = [...traj.messages].reverse().find(m => m.role === 'assistant' && m.text);
+            if (lastAssistant) replyText = String(lastAssistant.text).trim();
+          }
+          if (!replyText && !trajErr) {
+            const lastError = [...traj.messages].reverse().find(m => m.role === 'error' && m.text);
+            if (lastError) trajErr = String(lastError.text).trim();
+          }
         }
       }
-      if (!replyText && errText) replyText = `执行出错: ${errText}`;
-      const replySig = `${cleanCid}:${replyText.slice(0, 120)}:${replyText.length}`;
-      if (replyText && replySig !== petState.lastReplySig) {
-        petState.lastReplySig = replySig;
-        const ts = Date.now();
-        const assistantMessage = workspaceInit.appendPetChat(workspaceDir, {
-          role: 'assistant',
-          text: replyText,
-          ts,
-          cascadeId: cleanCid,
-          mood: errText ? 'alert' : 'happy',
-          meta: { terminationReason: String(terminationReason || ''), transcriptPath: String(transcriptPath || '') }
-        });
-        try {
-          workspaceInit.appendTimeline(workspaceDir, { who: 'pet', text: replyText.slice(0, 200), place: 'pet-chat', ts });
-        } catch {}
-        broadcast('chat', assistantMessage);
-      }
-      setEmote({
-        mood: errText ? 'alert' : 'happy',
-        anim: errText ? 'alert' : 'happy',
-        bubble: replyText ? replyText.slice(0, 100) : '',
-        durationMs: 5000
+      const outcome = deliverPetTurnOutcome({
+        cascadeId: cleanCid,
+        replyText,
+        errorText: trajErr,
+        terminationReason,
+        transcriptPath,
+        resetCascadeOnError: Boolean(trajErr && !hadAnyAssistant)
       });
-      return { ok: true, handled: true, isPetConversation: true, replied: Boolean(replyText) };
+      return { ok: true, handled: true, isPetConversation: true, replied: Boolean(outcome.finalText) };
     }
 
     void refreshWindows({ emitChanges: true }).catch(() => {});
@@ -1184,6 +1293,7 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
   }
 
   async function stop() {
+    clearReplyPoll();
     if (pollTimer) {
       clearInterval(pollTimer);
       pollTimer = null;
@@ -1301,6 +1411,38 @@ export async function createPetBotController({ bus, ctx = {}, deps = null, pollI
           severity: 'info',
           force: true
         });
+      }
+      if (method === 'petBot.state') {
+        if (!bridge && getSettings().petBotEnabled) await start().catch(() => {});
+        return buildStatePayload();
+      }
+      if (method === 'petBot.chat') {
+        if (!bridge) {
+          if (getSettings().petBotEnabled) await start();
+          else throw httpError('请先开启「启用 3D 桌面伴侣 Bot」开关', 400);
+        }
+        return await handlePetChat(request);
+      }
+      if (method === 'petBot.windows') {
+        return await refreshWindows({ emitChanges: false });
+      }
+      if (method === 'petBot.focusWindow') {
+        return await focusWindow(request);
+      }
+      if (method === 'petBot.createProject') {
+        return await createProject(request);
+      }
+      if (method === 'petBot.createConversation') {
+        return await createConversation(request);
+      }
+      if (method === 'petBot.sendConversation') {
+        return await sendConversation(request);
+      }
+      if (method === 'petBot.cancelConversation') {
+        return await cancelConversation(request);
+      }
+      if (method === 'petBot.dismissNotify') {
+        return await handleShellCommand({ action: 'dismiss_notify', id: request.id || '', remaining: request.remaining });
       }
       throw httpError(`不支持的宠物伴侣操作: ${method}`, 400);
     });
