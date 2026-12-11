@@ -191,7 +191,8 @@ test('tauri.conf.json satisfies Tauri v2 schema and security constraints', () =>
 
   const csp = String(conf.app?.security?.csp || '');
   assert.match(csp, /127\.0\.0\.1:\*/);
-  assert.doesNotMatch(csp, /https?:\/\/(?!127\.0\.0\.1)/i);
+  assert.match(csp, /ipc:\s+http:\/\/ipc\.localhost/);
+  assert.doesNotMatch(csp, /https?:\/\/(?!(?:127\.0\.0\.1|ipc\.localhost))/i);
   assert.equal(conf.bundle?.active, false);
 });
 
@@ -236,7 +237,7 @@ test('Cargo.toml keeps lean Tauri v2 dependencies and matches macOS/tray config'
   assert.match(toml, /\[target\.'cfg\(target_os = "macos"\)'\.dependencies\]/);
   assert.match(toml, /objc2\s*=\s*"0\.6"/);
   assert.match(toml, /objc2-app-kit\s*=\s*\{\s*version\s*=\s*"0\.3"/);
-  assert.match(toml, /objc2-foundation\s*=\s*\{\s*version\s*=\s*"0\.3",[^\n]*"NSEnumerator"/);
+  assert.match(toml, /objc2-foundation\s*=\s*\{\s*version\s*=\s*"0\.3",[^\n]*"NSEnumerator"[^\n]*"NSObject"/);
 
   // Zero heavy runtime bloat
   for (const bloated of ['reqwest', 'tokio', 'hyper', 'openssl', 'cocoa']) {
@@ -277,7 +278,8 @@ test('Rust sources have balanced syntax, required features, and zero command inj
   assert.match(bridgeRs, /--bridge-file/);
   assert.match(bridgeRs, /AGY_PET_BRIDGE_FILE/);
   assert.match(bridgeRs, /--parent-pid/);
-  assert.match(bridgeRs, /\/api\/events/);
+  assert.match(bridgeRs, /GET \/api\/events\?client=shell HTTP\/1\.1/);
+  assert.match(bridgeRs, /X-Pet-Shell:\s*1/);
   assert.match(bridgeRs, /\/api\/shell\/command/);
   assert.match(bridgeRs, /\/api\/pet\/visibility/);
   assert.match(bridgeRs, /ChunkedBodyReader/);
@@ -290,6 +292,7 @@ test('Rust sources have balanced syntax, required features, and zero command inj
   assert.match(macosRs, /ActivationPolicy::Accessory/);
   assert.match(macosRs, /NSWindowCollectionBehavior::CanJoinAllSpaces/);
   assert.match(macosRs, /NSWindowCollectionBehavior::FullScreenAuxiliary/);
+  assert.match(macosRs, /isKindOfClass\(NSPanel::class\(\)\)/);
   assert.match(macosRs, /NSWindowStyleMask::NonactivatingPanel/);
   assert.match(macosRs, /NSFloatingWindowLevel/);
   assert.match(macosRs, /orderFrontRegardless/);
@@ -305,9 +308,12 @@ test('Rust sources have balanced syntax, required features, and zero command inj
   assert.match(libRs, /parse_window_url\(&info,\s*"\/chat"\)/);
   assert.match(libRs, /parse_window_url\(&info,\s*"\/notify"\)/);
 
-  // Passthrough + 0-GPU destroy on hide + keep alive on ExitRequested
+  // Passthrough + cursor re-entry watcher + 0-GPU destroy on hide + keep alive on ExitRequested
   assert.match(libRs, /fn set_pet_passthrough\(/);
   assert.match(libRs, /set_ignore_cursor_events\(passthrough\)/);
+  assert.match(libRs, /fn spawn_pet_passthrough_watcher\(/);
+  assert.match(libRs, /cursor_position\(\)/);
+  assert.match(libRs, /pet_passthrough\.store\(false/);
   assert.match(libRs, /fn hide_pet_window[\s\S]*?win\.destroy\(\)/);
   assert.match(libRs, /RunEvent::ExitRequested[\s\S]*?api\.prevent_exit\(\)/);
 

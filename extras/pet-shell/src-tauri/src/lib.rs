@@ -53,7 +53,9 @@ pub struct ShellState {
     pub bridge: Arc<RwLock<BridgeInfo>>,
     pub stop_flag: Arc<AtomicBool>,
     pub shutting_down: Arc<AtomicBool>,
-    pub pet_visible: AtomicBool,
+    pub pet_visible: Arc<AtomicBool>,
+    pub pet_passthrough: Arc<AtomicBool>,
+    pub pet_watcher_running: Arc<AtomicBool>,
     pub notifications_muted: AtomicBool,
     pub saved_pet_pos: Mutex<Option<(i32, i32)>>,
     pub mute_menu_item: Mutex<Option<MenuItem<tauri::Wry>>>,
@@ -218,8 +220,10 @@ fn position_notify_window(app: &AppHandle, window: &WebviewWindow) {
 pub fn show_pet_window(app: &AppHandle) -> Result<(), String> {
     let state = app.state::<ShellState>();
     state.pet_visible.store(true, Ordering::SeqCst);
+    state.pet_passthrough.store(false, Ordering::SeqCst);
 
     if let Some(win) = app.get_webview_window(PET_WINDOW_LABEL) {
+        let _ = win.set_ignore_cursor_events(false);
         let _ = macos_panel::configure_floating_panel(&win, true);
         macos_panel::order_front_without_activating(&win)?;
         return Ok(());
@@ -265,6 +269,7 @@ pub fn show_pet_window(app: &AppHandle) -> Result<(), String> {
 pub fn hide_pet_window(app: &AppHandle) -> Result<(), String> {
     let state = app.state::<ShellState>();
     state.pet_visible.store(false, Ordering::SeqCst);
+    state.pet_passthrough.store(false, Ordering::SeqCst);
 
     if let Some(win) = app.get_webview_window(PET_WINDOW_LABEL) {
         if let Ok(pos) = win.outer_position() {
@@ -578,11 +583,125 @@ fn handle_sse_event(app: &AppHandle, ev: SseEvent) {
     }
 }
 
+struct AtomicFlagGuard(Arc<AtomicBool>);
+
+impl Drop for AtomicFlagGuard {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
+}
+
+/// Checks whether a physical desktop cursor position lies inside the 3D pet's
+/// interactive silhouette (central mascot ellipse or upper speech-bubble strip).
+fn is_cursor_in_pet_interactive_region(
+    cursor_x: f64,
+    cursor_y: f64,
+    win_x: i32,
+    win_y: i32,
+    win_w: u32,
+    win_h: u32,
+) -> bool {
+    if win_w == 0 || win_h == 0 {
+        return false;
+    }
+    let nx = (cursor_x - win_x as f64) / (win_w as f64);
+    let ny = (cursor_y - win_y as f64) / (win_h as f64);
+    if !(0.0..=1.0).contains(&nx) || !(0.0..=1.0).contains(&ny) {
+        return false;
+    }
+    let dx = (nx - 0.50) / 0.34;
+    let dy = (ny - 0.55) / 0.36;
+    if dx * dx + dy * dy <= 1.0 {
+        return true;
+    }
+    (0.12..=0.88).contains(&nx) && (0.06..=0.24).contains(&ny)
+}
+
+/// Runs a lightweight ~50ms cursor poll ONLY while `pet` exists and `pet_passthrough == true`,
+/// so transparent pixels pass clicks through without permanently locking the pet out of mouse
+/// input. Exits immediately when `pet_passthrough` flips `false` or when `pet` is destroyed
+/// (keeping hidden mode strictly 0-CPU and 0-GPU).
+fn spawn_pet_passthrough_watcher(app: &AppHandle) {
+    let state = app.state::<ShellState>();
+    if state
+        .pet_watcher_running
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        return;
+    }
+
+    let app_handle = app.clone();
+    let stop_flag = Arc::clone(&state.stop_flag);
+    let pet_visible = Arc::clone(&state.pet_visible);
+    let pet_passthrough = Arc::clone(&state.pet_passthrough);
+    let watcher_flag = Arc::clone(&state.pet_watcher_running);
+
+    thread::spawn(move || {
+        let _guard = AtomicFlagGuard(watcher_flag);
+        let mut initial_cursor: Option<(i32, i32)> = app_handle
+            .cursor_position()
+            .ok()
+            .map(|p| (p.x.round() as i32, p.y.round() as i32));
+
+        while !stop_flag.load(Ordering::Relaxed)
+            && pet_visible.load(Ordering::SeqCst)
+            && pet_passthrough.load(Ordering::SeqCst)
+        {
+            let Some(win) = app_handle.get_webview_window(PET_WINDOW_LABEL) else {
+                break;
+            };
+
+            if let (Ok(cursor), Ok(pos), Ok(size)) = (
+                app_handle.cursor_position(),
+                win.outer_position(),
+                win.outer_size(),
+            ) {
+                let in_region = is_cursor_in_pet_interactive_region(
+                    cursor.x,
+                    cursor.y,
+                    pos.x,
+                    pos.y,
+                    size.width,
+                    size.height,
+                );
+                if !in_region {
+                    // Cursor left the interactive area; any future entry should wake immediately.
+                    initial_cursor = None;
+                } else {
+                    let moved = initial_cursor.map_or(true, |(ix, iy)| {
+                        (cursor.x.round() as i32 - ix).abs()
+                            + (cursor.y.round() as i32 - iy).abs()
+                            >= 3
+                    });
+                    if moved {
+                        pet_passthrough.store(false, Ordering::SeqCst);
+                        let handle = app_handle.clone();
+                        let _ = app_handle.run_on_main_thread(move || {
+                            if let Some(pet_win) = handle.get_webview_window(PET_WINDOW_LABEL) {
+                                let _ = pet_win.set_ignore_cursor_events(false);
+                            }
+                        });
+                        break;
+                    }
+                }
+            }
+
+            thread::sleep(Duration::from_millis(50));
+        }
+    });
+}
+
 #[tauri::command]
 fn set_pet_passthrough(app: AppHandle, passthrough: bool) -> Result<(), String> {
+    let state = app.state::<ShellState>();
+    state.pet_passthrough.store(passthrough, Ordering::SeqCst);
     if let Some(win) = app.get_webview_window(PET_WINDOW_LABEL) {
         win.set_ignore_cursor_events(passthrough)
             .map_err(|e| format!("failed to set pet passthrough: {e}"))?;
+        if passthrough {
+            spawn_pet_passthrough_watcher(&app);
+        }
     }
     Ok(())
 }
@@ -803,7 +922,9 @@ pub fn run() {
         bridge: Arc::clone(&bridge_arc),
         stop_flag: Arc::clone(&stop_flag),
         shutting_down: Arc::clone(&shutting_down),
-        pet_visible: AtomicBool::new(initial_pet_visible),
+        pet_visible: Arc::new(AtomicBool::new(initial_pet_visible)),
+        pet_passthrough: Arc::new(AtomicBool::new(false)),
+        pet_watcher_running: Arc::new(AtomicBool::new(false)),
         notifications_muted: AtomicBool::new(initial_muted),
         saved_pet_pos: Mutex::new(None),
         mute_menu_item: Mutex::new(None),
@@ -910,4 +1031,20 @@ pub fn run() {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pet_interactive_region_hits_center_and_ignores_transparent_corners() {
+        assert!(is_cursor_in_pet_interactive_region(230.0, 265.0, 100, 100, 260, 300));
+        assert!(is_cursor_in_pet_interactive_region(230.0, 145.0, 100, 100, 260, 300));
+        // Transparent corners & outside window should pass through
+        assert!(!is_cursor_in_pet_interactive_region(105.0, 105.0, 100, 100, 260, 300));
+        assert!(!is_cursor_in_pet_interactive_region(355.0, 395.0, 100, 100, 260, 300));
+        assert!(!is_cursor_in_pet_interactive_region(50.0, 250.0, 100, 100, 260, 300));
+        assert!(!is_cursor_in_pet_interactive_region(200.0, 200.0, 100, 100, 0, 300));
+    }
 }

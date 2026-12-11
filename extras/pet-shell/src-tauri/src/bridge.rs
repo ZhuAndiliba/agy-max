@@ -726,7 +726,7 @@ where
     let _ = stream.set_write_timeout(Some(Duration::from_secs(3)));
 
     let request = format!(
-        "GET /api/events HTTP/1.1\r\nHost: {}\r\nAuthorization: Bearer {}\r\nAccept: text/event-stream\r\nCache-Control: no-cache\r\nConnection: keep-alive\r\n\r\n",
+        "GET /api/events?client=shell HTTP/1.1\r\nHost: {}\r\nAuthorization: Bearer {}\r\nX-Pet-Shell: 1\r\nAccept: text/event-stream\r\nCache-Control: no-cache\r\nConnection: keep-alive\r\n\r\n",
         info.host_header(),
         info.token
     );

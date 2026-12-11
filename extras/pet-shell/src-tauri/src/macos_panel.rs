@@ -31,8 +31,10 @@ pub fn apply_accessory_policy(app: &mut tauri::App) {
 pub fn configure_floating_panel(window: &WebviewWindow, non_activating: bool) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
+        use objc2::runtime::NSObjectProtocol;
+        use objc2::ClassType;
         use objc2_app_kit::{
-            NSFloatingWindowLevel, NSWindow, NSWindowCollectionBehavior, NSWindowStyleMask,
+            NSFloatingWindowLevel, NSPanel, NSWindow, NSWindowCollectionBehavior, NSWindowStyleMask,
         };
 
         let ns_win_ptr = window
@@ -59,7 +61,9 @@ pub fn configure_floating_panel(window: &WebviewWindow, non_activating: bool) ->
         ns_window.setOpaque(false);
         ns_window.setHasShadow(false);
 
-        if non_activating {
+        // `NSWindowStyleMask::NonactivatingPanel` is only valid on actual `NSPanel` instances;
+        // applying it to a standard `NSWindow` triggers an AppKit assertion on macOS.
+        if non_activating && ns_window.isKindOfClass(NSPanel::class()) {
             let mask = ns_window.styleMask() | NSWindowStyleMask::NonactivatingPanel;
             ns_window.setStyleMask(mask);
         }
