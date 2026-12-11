@@ -1,0 +1,23 @@
+{
+  "id": "live-burn",
+  "version": "1.5.0",
+  "coreRange": ">=1.5.0",
+  "defaultInstalled": false,
+  "category": "optional-pack",
+  "displayName": {
+    "zh-CN": "更牛逼的消耗量",
+    "zh-TW": "更牛逼的消耗量",
+    "en": "Live Burn Meter"
+  },
+  "description": {
+    "zh-CN": "概览页实时滚动 Token、费用与请求数，支持流式估算、后台会话单点精准结算与赛博暴击粒子动效。",
+    "zh-TW": "概覽頁即時滾動 Token、費用與請求數，支援串流估算、背景會話單點精準結算與賽博暴擊粒子動效。",
+    "en": "Live Overview burn meter with streaming token/cost estimation, single-session background settlement, and cyber crit particle effects."
+  },
+  "serverEntry": "./service.mjs",
+  "settingsSchema": "./settings.mjs",
+  "clientScripts": [
+    "live-burn.js"
+  ],
+  "dataFiles": []
+}

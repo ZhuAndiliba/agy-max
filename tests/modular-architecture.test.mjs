@@ -42,7 +42,7 @@ test('fresh install pre-installs only the 4 core modules and excludes optional m
     });
 
     assert.deepEqual(registry.activeIds(), DEFAULT_MODULE_IDS);
-    for (const optId of ['optics', 'proxy']) {
+    for (const optId of ['optics', 'live-burn', 'proxy']) {
       assert.equal(registry.isActive(optId), false);
       assert.equal(existsSync(join(s.dataDir, 'modules', optId)), false);
     }
@@ -53,6 +53,7 @@ test('fresh install pre-installs only the 4 core modules and excludes optional m
       resolveModuleDir: id => registry.moduleDir(id)
     });
     assert.equal(leanSrc.includes('function createOptics'), false);
+    assert.equal(leanSrc.includes('client script live-burn.js failed'), false);
     assert.equal(leanSrc.includes('globalThis.__agyCreateSshProjects ='), true);
     assert.equal(leanSrc.includes('function installSshCommandPaste'), true);
     assert.equal(leanSrc.includes('__agyInlineImages'), true);
@@ -410,7 +411,7 @@ test('all unpacked module bundles load service.mjs cleanly outside repo tree wit
       defaultSettings: DEFAULT_SETTINGS,
       version: PKG_VERSION
     });
-    for (const optId of ['optics', 'proxy']) {
+    for (const optId of ['optics', 'live-burn', 'proxy']) {
       await registry.installModule(optId, { preferSeed: true });
     }
     const bus = createHookBus();
@@ -716,7 +717,7 @@ test('coreRange is enforced at install and load time', async () => {
     assert.equal(existsSync(join(s.dataDir, 'modules', 'optics')), false);
     await v146Core.installModule('i18n', { preferSeed: true });
 
-    // telemetry stores settings keys and workspace-nav imports lib/diagnostics.mjs, both first shipped in 1.4.10;
+    // telemetry stores settings keys and workspace-nav imports lib/diagnostics.mjs, both requiring 1.4.10;
     // 1.4.9 must refuse them and 1.4.10 must accept them (numeric, not string, version compare).
     const v149Core = makeRegistry(s, { version: '1.4.9' });
     for (const id of ['telemetry', 'workspace-nav']) {
@@ -724,10 +725,13 @@ test('coreRange is enforced at install and load time', async () => {
     }
     await makeRegistry(s, { version: '1.4.10' }).installModule('workspace-nav', { preferSeed: true });
 
-    // memory-guard passes isBusy and onResourcesSampled to lib/memory-booster.mjs shipped in 1.5.0.
+    // memory-guard passes isBusy and onResourcesSampled to lib/memory-booster.mjs, and live-burn targets 1.5.0+.
     const v1410Core = makeRegistry(s, { version: '1.4.10' });
-    await assert.rejects(() => v1410Core.installModule('memory-guard', { preferSeed: true }), /核心版本 >=1\.5\.0/);
+    for (const id of ['memory-guard', 'live-burn']) {
+      await assert.rejects(() => v1410Core.installModule(id, { preferSeed: true }), /核心版本 >=1\.5\.0/);
+    }
     await makeRegistry(s, { version: '1.5.0' }).installModule('memory-guard', { preferSeed: true });
+    await makeRegistry(s, { version: '1.5.0' }).installModule('live-burn', { preferSeed: true });
   } finally {
     s.clean();
   }
@@ -1040,4 +1044,104 @@ test('native-panels decouples Accounts & Quota tab and gitStatusPill from teleme
     dashboard: { activeAccountEmail: 'me@example.com', requests: [], errors: [] }
   }));
   assert.ok(findNodes(unifiedErrTable, n => n.props?.['data-testid'] === 'agy-copy-error').length >= 1);
+});
+
+test('live-burn optional pack injects zero bytes when uninstalled, changes buildHash on install, cleans global factory on same-window uninstall, and restores/purges settings snapshots', async () => {
+  buildAllModuleSeeds(REPO_ROOT);
+  const s = makeSandbox();
+  try {
+    const settingsStore = createSettingsStore(s.dataDir);
+    const registry = makeRegistry(s, { settingsStore });
+
+    // 1. Uninstalled: 0 bytes injected for live-burn.js
+    assert.equal(registry.isActive('live-burn'), false);
+    assert.equal(existsSync(join(s.dataDir, 'modules', 'live-burn')), false);
+    const leanSrc = nativeSource('https://127.0.0.1:5000', [], {
+      activeModules: registry.activeIds(),
+      modulesCatalog: registry.listModules(),
+      resolveModuleDir: id => registry.moduleDir(id)
+    });
+    assert.equal(leanSrc.includes('client script live-burn.js failed'), false);
+    const leanHash = leanSrc.match(/__agyNativeBuildHash="([0-9a-f]+)"/)?.[1];
+    assert.ok(leanHash);
+
+    // 2. Installed: injects live-burn.js and changes buildHash
+    const resInstall = await registry.installModule('live-burn', { preferSeed: true });
+    assert.equal(resInstall.ok, true);
+    assert.equal(registry.isActive('live-burn'), true);
+    assert.equal(existsSync(join(s.dataDir, 'modules', 'live-burn', 'live-burn.js')), true);
+    const installedSrc = nativeSource('https://127.0.0.1:5000', [], {
+      activeModules: registry.activeIds(),
+      modulesCatalog: registry.listModules(),
+      resolveModuleDir: id => registry.moduleDir(id)
+    });
+    const installedHash = installedSrc.match(/__agyNativeBuildHash="([0-9a-f]+)"/)?.[1];
+    assert.ok(installedHash);
+    assert.notEqual(installedHash, leanHash);
+    assert.equal(installedSrc.includes('client script live-burn.js failed'), true);
+    assert.ok(installedSrc.length > leanSrc.length);
+
+    // 3. Same-window uninstall cleans globalThis.__agyCreateLiveBurn and keeps __agyDashboard.requestQuotaPoolKey exported
+    let disposed = false;
+    const winCtx = vm.createContext({
+      location: { origin: 'https://127.0.0.1:5000', pathname: '/' },
+      document: {
+        head: {},
+        body: {},
+        getElementById: id => (id === 'root' ? { firstElementChild: {} } : null)
+      },
+      ReactDOM: { createRoot: () => ({}) },
+      createFileRoute: () => {},
+      console: { error() {}, warn() {}, log() {} },
+      setTimeout: () => 0,
+      clearTimeout: () => {},
+      __agyPowertools: { version: 'old', buildHash: installedHash, dispose() { disposed = true; } },
+      __agyCreateLiveBurn: () => ({ dispose() {} })
+    });
+    winCtx.window = winCtx;
+    winCtx.top = winCtx;
+    vm.runInContext(leanSrc, winCtx);
+    assert.equal(disposed, true);
+    assert.equal(winCtx.__agyModuleBus.isInstalled('live-burn'), false);
+    assert.equal(Object.hasOwn(winCtx, '__agyCreateLiveBurn'), false);
+    assert.equal(winCtx.__agyCreateLiveBurn, undefined);
+    assert.equal(typeof winCtx.__agyDashboard?.requestQuotaPoolKey, 'function');
+    assert.equal(winCtx.__agyDashboard.requestQuotaPoolKey('Claude Opus 4.5'), 'claude');
+    assert.equal(winCtx.__agyDashboard.requestQuotaPoolKey('Gemini 2.5 Pro'), 'gemini');
+
+    // 4. Settings snapshot preserve/restore on uninstall (purgeData: false) and reset on purge (purgeData: true)
+    assert.equal(Object.hasOwn(DEFAULT_SETTINGS, 'liveBurnStyle'), false);
+    assert.throws(() => settingsStore.set({ liveBurnStyle: 'cyber' }), /设置选项无效/);
+    settingsStore.set({
+      liveBurnEnabled: false,
+      liveBurnMode: 'settled',
+      liveBurnMicroDecimals: false,
+      liveBurnBackgroundSync: false
+    });
+    await registry.uninstallModule('live-burn', { purgeData: false });
+    assert.equal(registry.isActive('live-burn'), false);
+    assert.equal(registry.listModules().find(m => m.id === 'live-burn').hasSavedData, true);
+
+    settingsStore.set({
+      liveBurnEnabled: true,
+      liveBurnMode: 'rolling',
+      liveBurnMicroDecimals: true,
+      liveBurnBackgroundSync: true
+    });
+    await registry.installModule('live-burn', { preferSeed: true });
+    assert.equal(settingsStore.get().liveBurnEnabled, false);
+    assert.equal(settingsStore.get().liveBurnMode, 'settled');
+    assert.equal(settingsStore.get().liveBurnMicroDecimals, false);
+    assert.equal(settingsStore.get().liveBurnBackgroundSync, false);
+
+    await registry.uninstallModule('live-burn', { purgeData: true });
+    assert.equal(registry.isActive('live-burn'), false);
+    assert.equal(registry.listModules().find(m => m.id === 'live-burn').hasSavedData, false);
+    assert.equal(settingsStore.get().liveBurnEnabled, true);
+    assert.equal(settingsStore.get().liveBurnMode, 'rolling');
+    assert.equal(settingsStore.get().liveBurnMicroDecimals, true);
+    assert.equal(settingsStore.get().liveBurnBackgroundSync, true);
+  } finally {
+    s.clean();
+  }
 });

@@ -7,6 +7,7 @@ import vm from 'node:vm';
 import { createPriorityStore } from '../lib/priority.mjs';
 import { evaluateCacheKeepAliveState } from '../lib/cache.mjs';
 import { DEFAULT_SETTINGS } from '../lib/settings.mjs';
+import * as dashboardLib from '../lib/dashboard.mjs';
 
 const source = readFileSync(new URL('../lib/native-ui.js', import.meta.url), 'utf8');
 
@@ -116,7 +117,7 @@ test('already-loaded injection initializes with only the 5 default modules and d
   assert.equal(p.context.__agyPowertools.status.healthy, true);
   assert.equal(panelEnv.activeModuleCount(), 5);
   for (const coreId of ['telemetry', 'chat-flow', 'workspace-nav', 'i18n', 'memory-guard']) assert.equal(panelEnv.hasModule(coreId), true);
-  for (const optId of ['optics', 'accounts', 'proxy', 'ssh-remote']) assert.equal(panelEnv.hasModule(optId), false);
+  for (const optId of ['optics', 'live-burn', 'accounts', 'proxy', 'ssh-remote']) assert.equal(panelEnv.hasModule(optId), false);
   assert.equal(p.document.documentElement.hasAttribute('data-agy-keep-outline'), true);
   p.context.__agyPowertools.dispose();
   assert.equal(p.context.__agyPowertools, undefined);
@@ -2408,6 +2409,440 @@ test('sidebar bell closes Priority panel without navigating away and supports Sh
   renderBell().props.onClick({ preventDefault() {}, stopPropagation() {} });
   assert.equal(navigated.length, 1);
   assert.equal(navigated[0].params.cascadeId, 'run-bg');
+
+  p.context.__agyPowertools.dispose();
+});
+
+test('live-burn lifecycle in window-less VM gates by module, passes cnyRate/callbacks, ingests dashboard & state, and disposes cleanly on hot uninstall', async () => {
+  // 1. Uninstalled by default: factory is never called and window-less VM does not throw
+  const pOff = page(true);
+  pOff.context.__agyNativeAdapter.installPage = () => true;
+  let createdWhenOff = 0;
+  pOff.context.__agyCreateLiveBurn = () => { createdWhenOff++; return {}; };
+  let panelEnvOff = null;
+  pOff.context.__agyPanels = env => { panelEnvOff = env; return { Page: () => null, Sidebar: () => null, dispose() {} }; };
+  vm.runInContext(source, pOff.context);
+  assert.equal(createdWhenOff, 0);
+  assert.equal(pOff.context.__agyPowertools.liveBurn, null);
+  assert.equal(panelEnvOff.renderLiveOverviewMetrics({}), null);
+  assert.equal(panelEnvOff.renderLiveBurnSettings({}), null);
+  pOff.context.__agyPowertools.dispose();
+
+  // 2. Installed in window-less VM: full lifecycle wiring
+  const p = page(true);
+  p.context.__agyNativeAdapter.installPage = () => true;
+  p.context.location.pathname = '/c/conv-live-1';
+  p.context.__agyInstalledModules = ['telemetry', 'chat-flow', 'workspace-nav', 'i18n', 'memory-guard', 'live-burn'];
+  const settings = { ...DEFAULT_SETTINGS, enabled: true, liveBurnEnabled: true };
+  p.context.__agyInitialSettings = settings;
+  const events = [];
+  const instances = [];
+  p.context.__agyCreateLiveBurn = env => {
+    const inst = {
+      env,
+      ingestDashboard(d) { events.push(['dashboard', d?.updatedAtMs || 0]); },
+      ingestState(cid, st) { events.push(['state', cid, st?.conversationId || '']); },
+      syncOptions() { events.push(['syncOptions', env.options().liveBurnEnabled]); },
+      renderOverviewMetrics(api) { return { kind: 'live-metrics', api }; },
+      renderSettingsSection(api) { return { kind: 'live-settings', api }; },
+      dispose() { events.push(['dispose', instances.indexOf(inst)]); }
+    };
+    instances.push(inst);
+    return inst;
+  };
+  let panelEnv = null;
+  p.context.__agyPanels = env => { panelEnv = env; return { Page: () => null, Sidebar: () => null, dispose() {} }; };
+  p.context.__agyPowertoolsHost = raw => {
+    const { id, method, payload } = JSON.parse(raw);
+    let reply = {};
+    if (method === 'settings.get') reply = { ...settings };
+    else if (method === 'settings.set') { Object.assign(settings, payload.settings); reply = { ...settings }; }
+    else if (method === 'dashboard') reply = { updatedAtMs: 123456, requests: [], errors: [], days: [] };
+    else if (method === 'state') reply = { conversationId: payload.conversationId, requests: [{ id: 'r1' }], turns: [], progress: {} };
+    else if (method === 'modules.uninstall') reply = { ok: true, modules: [{ id: 'telemetry', active: true }, { id: 'live-burn', active: false }], settings: { ...settings } };
+    else if (method === 'modules.install') reply = { ok: true, modules: [{ id: 'telemetry', active: true }, { id: 'live-burn', active: true }], settings: { ...settings } };
+    queueMicrotask(() => p.context.__agyPowertoolsReceive?.(id, reply));
+  };
+
+  vm.runInContext(source, p.context);
+  await new Promise(r => setTimeout(r, 15));
+
+  assert.equal(instances.length, 1);
+  assert.equal(p.context.__agyPowertools.liveBurn, instances[0]);
+  assert.equal(instances[0].env.window, vm.runInContext('globalThis', p.context));
+  assert.equal(typeof instances[0].env.cnyRate, 'function');
+  assert.equal(instances[0].env.cnyRate(), 6.7);
+  assert.equal('emit' in instances[0].env, false, 'live-burn must stay isolated from native-ui emit()');
+  assert.equal(typeof instances[0].env.isSsh, 'function');
+  assert.equal(panelEnv.renderLiveOverviewMetrics({ marker: 1 })?.kind, 'live-metrics');
+  assert.equal(panelEnv.renderLiveBurnSettings({ marker: 2 })?.kind, 'live-settings');
+
+  // rememberState -> ingestState happened during initial refresh for /c/conv-live-1
+  assert.ok(events.some(e => e[0] === 'state' && e[1] === 'conv-live-1'));
+
+  // loadDashboard -> ingestDashboard
+  await panelEnv.loadDashboard(true);
+  assert.ok(events.some(e => e[0] === 'dashboard' && e[1] === 123456));
+
+  // changeSettings -> applyOptions -> syncOptions
+  await panelEnv.change({ liveBurnEnabled: false });
+  assert.ok(events.some(e => e[0] === 'syncOptions' && e[1] === false));
+
+  // Hot uninstall disposes immediately and clears reference
+  await panelEnv.uninstallModule('live-burn');
+  assert.ok(events.some(e => e[0] === 'dispose' && e[1] === 0));
+  assert.equal(p.context.__agyPowertools.liveBurn, null);
+  assert.equal(panelEnv.renderLiveOverviewMetrics({}), null);
+  assert.equal(panelEnv.renderLiveBurnSettings({}), null);
+
+  // Hot reinstall creates a fresh instance and syncs options
+  await panelEnv.installModule('live-burn');
+  assert.equal(instances.length, 2);
+  assert.equal(p.context.__agyPowertools.liveBurn, instances[1]);
+
+  // Full dispose tears down active liveBurn instance
+  p.context.__agyPowertools.dispose();
+  assert.ok(events.some(e => e[0] === 'dispose' && e[1] === 1));
+});
+
+test('Overview keeps stock 3 Metric cards when live-burn is uninstalled or disabled, and delegates slot & Settings drawer when active', () => {
+  const panelsSrc = readFileSync(new URL('../lib/native-panels.js', import.meta.url), 'utf8');
+  const h = (type, props, ...rawChildren) => {
+    const flat = rawChildren.flat(Infinity).filter(v => v !== false && v != null);
+    const mergedProps = { ...(props || {}), ...(flat.length ? { children: flat.length === 1 ? flat[0] : flat } : {}) };
+    return { type, props: mergedProps, children: flat };
+  };
+  const R = {
+    createElement: h,
+    Fragment: 'fragment',
+    useState: init => [typeof init === 'function' ? init() : init, () => {}],
+    useEffect() {},
+    useMemo: fn => fn(),
+    useCallback: fn => fn,
+    useRef: v => ({ current: v }),
+    useId: () => 'tip-id',
+    useSyncExternalStore: (_sub, get) => get()
+  };
+  const storage = new Map();
+  const activeSet = new Set(['telemetry', 'chat-flow', 'workspace-nav', 'i18n', 'memory-guard']);
+  let currentOptions = { ...DEFAULT_SETTINGS, enabled: true, language: 'zh-CN', overviewRange: 'today', liveBurnEnabled: true };
+  let liveMetricsCalls = 0;
+  let capturedOverviewApi = null;
+  let liveMetricsReturn = null;
+  let capturedSettingsApi = null;
+
+  const ctx = vm.createContext({
+    React: R,
+    document: { head: { append() {} }, createElement: () => ({ dataset: {}, remove() {} }) },
+    location: { pathname: '/powertools' },
+    localStorage: { getItem: k => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, String(v)) },
+    Intl,
+    setTimeout,
+    clearTimeout,
+    setInterval,
+    clearInterval,
+    __agyDashboard: { ...dashboardLib },
+    Sy: p => h('span', p, p.children),
+    Uy: p => h('button', p, p.children),
+    UP: p => h('div', { 'data-testid': p['data-testid'] }, p.label, p.rightElement),
+    TP: p => h('div', null, p.children),
+    VP: p => h('section', null, p.title, p.children),
+    XP: p => h('input', p),
+    dq: p => h('span', p),
+    kT: p => h('div', null, p.children),
+    lT: p => h('div', null, p.children),
+    mT: p => h('div', null, p.children),
+    nT: p => h('div', null, p.children),
+    Wz: p => h('div', { 'data-testid': 'modal' }, p.children)
+  });
+  ctx.globalThis = ctx;
+  vm.runInContext(panelsSrc, ctx);
+
+  const nowMs = Date.now();
+  const dash = {
+    updatedAtMs: nowMs,
+    activeAccountEmail: 'dev@example.com',
+    requests: [{ id: 'req-1', timestampMs: nowMs - 1000, model: 'Claude Sonnet 4.5', status: 'success', inputTokens: 1000, outputTokens: 500, cacheReadTokens: 800, costUsd: 0.12, accountEmail: 'dev@example.com' }],
+    errors: [],
+    days: []
+  };
+  const panels = ctx.__agyPanels({
+    t: s => s,
+    version: '1.4.10',
+    defaults: DEFAULT_SETTINGS,
+    options: () => currentOptions,
+    hasModuleCenter: true,
+    hasModule: id => activeSet.has(id),
+    modules: () => [],
+    loadModules: async () => [],
+    loadDashboard: async () => dash,
+    settingsError: () => '',
+    state: () => null,
+    account: () => ({ groups: [] }),
+    accountFetchedAt: () => 1800,
+    accounts: () => ({ accounts: [{ email: 'dev@example.com', syncedAtMs: 1800 }] }),
+    estimates: () => [],
+    dashboard: () => dash,
+    capabilities: () => ({ email: 'dev@example.com', models: [] }),
+    subscribe: () => () => {},
+    revision: () => 1,
+    renderLiveOverviewMetrics: api => {
+      liveMetricsCalls++;
+      capturedOverviewApi = api;
+      return liveMetricsReturn;
+    },
+    renderLiveBurnSettings: api => {
+      capturedSettingsApi = api;
+      return h('div', { 'data-testid': 'agy-live-burn-settings-mock' }, 'live-burn-settings');
+    }
+  });
+
+  const expand = node => {
+    if (node == null || typeof node === 'boolean' || typeof node === 'string' || typeof node === 'number') return node;
+    if (Array.isArray(node)) return node.map(expand);
+    if (typeof node.type === 'function') return expand(node.type(node.props || {}));
+    return { ...node, children: (node.children || []).map(expand) };
+  };
+  const findAll = (tree, pred, out = []) => {
+    if (!tree || typeof tree !== 'object') return out;
+    if (Array.isArray(tree)) { for (const c of tree) findAll(c, pred, out); return out; }
+    if (pred(tree)) out.push(tree);
+    for (const c of tree.children || []) findAll(c, pred, out);
+    return out;
+  };
+  const renderOverview = () => {
+    const pageTree = expand(h(panels.Page, { active: true }));
+    return pageTree;
+  };
+
+  // 1. Uninstalled: stock 3 Metric cards rendered, renderLiveOverviewMetrics never called
+  const stockTree = renderOverview();
+  assert.equal(liveMetricsCalls, 0);
+  const stockMetrics = findAll(stockTree, n => n.props?.className === 'pt-metrics');
+  assert.equal(stockMetrics.length, 1);
+  assert.equal(findAll(stockMetrics[0], n => n.props?.className === 'pt-card pt-metric').length, 3);
+  assert.equal(findAll(stockTree, n => n.props?.['data-testid'] === 'agy-overview-drill-pricing').length, 1);
+
+  // Settings drawer stays closed when live-burn is not installed; fallback card wall still lists live-burn
+  storage.set('agy-max:settings-cat', 'live-burn');
+  const settingsOffTree = expand(h(panels.Settings, { preferModulesDefault: true }));
+  assert.equal(findAll(settingsOffTree, n => n.props?.['data-testid'] === 'agy-module-drawer').length, 0);
+  assert.equal(findAll(settingsOffTree, n => n.props?.['data-testid'] === 'agy-module-card-live-burn').length, 1);
+
+  // 2. Installed but liveBurnEnabled === false: still stock 3 Metric cards
+  activeSet.add('live-burn');
+  currentOptions = { ...currentOptions, liveBurnEnabled: false };
+  const disabledTree = renderOverview();
+  assert.equal(liveMetricsCalls, 0);
+  assert.equal(findAll(disabledTree, n => n.props?.className === 'pt-card pt-metric').length, 3);
+
+  // 3. Installed & enabled, callback returns null: graceful fallback to stock 3 cards
+  currentOptions = { ...currentOptions, liveBurnEnabled: true };
+  liveMetricsReturn = null;
+  const fallbackTree = renderOverview();
+  assert.equal(liveMetricsCalls, 1);
+  assert.equal(findAll(fallbackTree, n => n.props?.className === 'pt-card pt-metric').length, 3);
+
+  // 4. Installed & enabled, callback returns custom node: replaces .pt-metrics and receives full contract API
+  liveMetricsReturn = h('div', { className: 'pt-metrics agy-lb-metrics', 'data-testid': 'agy-live-burn-metrics-slot' }, 'live');
+  const liveTree = renderOverview();
+  assert.equal(liveMetricsCalls, 2);
+  assert.equal(findAll(liveTree, n => n.props?.['data-testid'] === 'agy-live-burn-metrics-slot').length, 1);
+  assert.equal(findAll(liveTree, n => n.props?.className === 'pt-card pt-metric').length, 0);
+  for (const key of [
+    'R', 'h', 't', 'text', 'icon', 'n', 'money', 'Tip', 'Spark', 'Metric', 'cacheTone',
+    'baseSummary', 'range', 'preset', 'activeEmail', 'accountEmails', 'hasAnyAttr',
+    'accountFetchedAt', 'accounts', 'isPendingEmpty', 'isUnavailableEmpty', 'loadingHint',
+    'weeklyUsd', 'anomalyCount', 'failedTurnCount', 'retryErrCount', 'totalEventErrBadge',
+    'triggerDrill', 'active'
+  ]) {
+    assert.ok(key in capturedOverviewApi, `renderLiveOverviewMetrics missing api.${key}`);
+  }
+  assert.equal(capturedOverviewApi.accountFetchedAt, 1800);
+  assert.equal(capturedOverviewApi.activeEmail, 'dev@example.com');
+  assert.equal(capturedOverviewApi.hasAnyAttr, true);
+
+  // 5. Settings opens live-burn companion drawer and passes options & hasTelemetry
+  const settingsOnTree = expand(h(panels.Settings, { preferModulesDefault: true }));
+  const drawer = findAll(settingsOnTree, n => n.props?.['data-testid'] === 'agy-module-drawer');
+  assert.equal(drawer.length, 1);
+  assert.equal(drawer[0].props['data-module-id'], 'live-burn');
+  assert.equal(findAll(settingsOnTree, n => n.props?.['data-testid'] === 'agy-live-burn-settings-mock').length, 1);
+  for (const key of ['R', 'h', 't', 'text', 'settingsSection', 'toggle', 'Select', 'UP', 'TP', 'hasTelemetry', 'options']) {
+    assert.ok(key in capturedSettingsApi, `renderLiveBurnSettings missing api.${key}`);
+  }
+  assert.equal(capturedSettingsApi.hasTelemetry, true);
+  assert.equal(capturedSettingsApi.options, currentOptions);
+
+  panels.dispose();
+});
+
+test('mountedAgentProviders merges registry and DOM composers, deduplicates by conversationId, and stays read-only and defensive', () => {
+  const clientSrc = readFileSync(new URL('../lib/native-client.js', import.meta.url), 'utf8');
+  let onDidChangeCalls = 0;
+  const makeProvider = cid => ({
+    getState: () => ({ conversationId: cid, status: 2 }),
+    onDidChange: () => { onDidChangeCalls++; return () => {}; }
+  });
+  const prov1 = makeProvider('cid-reg-1');
+  const prov2 = makeProvider('cid-reg-2');
+  const prov3 = makeProvider('cid-dom-3');
+  const brokenProv = {
+    getState: () => { throw new Error('boom'); },
+    onDidChange: () => () => {}
+  };
+  const agentStates = new Map([
+    ['cid-reg-1', { provider: prov1 }],
+    ['cid-reg-2', { provider: prov2 }],
+    ['', { provider: brokenProv }]
+  ]);
+  const registry = {
+    getAgentStates: () => agentStates,
+    peek: cid => (cid === 'cid-reg-1' ? prov1 : cid === 'cid-reg-2' ? prov2 : null)
+  };
+  const model2 = { label: 'Claude Sonnet 4.5' };
+  const model3 = { label: 'Gemini 2.5 Pro' };
+
+  const pageEl = {
+    '__reactFiber$p': {
+      tag: 10,
+      memoizedProps: { value: registry },
+      return: null
+    }
+  };
+  const triggerForCid2 = {
+    isConnected: true,
+    closest: sel => (sel === '[data-cascade-id]' ? { dataset: { cascadeId: 'cid-reg-2' } } : null),
+    '__reactFiber$m2': {
+      tag: 10,
+      memoizedProps: { value: { cascadeContext: { cascadeId: 'cid-reg-2', state: { conversationId: 'cid-reg-2', selectedModel: model2, agentStateProvider: prov2 } } } },
+      return: { tag: 10, memoizedProps: { value: registry }, return: null }
+    }
+  };
+  const composerForCid3 = {
+    isConnected: true,
+    closest: () => null,
+    '__reactFiber$c3': {
+      tag: 10,
+      memoizedProps: { value: { cascadeContext: { cascadeId: 'cid-dom-3', state: { conversationId: 'cid-dom-3', selectedModel: model3, agentStateProvider: prov3 } } } },
+      return: null
+    }
+  };
+  const detachedEl = {
+    isConnected: false,
+    closest: () => null,
+    '__reactFiber$d': {
+      tag: 10,
+      memoizedProps: { value: { cascadeContext: { cascadeId: 'cid-detached', state: { conversationId: 'cid-detached', agentStateProvider: makeProvider('cid-detached') } } } },
+      return: null
+    }
+  };
+
+  let queryAllCalls = 0;
+  const context = vm.createContext({
+    document: {
+      querySelector: () => pageEl,
+      querySelectorAll: sel => {
+        queryAllCalls++;
+        if (sel === '[data-testid="model-selector-trigger"]') return [triggerForCid2, detachedEl];
+        if (sel.includes('Message input')) return [composerForCid3];
+        return [];
+      }
+    }
+  });
+  vm.runInContext(clientSrc, context);
+
+  const list = context.__agyNativeAdapter.mountedAgentProviders();
+  assert.equal(list.length, 3);
+  assert.equal(queryAllCalls, 2, 'mountedAgentProviders should avoid redundant resolveAgentProvider DOM scans when cid is already known or directly attached');
+  assert.deepEqual(Array.from(list, x => x.conversationId), ['cid-reg-1', 'cid-reg-2', 'cid-dom-3']);
+  assert.equal(list[0].provider, prov1);
+  assert.equal(list[0].selectedModel, null);
+  assert.equal(list[1].provider, prov2);
+  assert.equal(list[1].selectedModel, model2);
+  assert.equal(list[2].provider, prov3);
+  assert.equal(list[2].selectedModel, model3);
+  assert.equal(onDidChangeCalls, 0, 'mountedAgentProviders must be read-only with zero side effects');
+
+  context.__agyNativeAdapter.dispose();
+  assert.deepEqual(Array.from(context.__agyNativeAdapter.mountedAgentProviders()), []);
+});
+
+test('aux-management root passes stable signature so repeated MutationObserver mount() ticks call root.render only once', () => {
+  const p = page(true);
+  let auxSlots = [];
+  let observerCb = null;
+  let scheduled = null;
+  const renderCountsByKind = new Map();
+  let auxUnmountCount = 0;
+
+  p.context.MutationObserver = class {
+    constructor(cb) { observerCb = cb; }
+    observe() {}
+    disconnect() {}
+  };
+  p.context.setTimeout = cb => { scheduled = cb; return 1; };
+  p.context.ReactDOM = {
+    createRoot(mount) {
+      const kind = mount.dataset?.agyPowertoolsRoot || 'unknown';
+      return {
+        render() {
+          renderCountsByKind.set(kind, (renderCountsByKind.get(kind) || 0) + 1);
+        },
+        unmount() {
+          if (kind === 'aux-management') auxUnmountCount++;
+        }
+      };
+    }
+  };
+  p.context.__agyNativeAdapter.installPage = () => true;
+  p.context.__agyNativeAdapter.wrap = el => el;
+  p.context.__agyPanels = () => ({ Page: () => null, Sidebar: () => null, dispose() {} });
+  p.document.querySelectorAll = sel => (sel === '[data-testid="sidecar-iframe-slot"]' ? auxSlots : []);
+  p.context.__agyInitialSettings = { enabled: true };
+
+  vm.runInContext(source, p.context);
+  assert.equal(renderCountsByKind.get('aux-management') || 0, 0);
+
+  const makeAuxSlot = () => {
+    const children = [];
+    return {
+      isConnected: true,
+      children,
+      getAttribute: name => (name === 'data-sidecar-id' ? 'agy-max/inspector' : null),
+      setAttribute() {},
+      removeAttribute() {},
+      insertBefore(node) {
+        node.isConnected = true;
+        node.nextSibling = null;
+        children.push(node);
+      }
+    };
+  };
+
+  // Initial mount of sidecar-iframe-slot calls root.render exactly once
+  const slot1 = makeAuxSlot();
+  auxSlots = [slot1];
+  observerCb?.([{ target: { closest: () => null } }]);
+  scheduled?.();
+  assert.equal(renderCountsByKind.get('aux-management'), 1, 'initial aux-management mount must call root.render once');
+
+  // Simulate 10 streaming chat MutationObserver -> mount() cycles (~24ms each): 0 repeated root.render calls!
+  for (let i = 0; i < 10; i++) {
+    observerCb?.([{ target: { closest: () => null } }]);
+    scheduled?.();
+  }
+  assert.equal(renderCountsByKind.get('aux-management'), 1, 'subsequent MutationObserver mount() ticks must short-circuit to 0 extra renders');
+
+  // When old slot disconnects and a fresh slot opens later, old root unmounts and new slot renders once cleanly
+  slot1.isConnected = false;
+  slot1.children[0].isConnected = false;
+  const slot2 = makeAuxSlot();
+  auxSlots = [slot2];
+  observerCb?.([{ target: { closest: () => null } }]);
+  scheduled?.();
+  assert.equal(auxUnmountCount, 1);
+  assert.equal(renderCountsByKind.get('aux-management'), 2);
 
   p.context.__agyPowertools.dispose();
 });

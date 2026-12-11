@@ -130,6 +130,22 @@ export const MODULE_CATALOG = Object.freeze([
     dataFiles: Object.freeze(['optics-wallpaper.json'])
   }),
   Object.freeze({
+    id: 'live-burn',
+    order: 55,
+    defaultInstalled: false,
+    category: 'optional-pack',
+    displayName: Object.freeze({ 'zh-CN': '更牛逼的消耗量', 'zh-TW': '更牛逼的消耗量', en: 'Live Burn Meter' }),
+    description: Object.freeze({
+      'zh-CN': '概览 3 张核心卡片实时吐字跳动与微小数高亮，支持单笔精确结算赛博暴击粒子与同主机后台会话亚秒同步。',
+      'zh-TW': '概覽 3 張核心卡片即時吐字跳動與微小數高亮，支援單筆精確結算賽博暴擊粒子與同主機背景會話亞秒同步。',
+      en: 'Real-time streaming burn counters with micro-decimal digits on the 3 Overview cards, settled cyber crit particles, and sub-second background session sync.'
+    }),
+    settingsKeys: Object.freeze(['liveBurnEnabled', 'liveBurnMode', 'liveBurnMicroDecimals', 'liveBurnBackgroundSync']),
+    clientHelpers: Object.freeze([]),
+    clientScripts: Object.freeze(['live-burn.js']),
+    dataFiles: Object.freeze([])
+  }),
+  Object.freeze({
     id: 'proxy',
     order: 70,
     defaultInstalled: false,
