@@ -41,11 +41,11 @@
       return `\u0000CODE${idx}\u0000`;
     });
 
-    // Safe markdown links: [label](url) — strictly allow http/https only, drop unsafe schemes
+    // Safe markdown links: [label](url) — strictly allow http/https only, drop unsafe schemes and placeholder NULs
     out = out.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, label, rawUrl) => {
       const url = rawUrl.trim();
       const decodedForCheck = url.replace(/&amp;/g, '&');
-      if (!SAFE_LINK_PROTOCOL.test(decodedForCheck) || /\s/.test(url)) {
+      if (!SAFE_LINK_PROTOCOL.test(decodedForCheck) || /[\s\u0000]/.test(url)) {
         return label;
       }
       return `<a href="${url}" target="_blank" rel="noopener noreferrer">${label}</a>`;
@@ -62,7 +62,7 @@
   }
 
   function renderSafeMarkdown(rawText) {
-    const text = String(rawText == null ? '' : rawText).replace(/\r\n?/g, '\n');
+    const text = String(rawText == null ? '' : rawText).replace(/\u0000/g, '').replace(/\r\n?/g, '\n');
     if (!text.trim()) return '<p></p>';
 
     // Step 1: Escape ALL HTML first so raw tags can never become DOM nodes.
@@ -213,12 +213,12 @@
         hostLabel: hostInfo.label,
         hostClass: hostInfo.className,
         hostKind: hostInfo.kind,
-        title: String(win?.title || win?.name || win?.project || win?.host || '本地窗口'),
+        title: String(win?.title || win?.label || win?.name || win?.project || win?.host || '本地窗口'),
         subtitle: String(win?.folderPath || win?.workspace || win?.host || ''),
         status,
         statusLabel: STATUS_LABELS[status] || STATUS_LABELS.idle,
         cascadeId: String(win?.activeCascadeId || win?.cascadeId || conversations[0]?.cascadeId || ''),
-        connected: win?.connected !== false,
+        connected: win?.open !== false && win?.connected !== false,
         conversations,
       };
     });
@@ -1177,6 +1177,9 @@
           updateToggleButtons();
         } else if (data.action === 'resume_notify') {
           notifyPaused = false;
+          updateToggleButtons();
+        } else if (data.action === 'toggle_notify_mute') {
+          notifyPaused = typeof data.muted === 'boolean' ? data.muted : !notifyPaused;
           updateToggleButtons();
         }
       }

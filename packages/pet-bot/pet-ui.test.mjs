@@ -162,6 +162,13 @@ describe('pet-3d core math, 6 states, hit-testing, and 0-GPU pause', () => {
     assert.equal(sm.setState('happy', { durationMs: 2000, now: 1000 }), 'happy');
     assert.equal(sm.getState(2500), 'happy');
     assert.equal(sm.getState(3100), 'working');
+
+    // Regression: notify emote prefers mood and maps warn/warning/waiting -> waiting
+    assert.equal(core.resolveNotifyEmote({ severity: 'warn', mood: 'waiting' }), 'waiting');
+    assert.equal(core.resolveNotifyEmote({ severity: 'warn' }), 'waiting');
+    assert.equal(core.resolveNotifyEmote({ severity: 'warning' }), 'waiting');
+    assert.equal(core.resolveNotifyEmote({ severity: 'error' }), 'alert');
+    assert.equal(core.resolveNotifyEmote({ severity: 'info', mood: 'thinking' }), 'thinking');
   });
 
   it('pauses render loop immediately when hidden or pet visibility is false (0 GPU)', () => {
@@ -234,6 +241,8 @@ describe('chat UI safe markdown, XSS defense, and multi-window normalization', (
       '"><svg onload=alert(2)>',
       '[click me](javascript:alert(3))',
       '[bad data](data:text/html,<script>alert(4)</script>)',
+      '[spoof](https://x.example/`foo`)',
+      '\u0000CODE0\u0000 \u0000BLOCK0\u0000 `real`',
     ].join('\n');
 
     const rendered = core.renderSafeMarkdown(xssPayload);
@@ -242,11 +251,15 @@ describe('chat UI safe markdown, XSS defense, and multi-window normalization', (
     assert.equal(/<img\b/i.test(rendered), false);
     assert.equal(/<svg\b/i.test(rendered), false);
     assert.equal(/<a\b[^>]*href=["']\s*(?:javascript|data|vbscript):/i.test(rendered), false);
+    assert.equal(/<a\b[^>]*href=["'][^"']*<code>/i.test(rendered), false);
     assert.equal(/javascript:/i.test(rendered), false);
     assert.equal(/data:text\/html/i.test(rendered), false);
+    assert.equal(rendered.includes('\u0000'), false);
     assert.match(rendered, /&lt;script&gt;/);
     assert.match(rendered, /&lt;img src=x onerror=&quot;alert\(1\)&quot;&gt;/);
     assert.match(rendered, /click me/);
+    assert.match(rendered, /spoof/);
+    assert.match(rendered, /<code>real<\/code>/);
   });
 
   it('renders safe markdown formatting cleanly', () => {
@@ -263,8 +276,8 @@ describe('chat UI safe markdown, XSS defense, and multi-window normalization', (
     const normalized = core.normalizeWindowsPayload({
       windows: [
         { id: 'w1', title: 'agy-max', conversations: [{ cascadeId: 'c1', title: 'UI', status: 'running' }] },
-        { id: 'w2', host: 'gpu-box', hostType: 'ssh', conversations: [{ cascadeId: 'c2', title: 'Train', attentionState: 'waiting' }] },
-        { id: 'w3', host: 'Ubuntu-24.04', kind: 'wsl', status: 'unread' },
+        { id: 'w2', host: 'gpu-box', label: 'GPU Box', hostType: 'ssh', open: false, conversations: [{ cascadeId: 'c2', title: 'Train', attentionState: 'waiting' }] },
+        { id: 'w3', host: 'Ubuntu-24.04', kind: 'wsl', status: 'unread', open: true },
         { id: 'w4', host: 'colab-a100', runtime: 'colab', status: 'idle' },
       ],
     });
@@ -272,9 +285,13 @@ describe('chat UI safe markdown, XSS defense, and multi-window normalization', (
     assert.equal(normalized.length, 4);
     assert.equal(normalized[0].hostLabel, '本机');
     assert.equal(normalized[0].status, 'running');
+    assert.equal(normalized[0].connected, true);
     assert.equal(normalized[1].hostLabel, 'SSH');
+    assert.equal(normalized[1].title, 'GPU Box');
+    assert.equal(normalized[1].connected, false);
     assert.equal(normalized[1].status, 'waiting');
     assert.equal(normalized[2].hostLabel, 'WSL');
+    assert.equal(normalized[2].connected, true);
     assert.equal(normalized[2].status, 'unread');
     assert.equal(normalized[3].hostLabel, 'Colab');
     assert.equal(normalized[3].status, 'idle');
@@ -357,6 +374,36 @@ describe('notify overlay queue limits, hover pause, badges, and reply routing', 
     const petReply = core.resolveReplyTarget({ host: '' });
     assert.equal(petReply.endpoint, '/api/pet/chat');
     assert.deepEqual({ ...petReply.buildPayload('hello') }, { text: 'hello' });
+  });
+
+  it('selects newest notifications from newest-first bridge list, blocks zombie resurrection, and honors waiting mood', () => {
+    // Bridge unshifts newest first: [n5 (500), n4 (400), n3 (300), n2 (200), n1 (100)]
+    const bridgeList = [
+      { id: 'n5', title: 'Newest 5', ts: 500 },
+      { id: 'n4', title: 'Newer 4', ts: 400 },
+      { id: 'n3', title: 'Mid 3', ts: 300 },
+      { id: 'n2', title: 'Old 2', ts: 200 },
+      { id: 'n1', title: 'Oldest 1', ts: 100 },
+    ];
+
+    const selected = core.selectNewestNotifications(bridgeList, { maxCount: 3 });
+    assert.deepEqual([...selected.map((n) => n.id)], ['n3', 'n4', 'n5']);
+
+    // Dismissed or already-active notifications are never resurrected on state broadcasts
+    const filtered = core.selectNewestNotifications(bridgeList, {
+      maxCount: 3,
+      dismissedIds: new Set(['n5']),
+      activeIds: new Set(['n4']),
+    });
+    assert.deepEqual([...filtered.map((n) => n.id)], ['n1', 'n2', 'n3']);
+
+    // Waiting mood with warn severity maps to waiting (not alert)
+    const waitCard = core.normalizeNotification({ id: 'w1', severity: 'warn', mood: 'waiting', title: 'Waiting' }, 1000);
+    assert.equal(waitCard.severity, 'waiting');
+    const warnOnlyCard = core.normalizeNotification({ id: 'w2', severity: 'warn', title: 'Warn' }, 1000);
+    assert.equal(warnOnlyCard.severity, 'alert');
+    const errCard = core.normalizeNotification({ id: 'w3', severity: 'error', mood: 'waiting', title: 'Err' }, 1000);
+    assert.equal(errCard.severity, 'alert');
   });
 });
 
@@ -530,6 +577,16 @@ describe('HTML structure & 0-GPU runtime pause lifecycle', () => {
     assert.equal(fakeWindow.__petRendererStatus().running, false);
     assert.equal(activeRafs.size, 0);
     assert.equal(cancelledCount, 2);
+
+    // Verify toggle_notify_mute SSE command updates context menu label cleanly
+    for (const fn of esListeners.get('command') || []) {
+      fn({ data: JSON.stringify({ action: 'toggle_notify_mute', muted: true }) });
+    }
+    assert.equal(elements.get('ctx-toggle-notify-label').textContent, '恢复通知');
+    for (const fn of esListeners.get('command') || []) {
+      fn({ data: JSON.stringify({ action: 'toggle_notify_mute', muted: false }) });
+    }
+    assert.equal(elements.get('ctx-toggle-notify-label').textContent, '暂停通知');
 
     // Verify window.__petHitTest is exposed and works
     assert.equal(typeof fakeWindow.__petHitTest, 'function');

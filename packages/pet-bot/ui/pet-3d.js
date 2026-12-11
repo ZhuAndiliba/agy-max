@@ -69,6 +69,17 @@
     return 'idle';
   }
 
+  function resolveNotifyEmote(data) {
+    const explicitMood = String(data?.mood || data?.anim || '').trim();
+    if (explicitMood) {
+      return normalizePetState(explicitMood);
+    }
+    const sev = String(data?.severity || data?.level || '').trim().toLowerCase();
+    if (sev === 'alert' || sev === 'error' || sev === 'failed') return 'alert';
+    if (sev === 'warn' || sev === 'warning' || sev === 'waiting' || sev === 'attention' || sev === 'need_input') return 'waiting';
+    return 'happy';
+  }
+
   function computeFrameBudget(stateName) {
     const key = normalizePetState(stateName);
     const fps = STATE_META[key].fps;
@@ -1239,6 +1250,7 @@
     VALID_STATES,
     STATE_META,
     normalizePetState,
+    resolveNotifyEmote,
     computeFrameBudget,
     shouldRenderLoopRun,
     createPetStateMachine,
@@ -1583,8 +1595,7 @@
           showBubble(data.bubble, Number(data.durationMs) || 5600);
         }
       } else if (type === 'notify') {
-        const sev = String(data.severity || '').toLowerCase();
-        const emote = sev === 'alert' || sev === 'error' ? 'alert' : (sev === 'waiting' ? 'waiting' : 'happy');
+        const emote = resolveNotifyEmote(data);
         stateMachine.setState(emote, { durationMs: 4200 });
         if (data.title && !notifyPaused) {
           showBubble(data.title, 4400);
@@ -1601,6 +1612,9 @@
           updateNotifyMenuLabel();
         } else if (data.action === 'resume_notify') {
           notifyPaused = false;
+          updateNotifyMenuLabel();
+        } else if (data.action === 'toggle_notify_mute') {
+          notifyPaused = typeof data.muted === 'boolean' ? data.muted : !notifyPaused;
           updateNotifyMenuLabel();
         }
       }

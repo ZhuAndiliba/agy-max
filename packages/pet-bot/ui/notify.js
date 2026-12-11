@@ -53,25 +53,57 @@
     };
   }
 
-  function normalizeSeverity(raw) {
-    const s = String(raw || 'info').trim().toLowerCase();
-    if (s === 'error' || s === 'failed' || s === 'alert' || s === 'warn' || s === 'warning') return 'alert';
+  function normalizeSeverity(rawSeverity, rawMood) {
+    const mood = String(rawMood || '').trim().toLowerCase();
+    const s = String(rawSeverity || mood || 'info').trim().toLowerCase();
+    if (s === 'error' || s === 'failed' || s === 'alert') return 'alert';
+    if (mood === 'waiting' || mood === 'attention' || mood === 'need_input') return 'waiting';
+    if (s === 'warn' || s === 'warning') return 'alert';
     if (s === 'waiting' || s === 'attention' || s === 'need_input') return 'waiting';
     if (s === 'success' || s === 'done' || s === 'happy') return 'happy';
     return 'info';
   }
 
-  function normalizeNotification(raw, now = Date.now()) {
-    const severity = normalizeSeverity(raw?.severity || raw?.mood || raw?.level);
-    const meta = SEVERITY_META[severity] || SEVERITY_META.info;
-    const durationMs = Number(raw?.durationMs) > 0 ? Number(raw.durationMs) : meta.defaultDurationMs;
+  function computeNotificationId(raw, now = Date.now()) {
     const createdAt = Number(raw?.ts || raw?.createdAt || now);
-    const id = String(
+    return String(
       raw?.id
       || (raw?.ts || raw?.createdAt
         ? `ntf-${createdAt}-${String(raw?.host || 'local')}-${String(raw?.cascadeId || '')}-${String(raw?.title || '').slice(0, 24)}`
         : `ntf-${now}-${Math.random().toString(36).slice(2, 7)}`)
     );
+  }
+
+  function selectNewestNotifications(list, { maxCount = MAX_VISIBLE_CARDS, dismissedIds = null, activeIds = null } = {}) {
+    if (!Array.isArray(list) || list.length === 0) return [];
+    const seen = new Set();
+    const candidates = [];
+    for (let i = 0; i < list.length; i++) {
+      const item = list[i];
+      if (!item || typeof item !== 'object' || item.dismissed) continue;
+      const id = computeNotificationId(item, 0);
+      if (seen.has(id)) continue;
+      if (dismissedIds && dismissedIds.has(id)) continue;
+      if (activeIds && activeIds.has(id)) continue;
+      seen.add(id);
+      const ts = Number(item.ts || item.createdAt || 0);
+      candidates.push({ item, ts, idx: i });
+    }
+    // Sort newest-first (preserve earlier array index on equal timestamps since bridge unshifts newest first)
+    candidates.sort((a, b) => (b.ts - a.ts) || (a.idx - b.idx));
+    // Take newest maxCount, then return oldest-to-newest so sequential push displays newest at the front/bottom
+    return candidates
+      .slice(0, maxCount)
+      .sort((a, b) => (a.ts - b.ts) || (b.idx - a.idx))
+      .map((entry) => entry.item);
+  }
+
+  function normalizeNotification(raw, now = Date.now()) {
+    const severity = normalizeSeverity(raw?.severity || raw?.level, raw?.mood);
+    const meta = SEVERITY_META[severity] || SEVERITY_META.info;
+    const durationMs = Number(raw?.durationMs) > 0 ? Number(raw.durationMs) : meta.defaultDurationMs;
+    const createdAt = Number(raw?.ts || raw?.createdAt || now);
+    const id = computeNotificationId(raw, now);
     return {
       id,
       title: String(raw?.title || '星灵小助提醒').trim(),
@@ -249,6 +281,13 @@
           total: visible.length + overflow.length,
         };
       },
+
+      allIds() {
+        const ids = new Set();
+        for (const c of visible) ids.add(c.id);
+        for (const c of overflow) ids.add(c.id);
+        return ids;
+      },
     };
   }
 
@@ -256,6 +295,8 @@
     MAX_VISIBLE_CARDS,
     classifyHostBadge,
     normalizeSeverity,
+    computeNotificationId,
+    selectNewestNotifications,
     normalizeNotification,
     resolveReplyTarget,
     createNotificationQueue,
@@ -295,9 +336,19 @@
 
     const queue = createNotificationQueue({ maxVisible: MAX_VISIBLE_CARDS });
     const cardEls = new Map();
+    const dismissedIds = new Set();
     let overflowPillEl = null;
     let tickTimer = 0;
     let toastTimer = 0;
+
+    function markDismissed(id) {
+      if (!id) return;
+      dismissedIds.add(String(id));
+      if (dismissedIds.size > 200) {
+        const first = dismissedIds.values().next().value;
+        if (first !== undefined) dismissedIds.delete(first);
+      }
+    }
 
     function authHeaders(extra = {}) {
       const headers = { ...extra };
@@ -356,6 +407,7 @@
     }
 
     async function dismissCard(id, { notifyShell = true } = {}) {
+      markDismissed(id);
       const el = cardEls.get(id);
       if (el) {
         el.classList.add('is-leaving');
@@ -600,6 +652,9 @@
       if (!tickTimer) {
         tickTimer = setInterval(() => {
           const res = queue.tick(Date.now());
+          for (const expiredId of res.expiredIds) {
+            markDismissed(expiredId);
+          }
           syncDomCards();
           if (res.expiredIds.length > 0 && res.remaining === 0) {
             void apiFetch('/api/shell/command', {
@@ -637,6 +692,18 @@
     let reconnectTimer = 0;
     let reconnectDelay = 1200;
 
+    function ingestStateNotifications(list) {
+      const activeIds = queue.allIds();
+      const selected = selectNewestNotifications(list, {
+        maxCount: MAX_VISIBLE_CARDS,
+        dismissedIds,
+        activeIds,
+      });
+      for (const item of selected) {
+        pushNotification(item);
+      }
+    }
+
     function handleSseEvent(eventType, rawData) {
       let data = rawData;
       if (typeof rawData === 'string') {
@@ -646,15 +713,16 @@
       const type = eventType === 'message' && data.type ? data.type : eventType;
 
       if (type === 'notify') {
-        pushNotification(data.notification || data);
+        const ntf = data.notification || data;
+        if (ntf?.id) dismissedIds.delete(String(ntf.id));
+        pushNotification(ntf);
       } else if (type === 'state' && Array.isArray(data.notifications)) {
-        for (const item of data.notifications.slice(-MAX_VISIBLE_CARDS)) {
-          if (item && !item.dismissed) pushNotification(item);
-        }
+        ingestStateNotifications(data.notifications);
       } else if (type === 'command') {
         if (data.action === 'dismiss_notify' && data.id) {
           void dismissCard(data.id, { notifyShell: false });
         } else if (data.action === 'clear_notify') {
+          for (const id of queue.allIds()) markDismissed(id);
           queue.clear();
           syncDomCards();
         }
@@ -694,9 +762,7 @@
         if (!res.ok) return;
         const data = await res.json();
         if (Array.isArray(data.notifications)) {
-          for (const item of data.notifications.slice(-MAX_VISIBLE_CARDS)) {
-            if (item && !item.dismissed) pushNotification(item);
-          }
+          ingestStateNotifications(data.notifications);
         }
       } catch {}
     }
