@@ -401,6 +401,7 @@
     let styleEl = null;
     let overviewVisibleCount = 0;
     let lastMountedOverviewVisible = false;
+    const activeStages = new Set();
     let lastViewFilterCtx = null;
     let lastComboScopeKey = '';
 
@@ -587,6 +588,19 @@
       return overviewVisibleCount > 0;
     }
 
+    function getPrimaryActiveStage() {
+      for (const node of [...activeStages]) {
+        if (!node || node.isConnected === false) activeStages.delete(node);
+      }
+      return activeStages.values().next().value || null;
+    }
+
+    function isPrimaryActiveStage(node) {
+      if (!node) return true;
+      const primary = getPrimaryActiveStage();
+      return !primary || primary === node;
+    }
+
     function subscribeStore(listener) {
       if (disposed || typeof listener !== 'function') return () => {};
       liveListeners.add(listener);
@@ -764,7 +778,7 @@
     function enqueuePendingFx(pulse) {
       if (!pulse) return;
       if (roll.initialized && !roll.eligible) return;
-      if (!isDocVisible()) return;
+      if (!isOverviewVisible() || !isDocVisible()) return;
       const motion = getMotionProfile();
       if (!motion.particles && !motion.pop) return;
       const incomingCrit = Boolean(pulse.isCrit || pulse.kind === 'cache-drop');
@@ -1304,7 +1318,7 @@
 
     function ensureProviderPollTimer() {
       const bgSyncEnabled = getOptions().liveBurnBackgroundSync !== false && !isSsh();
-      const needProviderPoll = isRollingMode() && typeof adapter?.mountedAgentProviders === 'function';
+      const needProviderPoll = isOverviewVisible() && isRollingMode() && typeof adapter?.mountedAgentProviders === 'function';
       const needStoreLazyAttach = bgSyncEnabled && !storeUnsub && typeof adapter?.store === 'function';
       const needBgCountRefresh = bgSyncEnabled && Boolean(storeUnsub) && isOverviewVisible();
       const shouldPoll = isActive() && isDocVisible() && (needProviderPoll || needStoreLazyAttach || needBgCountRefresh);
@@ -1420,6 +1434,7 @@
         setModelLru(cleanCid, value.modelName.trim());
       }
 
+      if (!isActive()) return;
       if (!Array.isArray(value.requests)) return;
       const nowMs = Date.now();
       const acc = createSettledBatchAcc();
@@ -1527,9 +1542,11 @@
           state.retryCounts.delete(cid);
           if (payload.unchanged || !Array.isArray(payload.requests)) continue;
 
-          applySettledRequests(acc, payload.requests, cid, nowMs);
-          // Only clear stream slot if this specific background cid had one; never touch active foreground chat.
-          if (state.streamsByCid.has(cid) && cid !== getCurrentId()) {
+          const bgSlot = cid !== getCurrentId() ? (state.streamsByCid.get(cid) || null) : null;
+          acc.matchedSlotSettlement = false;
+          applySettledRequests(acc, payload.requests, cid, nowMs, bgSlot);
+          // Only clear stream slot when an exact settlement actually landed for this background cid.
+          if (bgSlot && acc.matchedSlotSettlement) {
             state.streamsByCid.delete(cid);
             acc.changed = true;
           }
@@ -3371,30 +3388,36 @@
         const opts = getOptions();
         const motion = getMotionProfile();
         const preLiveEligible = Boolean(isRangeLiveEligible(api.preset, api.range, nowMs) && !isUnavailableEmpty);
+        const primaryActiveStage = getPrimaryActiveStage();
+        const isKnownSecondary = Boolean(
+          active
+          && primaryActiveStage
+          && (
+            (stageRef.current && stageRef.current !== primaryActiveStage)
+            || (!stageRef.current && typeof R.useState === 'function')
+          )
+        );
+        const canControlSharedState = (active && !isKnownSecondary) || (!active && overviewVisibleCount === 0);
         const nextComboScopeKey = `acct:${String(api.activeEmail || '').trim().toLowerCase()}`;
-        if (active || overviewVisibleCount === 0) {
-          if (!preLiveEligible || (lastComboScopeKey !== '' && nextComboScopeKey !== lastComboScopeKey)) {
-            resetCombo();
-          }
-          lastComboScopeKey = nextComboScopeKey;
-          lastViewFilterCtx = {
-            preset: api.preset,
-            range: api.range,
-            activeEmail: api.activeEmail,
-            accountEmails: api.accountEmails,
-            hasAnyAttr: api.hasAnyAttr,
-            accountFetchedAt: api.accountFetchedAt,
-            accounts: api.accounts,
-            eligible: preLiveEligible
-          };
-        }
+        const scopeResetNeeded = !preLiveEligible || (lastComboScopeKey !== '' && nextComboScopeKey !== lastComboScopeKey);
+        const nextViewFilterCtx = {
+          preset: api.preset,
+          range: api.range,
+          activeEmail: api.activeEmail,
+          accountEmails: api.accountEmails,
+          hasAnyAttr: api.hasAnyAttr,
+          accountFetchedAt: api.accountFetchedAt,
+          accounts: api.accounts,
+          eligible: preLiveEligible
+        };
         const view = computeMergedView(api, nowMs);
+        const effectiveComboCount = scopeResetNeeded ? 0 : view.comboCount;
         const isLiveEligibleView = Boolean(view.eligible && !isUnavailableEmpty);
         const showMicro = opts.liveBurnMicroDecimals !== false && !isPendingEmpty && !isUnavailableEmpty && typeof view.totalCost === 'number' && Number.isFinite(view.totalCost);
         const ctxKey = `${api.preset || ''}|${api.activeEmail || ''}|${opts.currency || ''}|${opts.tokenUnit || ''}|${api.range?.start ?? ''}|${isUnavailableEmpty ? 1 : 0}`;
-        const canSmoothRoll = isLiveEligibleView && motion.particles && !isPendingEmpty && !isUnavailableEmpty && typeof win?.requestAnimationFrame === 'function' && active && isDocVisible();
+        const canSmoothRoll = isLiveEligibleView && motion.particles && !isPendingEmpty && !isUnavailableEmpty && typeof win?.requestAnimationFrame === 'function' && active && !isKnownSecondary && isDocVisible();
 
-        if (active || overviewVisibleCount === 0) {
+        if (canControlSharedState) {
           syncRollTargets({
             ctxKey,
             eligible: isLiveEligibleView,
@@ -3414,11 +3437,11 @@
           });
         }
 
-        const displayReq = roll.curReq;
-        const displayTok = roll.curTok;
-        const displayStreamTok = roll.curStreamTok;
-        const displayCost = roll.hasCost ? roll.curCost : null;
-        const showTokDelta = !isPendingEmpty && !isUnavailableEmpty && (roll.targetStreamTok > 0 || roll.curStreamTok >= 0.5);
+        const displayReq = canControlSharedState ? roll.curReq : view.reqCount;
+        const displayTok = canControlSharedState ? roll.curTok : view.totalTokens;
+        const displayStreamTok = canControlSharedState ? roll.curStreamTok : view.streamOutput;
+        const displayCost = canControlSharedState ? (roll.hasCost ? roll.curCost : null) : view.totalCost;
+        const showTokDelta = !isPendingEmpty && !isUnavailableEmpty && (canControlSharedState ? (roll.targetStreamTok > 0 || roll.curStreamTok >= 0.5) : view.streamOutput >= 0.5);
         const initialReqText = isPendingEmpty ? '…' : isUnavailableEmpty ? '-' : fmtN(Math.round(displayReq));
         const initialTokExpanded = !isPendingEmpty && !isUnavailableEmpty && shouldExpandRollingTokMain(nowMs);
         const initialTokText = isPendingEmpty ? '…' : isUnavailableEmpty ? '-' : formatRollingTokMain(displayTok, nowMs);
@@ -3438,6 +3461,8 @@
           R.useEffect(() => {
             ensureStyle();
             if (!active) return undefined;
+            const myStage = stageRef.current;
+            if (myStage) activeStages.add(myStage);
             overviewVisibleCount++;
             lastMountedOverviewVisible = true;
             syncMountedProviders();
@@ -3447,21 +3472,39 @@
             }
             ensureProviderPollTimer();
             maybeCatchUpBackgroundDelta();
-            attachCanvasStage(stageRef.current, canvasRef.current);
+            if (isPrimaryActiveStage(myStage)) {
+              attachCanvasStage(myStage, canvasRef.current);
+            }
             return () => {
+              if (myStage) activeStages.delete(myStage);
               overviewVisibleCount = Math.max(0, overviewVisibleCount - 1);
               if (overviewVisibleCount === 0) {
                 lastMountedOverviewVisible = false;
                 clearPendingFxQueue();
                 detachCanvasStage();
                 ensureProviderPollTimer();
+              } else if (myStage && stageEl === myStage) {
+                detachCanvasStage();
+                notifyImmediate();
               }
             };
           }, [active]);
 
           R.useEffect(() => {
+            const myStage = stageRef.current;
+            if (active && myStage) activeStages.add(myStage);
+            const ownsCanvas = Boolean(active) && isPrimaryActiveStage(myStage);
+
+            if (ownsCanvas || (!active && overviewVisibleCount === 0)) {
+              if (!preLiveEligible || (lastComboScopeKey !== '' && nextComboScopeKey !== lastComboScopeKey)) {
+                resetCombo();
+              }
+              lastComboScopeKey = nextComboScopeKey;
+              lastViewFilterCtx = nextViewFilterCtx;
+            }
+
             // Reconcile actual leaf DOM textContent against React Fiber memoized text (prevents stale DOM after direct rAF writes).
-            if (active && !isPendingEmpty && !isUnavailableEmpty) {
+            if (ownsCanvas && !isPendingEmpty && !isUnavailableEmpty) {
               if (reqMainRef.current && reqMainRef.current.textContent !== initialReqText) {
                 reqMainRef.current.textContent = initialReqText;
               }
@@ -3491,8 +3534,8 @@
               }
             }
 
-            if (active && motion.particles && !isUnavailableEmpty) {
-              attachCanvasStage(stageRef.current, canvasRef.current);
+            if (ownsCanvas && motion.particles && !isUnavailableEmpty) {
+              attachCanvasStage(myStage, canvasRef.current);
               domAnchors.valReq = valReqRef.current;
               domAnchors.valTok = valTokRef.current;
               domAnchors.valCost = valCostRef.current;
@@ -3519,11 +3562,11 @@
               } else if (view.phase !== 'idle' || view.activeBgCount > 0 || isRollAnimating()) {
                 ensureRafRunning();
               }
-            } else {
+            } else if (!active || !motion.particles || isUnavailableEmpty) {
               if (thinkClockRef.current && thinkClockRef.current.textContent !== staticThinkLabel) {
                 thinkClockRef.current.textContent = staticThinkLabel;
               }
-              const ownsStage = Boolean(stageRef.current && stageEl === stageRef.current);
+              const ownsStage = Boolean(myStage && stageEl === myStage);
               if (ownsStage || overviewVisibleCount === 0 || !motion.particles) {
                 if (!active || !motion.particles) clearPendingFxQueue();
                 detachCanvasStage();
@@ -3536,6 +3579,7 @@
               if (overviewVisibleCount === 0) clearPendingFxQueue();
               return;
             }
+            if (!isPrimaryActiveStage(stageRef.current)) return;
             if (!isLiveEligibleView) {
               clearPendingFxQueue();
               return;
@@ -3575,6 +3619,13 @@
         } else {
           // Non-hook synchronous render fallback (e.g. lightweight unit test renderer).
           ensureStyle();
+          if (active || overviewVisibleCount === 0) {
+            if (!preLiveEligible || (lastComboScopeKey !== '' && nextComboScopeKey !== lastComboScopeKey)) {
+              resetCombo();
+            }
+            lastComboScopeKey = nextComboScopeKey;
+            lastViewFilterCtx = nextViewFilterCtx;
+          }
           if (active && !lastMountedOverviewVisible) {
             overviewVisibleCount = Math.max(1, overviewVisibleCount);
             lastMountedOverviewVisible = true;
@@ -3617,8 +3668,8 @@
           }, fmtMoney(displayCost));
         }
 
-        const comboTier = view.comboCount >= 5 ? 'crit' : view.comboCount >= 3 ? 'super' : 'normal';
-        const showCombo = !isUnavailableEmpty && view.comboCount >= 2;
+        const comboTier = effectiveComboCount >= 5 ? 'crit' : effectiveComboCount >= 3 ? 'super' : 'normal';
+        const showCombo = !isUnavailableEmpty && effectiveComboCount >= 2;
         const streamingAttr = view.activeStreaming ? 'true' : 'false';
         const phaseAttr = view.phase;
         const bgActiveAttr = view.activeBgCount > 0 ? 'true' : 'false';
@@ -3769,11 +3820,11 @@
                 : h(R.Fragment, null,
                     h('span', { ref: reqMainRef, 'data-testid': 'agy-live-burn-req-main' }, initialReqText),
                     showCombo && h('span', {
-                      key: `combo-${view.comboCount}`,
+                      key: `combo-${effectiveComboCount}`,
                       className: 'agy-lb-combo',
                       'data-tier': comboTier,
                       'data-testid': 'agy-live-burn-combo'
-                    }, `COMBO x${view.comboCount}`))),
+                    }, `COMBO x${effectiveComboCount}`))),
             reqDetail && h('div', { className: 'pt-muted' }, reqDetail),
             h('div', { className: 'agy-lb-spark-wrap' },
               h(renderSpark, { values: view.reqPoints }),
@@ -3963,6 +4014,21 @@
       ].join('|');
     }
 
+    function clearBackgroundSyncPending() {
+      if (reduxDebounceTimer !== null) {
+        clearTimeout(reduxDebounceTimer);
+        reduxDebounceTimer = null;
+      }
+      if (deltaBatchTimer !== null) {
+        clearTimeout(deltaBatchTimer);
+        deltaBatchTimer = null;
+      }
+      for (const timer of retryTimers.values()) clearTimeout(timer);
+      retryTimers.clear();
+      state.dirtyCids.clear();
+      state.retryCounts.clear();
+    }
+
     function syncOptions() {
       if (disposed) return;
       const motion = getMotionProfile();
@@ -3978,18 +4044,13 @@
         state.streamsByCid.clear();
         state.activePhasesByCid.clear();
         state.activeBgCount = 0;
+        resetCombo();
+        state.cacheDropAlertUntilMs = 0;
         if (providerPollTimer !== null) {
           clearInterval(providerPollTimer);
           providerPollTimer = null;
         }
-        if (reduxDebounceTimer !== null) {
-          clearTimeout(reduxDebounceTimer);
-          reduxDebounceTimer = null;
-        }
-        if (deltaBatchTimer !== null) {
-          clearTimeout(deltaBatchTimer);
-          deltaBatchTimer = null;
-        }
+        clearBackgroundSyncPending();
       } else {
         syncMountedProviders();
         if (getOptions().liveBurnBackgroundSync !== false && !isSsh()) {
@@ -3998,6 +4059,7 @@
           maybeCatchUpBackgroundDelta();
         } else {
           state.activeBgCount = 0;
+          clearBackgroundSyncPending();
         }
         ensureProviderPollTimer();
       }
@@ -4232,6 +4294,7 @@
       roll.lastCtxKey = '';
 
       liveListeners.clear();
+      activeStages.clear();
       overviewVisibleCount = 0;
       lastMountedOverviewVisible = false;
       lastOptionsSig = '';

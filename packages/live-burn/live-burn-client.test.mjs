@@ -4798,3 +4798,264 @@ test('regression Multi-Instance & Combo Key: inactive Overview (active=false) ne
   activeReact.R._unmountAll();
   engine.dispose();
 });
+
+test('regression review-1: closed Overview never queues stale fireworks, and pausing liveBurnEnabled ignores ingestState & clears combo/pending sync', () => {
+  const { createLiveBurn } = loadFactoryInVm();
+  const dom = createFakeDom();
+  const { R, h, renderTree } = createMiniReact();
+  const now = Date.now();
+  let opts = { enabled: true, liveBurnEnabled: true, liveBurnMode: 'rolling', liveBurnBackgroundSync: true };
+
+  const engine = createLiveBurn({
+    document: dom.doc,
+    window: dom.win,
+    options: () => opts,
+    hasModule: () => true
+  });
+  engine.ingestDashboard({ updatedAtMs: now - 1000, requests: [], pricing: { rates: SAMPLE_RATES } });
+
+  // 1) Overview is closed: settlements still update settled ledger, but MUST NOT pile up stale fireworks in pendingFxQueue
+  for (let i = 0; i < 3; i++) {
+    engine.ingestState('chat-hidden', {
+      requests: [{
+        id: `hidden-req-${i}`,
+        conversationId: 'chat-hidden',
+        model: 'claude-opus-5-5',
+        status: 'success',
+        timestampMs: now + i,
+        inputTokens: 1000,
+        cacheReadTokens: 4000,
+        outputTokens: 200,
+        costUsd: 0.01
+      }]
+    });
+  }
+  assert.equal(engine.getDebugState().settledCount, 3);
+  assert.equal(engine.getDebugState().pendingFxQueueLength, 0, 'closed Overview must enqueue 0 stale fireworks');
+
+  // Mounting Overview later emits 0 stale fireworks
+  const stageEl = dom.makeElement('div');
+  const canvasEl = dom.makeElement('canvas');
+  renderTree(engine.renderOverviewMetrics({
+    R, h, t: s => s, text: zh => zh,
+    baseSummary: { requests: [], tokens: 0, inputTokens: 0, cacheReadTokens: 0, outputTokens: 0, cost: 0, priced: 0, success: 0, errors: 0, points: [] },
+    preset: 'today',
+    range: { start: now - 3600000, end: now + 60000 },
+    active: true
+  }), {
+    'agy-live-burn-metrics': stageEl,
+    'agy-live-burn-canvas': canvasEl
+  });
+  assert.equal(engine.getDebugState().protectedParticleCount, 0, 'opening Overview later must not replay stale fireworks');
+
+  // 2) Pausing liveBurnEnabled resets combo and stops ingestState from mutating settled/combo/FX (still caches modelName)
+  opts = { ...opts, liveBurnEnabled: false };
+  engine.syncOptions();
+  assert.equal(engine.getDebugState().combo.count, 0, 'disabling liveBurnEnabled must reset active combo');
+
+  engine.ingestState('chat-paused', {
+    modelName: 'Gemini 4 Neon (High)',
+    requests: [{
+      id: 'paused-req-1',
+      conversationId: 'chat-paused',
+      model: 'gemini-4-neon',
+      status: 'success',
+      timestampMs: now + 100,
+      inputTokens: 2000,
+      cacheReadTokens: 5000,
+      outputTokens: 400,
+      costUsd: 0.02
+    }]
+  });
+  assert.equal(engine.getDebugState().settledCount, 3, 'ingestState must not mutate settledById while paused');
+  assert.equal(engine.getDebugState().combo.count, 0, 'ingestState must not bump combo while paused');
+  assert.equal(engine.getDebugState().pendingFxQueueLength, 0, 'ingestState must not enqueue FX while paused');
+  assert.equal(engine.getDebugState().lastModelByCid['chat-paused'], 'Gemini 4 Neon (High)');
+
+  R._unmountAll();
+  engine.dispose();
+});
+
+test('regression review-2: dual simultaneous active Overview panes preserve primary stage/ResizeObserver/particles and hand off cleanly on primary unmount', () => {
+  const { createLiveBurn } = loadFactoryInVm();
+  const dom = createFakeDom();
+  const primaryReact = createMiniReact();
+  const secondaryReact = createMiniReact();
+  const now = Date.now();
+
+  const engine = createLiveBurn({
+    document: dom.doc,
+    window: dom.win,
+    options: () => ({ enabled: true, liveBurnEnabled: true, motionLevel: 'subtle' }),
+    hasModule: () => true
+  });
+
+  const stageA = dom.makeElement('div');
+  const canvasA = dom.makeElement('canvas');
+  const stageB = dom.makeElement('div');
+  const canvasB = dom.makeElement('canvas');
+  const baseSummary = { requests: [], tokens: 1000, inputTokens: 600, cacheReadTokens: 200, outputTokens: 200, cost: 0.01, priced: 1, success: 1, errors: 0, points: [] };
+
+  // Mount primary Overview A (today)
+  primaryReact.renderTree(engine.renderOverviewMetrics({
+    R: primaryReact.R, h: primaryReact.h, t: s => s, text: zh => zh,
+    baseSummary,
+    preset: 'today',
+    range: { start: now - 3600000, end: now + 60000 },
+    active: true
+  }), { 'agy-live-burn-metrics': stageA, 'agy-live-burn-canvas': canvasA });
+
+  assert.equal(dom.observedResizes.length, 1);
+  assert.equal(dom.observedResizes[0].target, stageA);
+
+  // Fire settle firework on primary A
+  engine.ingestState('bg-dual', {
+    requests: [
+      { id: 'dual-1', model: 'claude-opus-5-5', status: 'success', timestampMs: now, inputTokens: 1000, cacheReadTokens: 5000, outputTokens: 200, costUsd: 0.01 },
+      { id: 'dual-2', model: 'claude-opus-5-5', status: 'success', timestampMs: now + 1, inputTokens: 1000, cacheReadTokens: 5000, outputTokens: 200, costUsd: 0.01 }
+    ]
+  });
+  primaryReact.renderTree(engine.renderOverviewMetrics({
+    R: primaryReact.R, h: primaryReact.h, t: s => s, text: zh => zh,
+    baseSummary,
+    preset: 'today',
+    range: { start: now - 3600000, end: now + 60000 },
+    active: true
+  }), { 'agy-live-burn-metrics': stageA, 'agy-live-burn-canvas': canvasA });
+  const primaryParticles = engine.getDebugState().protectedParticleCount;
+  assert.ok(primaryParticles >= 45, `primary A should have active fireworks, got ${primaryParticles}`);
+
+  // Mount secondary active Overview B (sidecar on yesterday): must NOT disconnect stageA ResizeObserver, wipe particles, or reset combo
+  secondaryReact.renderTree(engine.renderOverviewMetrics({
+    R: secondaryReact.R, h: secondaryReact.h, t: s => s, text: zh => zh,
+    baseSummary,
+    preset: 'yesterday',
+    range: { start: now - 172800000, end: now - 86400000 },
+    active: true
+  }), { 'agy-live-burn-metrics': stageB, 'agy-live-burn-canvas': canvasB });
+
+  assert.equal(dom.observedResizes.length, 1, 'secondary active Overview must not detach/recreate ResizeObserver');
+  assert.equal(dom.observedResizes[0].disconnected, false, 'primary ResizeObserver must remain connected');
+  assert.equal(engine.getDebugState().protectedParticleCount, primaryParticles, 'secondary active Overview must not wipe primary particles');
+  assert.equal(engine.getDebugState().combo.count, 2, 'secondary active Overview on yesterday must not reset primary combo');
+
+  // Unmount primary Overview A -> stageA detaches and secondary B promotes cleanly to primary on next render
+  const revBeforeUnmount = engine.getDebugState().liveRev;
+  primaryReact.R._unmountAll();
+  assert.equal(dom.observedResizes[0].disconnected, true, 'unmounting primary A must disconnect its ResizeObserver');
+  assert.ok(engine.getDebugState().liveRev > revBeforeUnmount, 'primary unmount with active secondary must notify for handoff');
+
+  secondaryReact.renderTree(engine.renderOverviewMetrics({
+    R: secondaryReact.R, h: secondaryReact.h, t: s => s, text: zh => zh,
+    baseSummary,
+    preset: 'today',
+    range: { start: now - 3600000, end: now + 60000 },
+    active: true
+  }), { 'agy-live-burn-metrics': stageB, 'agy-live-burn-canvas': canvasB });
+  assert.equal(dom.observedResizes.length, 2, 'promoted secondary B should attach its own ResizeObserver');
+  assert.equal(dom.observedResizes[1].target, stageB);
+  assert.equal(dom.observedResizes[1].disconnected, false);
+
+  secondaryReact.R._unmountAll();
+  engine.dispose();
+});
+
+test('regression review-3: empty or unchanged background sessionDelta preserves frozen split-pane stream slot while matching settlement clears it', async () => {
+  const { createLiveBurn } = loadFactoryInVm();
+  const dom = createFakeDom();
+  const { R, h, renderTree } = createMiniReact();
+  const now = Date.now();
+  const store = createFakeReduxStore({ 'split-bg': { stepCount: 1, status: 'RUNNING', lastModifiedTime: new Date(now).toISOString() } });
+  const splitProv = createFakeProvider('split-bg', {
+    conversationId: 'split-bg',
+    status: 'RUNNING',
+    turns: [{ startStepIndex: 0 }],
+    trajectorySlice: {
+      stepsSlice: { startIndex: 0 },
+      stepsInSlice: [{
+        status: 'RUNNING',
+        step: { case: 'plannerResponse', value: { response: 'Split pane streaming output text...' } }
+      }],
+      generatorMetadatasInSlice: [{ chatModel: { modelName: 'Claude Opus 5.5 (High)' } }]
+    }
+  });
+
+  let mountedList = [{ conversationId: 'split-bg', provider: splitProv.provider }];
+  let rpcMode = 'empty';
+  let rpcCount = 0;
+  let opts = { enabled: true, liveBurnEnabled: true, liveBurnMode: 'rolling', liveBurnBackgroundSync: true };
+
+  const engine = createLiveBurn({
+    document: dom.doc,
+    window: dom.win,
+    options: () => opts,
+    hasModule: () => true,
+    currentId: () => 'main-fg',
+    isSsh: () => false,
+    adapter: {
+      store: () => store,
+      mountedAgentProviders: () => mountedList
+    },
+    request: async () => {
+      rpcCount++;
+      if (rpcMode === 'empty') {
+        return { ok: true, items: { 'split-bg': { stamp: 'st-1', requests: [] } }, locked: [] };
+      }
+      return {
+        ok: true,
+        items: {
+          'split-bg': {
+            stamp: 'st-2',
+            requests: [{
+              id: 'split-settled-1',
+              conversationId: 'split-bg',
+              model: 'claude-opus-5-5',
+              status: 'success',
+              timestampMs: now,
+              inputTokens: 1200,
+              cacheReadTokens: 6000,
+              outputTokens: 350,
+              costUsd: 0.015
+            }]
+          }
+        },
+        locked: []
+      };
+    }
+  });
+
+  engine.ingestDashboard({ updatedAtMs: now - 1000, requests: [], pricing: { rates: SAMPLE_RATES } });
+  renderTree(engine.renderOverviewMetrics({
+    R, h, t: s => s, text: zh => zh,
+    baseSummary: { requests: [], tokens: 0, inputTokens: 0, cacheReadTokens: 0, outputTokens: 0, cost: 0, priced: 0, success: 0, errors: 0, points: [] },
+    preset: 'today',
+    range: { start: now - 3600000, end: now + 60000 },
+    active: true
+  }), { 'agy-live-burn-metrics': dom.makeElement('div'), 'agy-live-burn-canvas': dom.makeElement('canvas') });
+
+  assert.equal(engine.getDebugState().streamCount, 1);
+
+  // Provider unmounts (e.g. user switched tab right as turn finished) -> slot freezes for 8s to avoid flash-back
+  mountedList = [];
+  opts = { ...opts, currency: 'CNY' };
+  engine.syncOptions();
+  assert.equal(engine.getDebugState().streamCount, 1);
+  assert.equal(engine.getDebugState().streams['split-bg'].frozenUntilReconciled, true);
+
+  // 1) Redux triggers sessionDelta returning empty requests: frozen slot MUST NOT be wiped prematurely
+  store._setSummaries({ 'split-bg': { stepCount: 2, status: 'IDLE', lastModifiedTime: new Date(now + 1000).toISOString() } });
+  await wait(450);
+  assert.equal(rpcCount, 1);
+  assert.equal(engine.getDebugState().streamCount, 1, 'empty background sessionDelta must preserve frozen stream slot');
+
+  // 2) Next delta returns matching exact settlement: frozen slot clears atomically and settledCount becomes 1
+  rpcMode = 'settled';
+  store._setSummaries({ 'split-bg': { stepCount: 3, status: 'IDLE', lastModifiedTime: new Date(now + 2000).toISOString() } });
+  await wait(450);
+  assert.equal(rpcCount, 2);
+  assert.equal(engine.getDebugState().streamCount, 0, 'matching background settlement must clear frozen stream slot');
+  assert.equal(engine.getDebugState().settledCount, 1);
+
+  R._unmountAll();
+  engine.dispose();
+});

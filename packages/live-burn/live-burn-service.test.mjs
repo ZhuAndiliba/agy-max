@@ -40,24 +40,38 @@ const protoBytes = (field, value) => {
   return Buffer.concat([varint(field * 8 + 2), varint(buf.length), buf]);
 };
 
+function makeDurationBlob(ms) {
+  const sec = Math.floor(ms / 1000);
+  const nanos = Math.round((ms % 1000) * 1e6);
+  const parts = [];
+  if (sec > 0) parts.push(protoInt(1, sec));
+  if (nanos > 0) parts.push(protoInt(2, nanos));
+  return Buffer.concat(parts);
+}
+
 function makeGenBlob({
   requestId,
   modelName = 'Gemini 4 Neon (High)',
   inputTokens = 1000,
   cacheReadTokens = 2000,
   outputTokens = 500,
-  stepIndex = 1
+  stepIndex = 1,
+  ttftMs = null,
+  streamingMs = null
 }) {
   const usage = Buffer.concat([
     protoInt(2, inputTokens),
     protoInt(3, outputTokens),
     protoInt(5, cacheReadTokens)
   ]);
-  const chat = Buffer.concat([
+  const chatParts = [
     protoBytes(4, usage),
     protoBytes(19, modelName),
     protoBytes(20, Buffer.concat([protoBytes(1, 'request_id'), protoBytes(2, requestId)]))
-  ]);
+  ];
+  if (Number.isFinite(ttftMs) && ttftMs >= 0) chatParts.push(protoBytes(11, makeDurationBlob(ttftMs)));
+  if (Number.isFinite(streamingMs) && streamingMs >= 0) chatParts.push(protoBytes(12, makeDurationBlob(streamingMs)));
+  const chat = Buffer.concat(chatParts);
   return Buffer.concat([protoBytes(1, chat), protoInt(2, stepIndex)]);
 }
 
@@ -556,6 +570,49 @@ test('bus.unload cleans up live-burn RPC route and caches, and service.mjs loads
     const after = await bus.dispatchRpc('liveBurn.sessionDelta', { conversationIds: ['conv-unload'] }, {});
     assert.deepEqual(after, { handled: false, reply: undefined });
     assert.equal(existsSync(join(s.dataDir, 'quota-samples.json')), false);
+  } finally {
+    s.clean();
+  }
+});
+
+test('liveBurn.sessionDelta filters sinceMs by billedAt (timestampMs + durationMs) so long-running turns are not dropped', async () => {
+  const s = makeSandbox();
+  try {
+    const baseSec = 1765380000;
+    writeConversationDb(s.convDir, 'conv-long-turn', [
+      {
+        requestId: 'req-old-short',
+        stepIndex: 1,
+        timestampSec: baseSec,
+        ttftMs: 1000,
+        streamingMs: 1000,
+        outputTokens: 100
+      },
+      {
+        requestId: 'req-long-thinking',
+        stepIndex: 2,
+        timestampSec: baseSec,
+        ttftMs: 25000,
+        streamingMs: 10000,
+        outputTokens: 900
+      }
+    ]);
+
+    const bus = createHookBus();
+    await registerModule(bus, { pluginRoot: REPO_ROOT, appDir: s.appDir, dataDir: s.dataDir });
+
+    // Dashboard refreshed 20s after step start -> client passes sinceMs = baseSec + 15s
+    const sinceMs = (baseSec + 15) * 1000;
+    const res = await bus.dispatchRpc('liveBurn.sessionDelta', {
+      conversationIds: ['conv-long-turn'],
+      sinceMs
+    }, {});
+    assert.equal(res.reply.ok, true);
+    assert.deepEqual(
+      res.reply.items['conv-long-turn'].requests.map(r => r.id),
+      ['req-long-thinking'],
+      'long-running turn whose billedAt (start + 35s) >= sinceMs (+15s) must be kept while short old turn (+2s) is filtered out'
+    );
   } finally {
     s.clean();
   }

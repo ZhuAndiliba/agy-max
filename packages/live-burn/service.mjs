@@ -65,12 +65,18 @@ function sanitizeConversationIds(rawIds) {
   return ids;
 }
 
+function eventBilledAtMs(event) {
+  if (!Number.isFinite(event?.timestampMs)) return Number.POSITIVE_INFINITY;
+  const dur = Number.isFinite(event?.durationMs) && event.durationMs > 0 ? event.durationMs : 0;
+  return event.timestampMs + dur;
+}
+
 function selectLatestEvents(events, limit) {
   if (events.length <= limit) return events;
   const indexed = events.map((event, idx) => ({
     event,
     idx,
-    ts: Number.isFinite(event?.timestampMs) ? event.timestampMs : Number.POSITIVE_INFINITY
+    ts: eventBilledAtMs(event)
   }));
   indexed.sort((a, b) => (b.ts - a.ts) || (b.idx - a.idx));
   return indexed
@@ -165,7 +171,7 @@ export async function registerModule(bus, ctx = {}) {
 
       const allEvents = requestEvents(db, cid);
       const filtered = sinceMs !== null
-        ? allEvents.filter(r => r.timestampMs == null || r.timestampMs >= sinceMs)
+        ? allEvents.filter(r => r.timestampMs == null || eventBilledAtMs(r) >= sinceMs)
         : allEvents;
       const latest = selectLatestEvents(filtered, MAX_EVENTS_PER_SESSION);
 
