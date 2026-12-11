@@ -269,14 +269,11 @@ pub fn wait_for_bridge_info(
     stop_flag: &AtomicBool,
 ) -> Result<BridgeInfo, String> {
     let deadline = Instant::now() + timeout;
-    let mut last_err = String::new();
     loop {
-        match load_bridge_info(path) {
+        let last_err = match load_bridge_info(path) {
             Ok(info) => return Ok(info),
-            Err(err) => {
-                last_err = err;
-            }
-        }
+            Err(err) => err,
+        };
         if stop_flag.load(Ordering::Relaxed) {
             return Err("aborted while waiting for pet-bridge.json".to_string());
         }
@@ -461,7 +458,7 @@ fn read_bounded_body<R: BufRead>(
 ) -> Result<String, String> {
     let mut out = Vec::new();
     if head.chunked {
-        let mut chunked = ChunkedBodyReader::new(reader);
+        let chunked = ChunkedBodyReader::new(reader);
         chunked
             .take((max_bytes + 1) as u64)
             .read_to_end(&mut out)

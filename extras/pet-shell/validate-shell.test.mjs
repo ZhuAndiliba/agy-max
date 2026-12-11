@@ -20,6 +20,8 @@ const REQUIRED_FILES = [
   'src-tauri/build.rs',
   'src-tauri/tauri.conf.json',
   'src-tauri/capabilities/default.json',
+  'src-tauri/icons/icon.png',
+  'src-tauri/icons/icon.ico',
   'src-tauri/src/main.rs',
   'src-tauri/src/lib.rs',
   'src-tauri/src/bridge.rs',
