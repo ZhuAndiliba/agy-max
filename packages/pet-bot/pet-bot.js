@@ -160,12 +160,19 @@
       addBox(shakeX, headY, 0.04, 0.92, 0.72, 0.78, '#ffffff');
       addBox(shakeX, headY - 0.14, 0.46, 0.36, 0.22, 0.24, '#e2e8f0');
       addBox(shakeX, headY - 0.11, 0.59, 0.12, 0.08, 0.08, '#1e293b');
+      // Cute cheek blushes on front face (+Z)
+      addBox(shakeX - 0.31, headY - 0.1, 0.43, 0.14, 0.07, 0.04, '#fda4af');
+      addBox(shakeX + 0.31, headY - 0.1, 0.43, 0.14, 0.07, 0.04, '#fda4af');
       const earWag = mood === 'waiting' || mood === 'happy' ? Math.sin(t * 9) * 0.08 : 0;
       addPyramid(shakeX - 0.3, headY + 0.34 + earWag, -0.02, 0.18, 0.44, 0.18, '#fb923c');
       addPyramid(shakeX + 0.3, headY + 0.34 - earWag, -0.02, 0.18, 0.44, 0.18, '#fb923c');
-      const blink = Math.sin(t * 0.9) > 0.96 ? 0.03 : 0.13;
-      addBox(shakeX - 0.22, headY + 0.06, 0.43, 0.13, blink, 0.06, '#0f172a');
-      addBox(shakeX + 0.22, headY + 0.06, 0.43, 0.13, blink, 0.06, '#0f172a');
+      const blink = Math.sin(t * 0.9) > 0.96 ? 0.03 : 0.14;
+      addBox(shakeX - 0.22, headY + 0.06, 0.44, 0.14, blink, 0.06, '#0f172a');
+      addBox(shakeX + 0.22, headY + 0.06, 0.44, 0.14, blink, 0.06, '#0f172a');
+      if (blink > 0.05) {
+        addBox(shakeX - 0.19, headY + 0.09, 0.475, 0.045, 0.045, 0.02, '#ffffff');
+        addBox(shakeX + 0.25, headY + 0.09, 0.475, 0.045, 0.045, 0.02, '#ffffff');
+      }
       const pawLift = mood === 'waiting' ? Math.abs(Math.sin(t * 7)) * 0.32 : mood === 'working' ? Math.sin(t * 14) * 0.09 : 0;
       addBox(shakeX - 0.46, bodyY + 0.02 + pawLift, 0.16, 0.18, 0.34, 0.18, '#fed7aa');
       addBox(shakeX + 0.46, bodyY + 0.02 + (mood === 'working' ? -pawLift : 0), 0.16, 0.18, 0.34, 0.18, '#fed7aa');
@@ -206,13 +213,15 @@
           const { tris, yaw, pitch, accent } = buildLowPolyFox(t, mood);
           const cy = Math.cos(yaw), sy = Math.sin(yaw);
           const cp = Math.cos(pitch), sp = Math.sin(pitch);
+          // Camera sits at (0, 0, +3.4) looking toward -Z, so +Z (face, eyes, nose) is closest to camera.
           const proj = p => {
-            const x1 = p[0] * cy - p[2] * sy;
-            const z1 = p[0] * sy + p[2] * cy;
+            const x1 = p[0] * cy + p[2] * sy;
+            const z1 = -p[0] * sy + p[2] * cy;
             const y2 = p[1] * cp - z1 * sp;
-            const z2 = p[1] * sp + z1 * cp + 3.4;
-            const scale = (w * 0.92) / Math.max(0.8, z2);
-            return [w / 2 + x1 * scale, h * 0.56 - y2 * scale, z2, x1, y2, z2];
+            const z2 = p[1] * sp + z1 * cp;
+            const depth = Math.max(0.8, 3.4 - z2);
+            const scale = (w * 0.92) / depth;
+            return [w / 2 + x1 * scale, h * 0.56 - y2 * scale, depth, x1, y2, z2];
           };
           const projected = [];
           for (const [a, b, c, color] of tris) {
@@ -221,10 +230,11 @@
             const vx = pc[3] - pa[3], vy = pc[4] - pa[4], vz = pc[5] - pa[5];
             const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
             const len = Math.hypot(nx, ny, nz) || 1;
-            const light = Math.max(0.45, Math.min(1.15, 0.58 + (nx / len) * 0.25 + (ny / len) * 0.35 - (nz / len) * 0.25));
-            projected.push({ pa, pb, pc, z: (pa[2] + pb[2] + pc[2]) / 3, fill: shadeColor(color, light) });
+            const light = Math.max(0.5, Math.min(1.15, 0.62 + (nx / len) * 0.22 + (ny / len) * 0.30 + Math.abs(nz / len) * 0.24));
+            projected.push({ pa, pb, pc, depth: (pa[2] + pb[2] + pc[2]) / 3, fill: shadeColor(color, light) });
           }
-          projected.sort((a, b) => b.z - a.z);
+          // Painter's algorithm: largest depth (farthest, tail) drawn first; smallest depth (closest, face) drawn last on top.
+          projected.sort((a, b) => b.depth - a.depth);
           ctx2d.save();
           ctx2d.globalAlpha = 0.22;
           ctx2d.fillStyle = accent;
