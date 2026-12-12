@@ -422,4 +422,63 @@ test('forked /btw database excludes inherited parent requests while same-cascade
   }
 });
 
+test('in-place edit and rollback drop abandoned transcript branches in stats, exports, and hydration', () => {
+  const root = mkdtempSync(join(tmpdir(), 'agy-rollback-'));
+  try {
+    const logs = join(root, 'brain', 'rb-conv', '.system_generated', 'logs');
+    mkdirSync(logs, { recursive: true });
+    writeFileSync(join(logs, 'transcript.jsonl'), [
+      JSON.stringify({ step_index: 0, type: 'USER_INPUT', created_at: '2026-12-12T00:00:00Z', content: '<USER_REQUEST>old turn 1</USER_REQUEST>' }),
+      JSON.stringify({ step_index: 1, type: 'PLANNER_RESPONSE', created_at: '2026-12-12T00:00:02Z', input_tokens: 900, cache_read_tokens: 100, output_tokens: 50, content: 'abandoned reply 1' }),
+      JSON.stringify({ step_index: 2, type: 'ERROR_MESSAGE', created_at: '2026-12-12T00:00:03Z', content: 'abandoned error' }),
+      JSON.stringify({ step_index: 0, type: 'USER_INPUT', created_at: '2026-12-12T00:01:00Z', content: '<USER_REQUEST>edited turn 1</USER_REQUEST>' }),
+      JSON.stringify({ step_index: 1, type: 'PLANNER_RESPONSE', created_at: '2026-12-12T00:01:02Z', input_tokens: 200, cache_read_tokens: 800, output_tokens: 40, content: 'short...', truncated_fields: ['content'] }),
+      JSON.stringify({ step_index: 2, type: 'USER_INPUT', created_at: '2026-12-12T00:02:00Z', content: '<USER_REQUEST>old turn 2</USER_REQUEST>' }),
+      JSON.stringify({ step_index: 3, type: 'PLANNER_RESPONSE', created_at: '2026-12-12T00:02:05Z', input_tokens: 500, cache_read_tokens: 0, output_tokens: 10, content: 'abandoned reply 2' }),
+      JSON.stringify({ step_index: 2, type: 'USER_INPUT', created_at: '2026-12-12T00:03:00Z', content: '<USER_REQUEST>final turn 2</USER_REQUEST>' }),
+      JSON.stringify({ step_index: 3, type: 'PLANNER_RESPONSE', created_at: '2026-12-12T00:03:04Z', input_tokens: 300, cache_read_tokens: 700, output_tokens: 60, content: 'final reply 2' })
+    ].join('\n') + '\n');
+    writeFileSync(join(logs, 'transcript_full.jsonl'), [
+      JSON.stringify({ step_index: 1, type: 'PLANNER_RESPONSE', created_at: '2026-12-12T00:00:02Z', content: 'ABANDONED FULL TEXT' }),
+      JSON.stringify({ step_index: 1, type: 'PLANNER_RESPONSE', created_at: '2026-12-12T00:01:02Z', content: 'ACTIVE FULL TEXT FOR TURN 1' })
+    ].join('\n') + '\n');
+
+    const state = parseSessionData('rb-conv', { includeSessions: true, appDataDir: root });
+    assert.equal(state.turns.length, 2);
+    assert.equal(state.turns[0].prompt, 'edited turn 1');
+    assert.equal(state.turns[1].prompt, 'final turn 2');
+    assert.equal(state.errors.length, 0);
+    assert.equal(state.telemetry.inputTokens, 500);
+    assert.equal(state.telemetry.cacheReadTokens, 1500);
+    assert.equal(state.telemetry.outputTokens, 100);
+    assert.equal(state.sessions[0].title, 'edited turn 1');
+
+    const branch = exportTranscript('rb-conv', 2, { appDataDir: root });
+    assert.ok(branch.markdownTranscript.includes('edited turn 1'));
+    assert.ok(branch.markdownTranscript.includes('final reply 2'));
+    assert.ok(!branch.markdownTranscript.includes('abandoned'));
+    assert.ok(!branch.markdownTranscript.includes('old turn'));
+
+    const md = formatConversationMarkdown('rb-conv', { appDataDir: root });
+    assert.equal(md.turnCount, 2);
+    assert.ok(md.markdown.includes('ACTIVE FULL TEXT FOR TURN 1'));
+    assert.ok(!md.markdown.includes('ABANDONED FULL TEXT'));
+    assert.ok(!md.markdown.includes('abandoned'));
+    assert.ok(!md.markdown.includes('old turn'));
+
+    // Transcript-only fallback (no .db) still resolves Gemini 4 Neon's 512K context cap
+    const neonLogs = join(root, 'brain', 'neon-tx', '.system_generated', 'logs');
+    mkdirSync(neonLogs, { recursive: true });
+    writeFileSync(join(neonLogs, 'transcript.jsonl'), [
+      JSON.stringify({ step_index: 0, type: 'USER_INPUT', content: 'The user changed setting `Model Selection` from None to Gemini 4 Neon (XHigh).\n<USER_REQUEST>hi</USER_REQUEST>' }),
+      JSON.stringify({ step_index: 1, type: 'PLANNER_RESPONSE', input_tokens: 131072, cache_read_tokens: 0, output_tokens: 100, content: 'ok' })
+    ].join('\n') + '\n');
+    const neonState = parseSessionData('neon-tx', { includeSessions: false, appDataDir: root });
+    assert.equal(neonState.contextWindow.maxTokens, 524288);
+    assert.equal(neonState.contextWindow.usedPercent, 25);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 

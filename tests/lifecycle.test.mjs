@@ -407,7 +407,47 @@ test('maintenance.lock and update.lock recover from corrupt files and invalid PI
     const fetcher=async()=>new Response(JSON.stringify({tag_name:'v'+newer.version,assets:[{name,state:'uploaded',digest:'sha256:'+sha256(bytes)}]}));
     const started=await startUpdate({home:s.home,currentVersion:older.version,expectedVersion:newer.version,project:{githubUrl:'https://github.com/test/project'},fetcher,launch:async()=>process.pid});
     assert.equal(started.status,'preparing');
-    assert.equal(JSON.parse(readFileSync(uLock,'utf8')).pid,process.pid);
+    const savedLock=JSON.parse(readFileSync(uLock,'utf8'));
+    assert.equal(savedLock.pid,process.pid);
+    assert.ok(Number.isFinite(savedLock.startedAt)&&savedLock.startedAt>0);
+
+    // Same-PID orphaned lock left on disk (nonce not tracked as active) is recovered immediately
+    const orphanNonce='crashed-same-pid-nonce';
+    writeFileSync(mLock,JSON.stringify({pid:process.pid,nonce:orphanNonce,startedAt:Date.now()}));
+    const activeNonce=acquireLockFile(mLock,{busyMessage:'busy'});
+    assert.notEqual(activeNonce,orphanNonce);
+    // While held by this process, a second acquire fails with busy
+    assert.throws(()=>acquireLockFile(mLock,{busyMessage:'busy'}),/busy/);
+    releaseLockFile(mLock,activeNonce);
+    assert.equal(existsSync(mLock),false);
+
+    // Recycled-PID lock older than maxAgeMs is recovered even when isAlive reports true
+    writeFileSync(mLock,JSON.stringify({pid:999999,nonce:'recycled',startedAt:Date.now()-1_000_000}));
+    const recycledNonce=acquireLockFile(mLock,{busyMessage:'busy',isAlive:()=>true,maxAgeMs:60_000});
+    releaseLockFile(mLock,recycledNonce);
+    assert.equal(existsSync(mLock),false);
+
+    // Filesystems without hard-link support fall back to exclusive create cleanly
+    const noLinkNonce=acquireLockFile(mLock,{busyMessage:'busy',linkFn:()=>{const err=new Error('no links');err.code='EPERM';throw err;}});
+    assert.equal(JSON.parse(readFileSync(mLock,'utf8')).nonce,noLinkNonce);
+    releaseLockFile(mLock,noLinkNonce);
+    assert.equal(existsSync(mLock),false);
+
+    // Symlinked lock files are rejected without following targets
+    const decoy=join(s.root,'decoy.txt');
+    writeFileSync(decoy,'keep');
+    symlinkSync(decoy,mLock);
+    assert.throws(()=>acquireLockFile(mLock,{busyMessage:'busy',ownerRoot:s.paths.home}),/符号链接/);
+    assert.equal(readFileSync(decoy,'utf8'),'keep');
+    rmSync(mLock,{force:true});
+
+    // Crashed update worker (dead PID in update.lock) surfaces as failed after 5s instead of blocking for 180s
+    const deadAt=Date.now()-10_000;
+    writeFileSync(join(s.paths.data,'update-state.json'),JSON.stringify({status:'downloading',version:newer.version,at:deadAt}));
+    writeFileSync(uLock,JSON.stringify({pid:999998,nonce:'dead-worker',startedAt:deadAt}));
+    const crashedStatus=updateStatus(s.home,{now:Date.now(),isAlive:()=>false});
+    assert.equal(crashedStatus.status,'failed');
+    assert.match(crashedStatus.error,/异常退出/);
   }finally{s.clean();}
 });
 

@@ -137,6 +137,7 @@ test('settings persist, merge safely, and reject unknown options without changin
     store.set({ enabled: false }); assert.equal(store.get().enabled, false);
     assert.equal(DEFAULT_SETTINGS.contextLimit, 0);
     store.set({language:'en',contextLimit:1000000});assert.equal(store.get().contextLimit,1000000);assert.equal(store.get().language,'en');
+    store.set({contextLimit:524288});assert.equal(store.get().contextLimit,524288);
     store.set({contextLimit:256000});assert.equal(store.get().contextLimit,256000);
     store.set({contextLimit:0});assert.equal(store.get().contextLimit,0);
     assert.equal(DEFAULT_SETTINGS.autoCompactTokens, 0);

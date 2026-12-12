@@ -1149,9 +1149,12 @@ test('composer under-card status strip mounts outside .surface-composer-card aft
     useLayoutEffect: () => {},
     useRef: v => ({ current: v })
   };
+  let expandStatsPopup = false;
+  p.context.__agyDashboard = { ...dashboardLib, cacheObservation: () => null };
   p.context.HC = ({ children }) => children;
   p.context.IC = ({ children }) => children;
-  p.context.JC = ({ children, ...props }) => ({ type: 'PopoverContent', props, children: props['data-testid'] === 'agy-context-popup' ? children : [] });
+  p.context.JC = ({ children, ...props }) => ({ type: 'PopoverContent', props, children: (props['data-testid'] === 'agy-context-popup' || (expandStatsPopup && props['data-testid'] === 'agy-stats-popup')) ? (Array.isArray(children) ? children : [children]) : [] });
+  p.context.k0 = ({ children }) => ({ type: 'Disclosure', children: Array.isArray(children) ? children : [children] });
   p.context.Uy = ({ children, ...props }) => ({ type: 'Button', props, children: Array.isArray(children) ? children : [children] });
   const compactCalls = [];
   let idle = true;
@@ -1259,6 +1262,7 @@ test('composer under-card status strip mounts outside .surface-composer-card aft
   assert.ok(testIds.has('agy-git-status-trigger'));
   assert.ok(testIds.has('agy-context-ring-trigger'));
   assert.ok(testIds.has('agy-speed-stats-trigger'));
+  assert.equal(testIds.has('agy-remote-sqlite-hint'), false);
   const joined = flatText.join(' ');
   assert.ok(joined.includes('feat/composer-under-strip'));
   assert.ok(joined.includes('+1604'));
@@ -1267,6 +1271,19 @@ test('composer under-card status strip mounts outside .surface-composer-card aft
   assert.ok(joined.includes('64%'));
   assert.ok(joined.includes('29.5 tok/s'));
   assert.equal(joined.includes('\u00b7'), false);
+
+  // Remote SSH session without node:sqlite displays the Node 22.13+ hint in SessionStatsDetails
+  expandStatsPopup = true;
+  testIds.clear();
+  flatText.length = 0;
+  walk(rootEl.type({ ...rootEl.props, data: { ...rootEl.props.data, sqlite: false } }));
+  assert.ok(testIds.has('agy-remote-sqlite-hint'));
+  assert.ok(flatText.join(' ').includes('Node.js 22.13'));
+  testIds.clear();
+  flatText.length = 0;
+  walk(rootEl.type({ ...rootEl.props, data: { ...rootEl.props.data, sqlite: true } }));
+  assert.equal(testIds.has('agy-remote-sqlite-hint'), false);
+  expandStatsPopup = false;
 
   const thresholdBytes = 7 * 1024 * 1024;
   const renderPayload = (activePayloadBytes, activeImageSteps = 2) => {
