@@ -42,7 +42,7 @@ export const SITE_CONTENT = {
       badgeNote: '零侵入本地插件',
       titleLine1: 'Antigravity 2.0 满血原生工作台',
       titleLine2: '装上即全能',
-      lead: "v1.4.7 可以在 Antigravity 里查看服务器资源、修改远端文件、同步选中的 Skill，再把结果下载回来。回到对话里，可以拖动待发消息，点一下后续建议就能开始写下一条。",
+      lead: "v1.5.1 已适配 Antigravity 最新版 2.40.0，升级客户端后插件照常启动，Omni 内置预览也能正常打开。新增可选模块「更牛逼的消耗量」，概览页的 Token、费用和请求数会随回复实时滚动。",
       primaryCta: '复制一句话，让 Agent 自动装好',
       primaryCtaCopied: '已复制安装指令，直接发给 Agent',
       secondaryLink: '查看命令行与 ZIP 安装',
@@ -250,7 +250,7 @@ export const SITE_CONTENT = {
       copyBtn: '复制提示词',
       copiedBtn: '已复制',
       cliTitle: '方式二：命令行与 Release ZIP 安装',
-      cliDesc: '从 GitHub Releases 下载最新 ZIP 解压（或克隆仓库），在项目根目录运行对应脚本；覆盖安装会保留已有设置，应用内支持 SHA-256 校验更新与失败自动回滚。从 v1.4.4 或更早版本升级至 v1.4.7 时，请直接覆盖安装一次。',
+      cliDesc: '从 GitHub Releases 下载最新 ZIP 解压（或克隆仓库），在项目根目录运行对应脚本；覆盖安装会保留已有设置，应用内支持 SHA-256 校验更新与失败自动回滚。从 v1.4.4 或更早版本升级时，请直接覆盖安装一次。',
       platforms: [
         {
           name: 'macOS',
@@ -510,7 +510,7 @@ export const SITE_CONTENT = {
       badgeNote: 'Non-invasive local plugin',
       titleLine1: 'The flagship native workbench',
       titleLine2: 'for Antigravity 2.0',
-      lead: "In v1.4.7 you can inspect a server, edit its files, sync selected skills and download the results from Antigravity. Back in chat, drag queued messages into order and turn a suggested next step into a draft.",
+      lead: "v1.5.1 supports the latest Antigravity 2.40.0: Max starts as usual after you update the client, and Omni built-in previews open again. The new optional Live Burn Meter module rolls tokens, cost and requests on the Overview page in real time as replies stream.",
       primaryCta: 'Copy one-line prompt for your Agent',
       primaryCtaCopied: 'Prompt copied — paste it to your Agent',
       secondaryLink: 'View CLI & ZIP install',
@@ -718,7 +718,7 @@ export const SITE_CONTENT = {
       copyBtn: 'Copy prompt',
       copiedBtn: 'Copied',
       cliTitle: 'Option 2: Command line & Release ZIP',
-      cliDesc: 'Download and extract the latest ZIP from GitHub Releases (or clone the repo), then run the installer. Re-installing preserves preferences, and in-app updates verify SHA-256 with automatic rollback. Use this ZIP overlay once when upgrading to v1.4.7 from v1.4.4 or earlier.',
+      cliDesc: 'Download and extract the latest ZIP from GitHub Releases (or clone the repo), then run the installer. Re-installing preserves preferences, and in-app updates verify SHA-256 with automatic rollback. Use this ZIP overlay once when upgrading from v1.4.4 or earlier.',
       platforms: [
         {
           name: 'macOS',
