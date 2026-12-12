@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
 import { parseSessionData, exportTranscript, resolveConversationId } from '../sidecars/inspector/main.mjs';
-import { formatConversationMarkdown } from '../lib/session-parser.mjs';
+import { formatConversationMarkdown, resolveActiveTranscriptSteps } from '../lib/session-parser.mjs';
 import { decodeGeneration } from '../lib/database.mjs';
 import { fields } from '../lib/protobuf.mjs';
 import { isHubTarget, findIdentifier } from '../lib/native-host.mjs';
@@ -487,4 +487,20 @@ test('in-place edit and rollback drop abandoned transcript branches in stats, ex
   }
 });
 
+test('parallel tool results written out of order are kept, while a real rollback still prunes them', () => {
+  const steps = [
+    { step_index: 0, type: 'USER_INPUT' },
+    { step_index: 1, type: 'PLANNER_RESPONSE' },
+    { step_index: 4, type: 'GENERIC', content: 'tool C' },
+    { step_index: 2, type: 'GENERIC', content: 'tool A' },
+    { step_index: 3, type: 'GENERIC', content: 'tool B' },
+    { step_index: 5, type: 'PLANNER_RESPONSE' },
+    { step_index: 5, type: 'GENERIC', content: 'stale task status' },
+    { step_index: 5, type: 'GENERIC', content: 'task status' }
+  ];
+  const kept = resolveActiveTranscriptSteps(steps);
+  assert.deepEqual(kept.map(s => s.content || s.type), ['USER_INPUT', 'PLANNER_RESPONSE', 'tool C', 'tool A', 'tool B', 'task status']);
+  const rolledBack = resolveActiveTranscriptSteps([...steps, { step_index: 1, type: 'SYSTEM_MESSAGE' }, { step_index: 2, type: 'USER_INPUT' }]);
+  assert.deepEqual(rolledBack.map(s => s.step_index), [0, 1, 2]);
+});
 
