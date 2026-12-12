@@ -24,7 +24,7 @@ export const SITE_CONTENT = {
     lang: 'zh-CN',
     title: 'Antigravity Max — Antigravity 2.0 满血原生全能工作台',
     description:
-      'Antigravity 2.0 满血原生全能工作台增强插件：1 个核心 + 8 个模块，默认内置 agy-fast 加速引擎、原生辅助侧栏文件结构与原地编辑、1:1 Codex PowerSlider、双环额度水波浮窗与本地 53 周用量看板；顶栏 SSH 标签和内存优化默认安装，高定与自定义壁纸主题和免 TUN 代理按需安装。',
+      'Antigravity 2.0 满血原生全能工作台增强插件：1 个核心 + 9 个模块，默认内置 agy-fast 加速引擎、原生辅助侧栏文件结构与原地编辑、1:1 Codex PowerSlider、双环额度水波浮窗与本地 53 周用量看板；顶栏 SSH 标签和内存优化默认安装，高定与自定义壁纸主题和免 TUN 代理按需安装。',
     brand: 'Antigravity Max',
     altLangLabel: 'EN',
     altLangHref: '../',
@@ -38,11 +38,11 @@ export const SITE_CONTENT = {
     themeToggleLabel: '切换浅色或深色主题',
     installNavCta: '安装',
     hero: {
-      badge: '已适配 Antigravity 2.35.1+',
+      badge: '已适配 Antigravity 2.35.1 – 2.40.0',
       badgeNote: '零侵入本地插件',
       titleLine1: 'Antigravity 2.0 满血原生工作台',
       titleLine2: '装上即全能',
-      lead: "v1.4.7 可以在 Antigravity 里查看服务器资源、修改远端文件、同步选中的 Skill，再把结果下载回来。回到对话里，可以拖动待发消息，点一下后续建议就能开始写下一条。",
+      lead: "v1.5.1 已适配 Antigravity 最新版 2.40.0，升级客户端后插件照常启动，Omni 内置预览也能正常打开。新增可选模块「更牛逼的消耗量」，概览页的 Token、费用和请求数会随回复实时滚动。",
       primaryCta: '复制一句话，让 Agent 自动装好',
       primaryCtaCopied: '已复制安装指令，直接发给 Agent',
       secondaryLink: '查看命令行与 ZIP 安装',
@@ -183,7 +183,7 @@ export const SITE_CONTENT = {
     },
     modules: {
       heading: '按需模块：装你要的功能',
-      subheading: '1 个轻量核心 + 8 个可热插拔模块。默认安装 6 个，另有 2 个可在「Antigravity Max -> 设置」页一键安装或卸载；没装的模块不加载、不占内存，也不显示多余设置。',
+      subheading: '1 个轻量核心 + 9 个可热插拔模块。默认安装 6 个，另有 3 个可在「Antigravity Max -> 设置」页一键安装或卸载；没装的模块不加载、不占内存，也不显示多余设置。',
       defaultTitle: '默认安装',
       defaultBadge: '默认',
       optionalTitle: '按需安装',
@@ -250,7 +250,7 @@ export const SITE_CONTENT = {
       copyBtn: '复制提示词',
       copiedBtn: '已复制',
       cliTitle: '方式二：命令行与 Release ZIP 安装',
-      cliDesc: '从 GitHub Releases 下载最新 ZIP 解压（或克隆仓库），在项目根目录运行对应脚本；覆盖安装会保留已有设置，应用内支持 SHA-256 校验更新与失败自动回滚。从 v1.4.4 或更早版本升级至 v1.4.7 时，请直接覆盖安装一次。',
+      cliDesc: '从 GitHub Releases 下载最新 ZIP 解压（或克隆仓库），在项目根目录运行对应脚本；覆盖安装会保留已有设置，应用内支持 SHA-256 校验更新与失败自动回滚。从 v1.4.4 或更早版本升级时，请直接覆盖安装一次。',
       platforms: [
         {
           name: 'macOS',
@@ -277,7 +277,7 @@ export const SITE_CONTENT = {
       copyCmdLabel: '复制命令',
       links: [
         { label: '前往 GitHub Releases 下载 ZIP', href: RELEASES_URL },
-        { label: 'v1.5.0 完整发布说明', href: `${REPO_URL}/blob/main/docs/releases/v1.5.0.md` },
+        { label: 'v1.5.1 完整发布说明', href: `${REPO_URL}/blob/main/docs/releases/v1.5.1.md` },
         { label: '阅读 Agent 安装规范', href: INSTALL_GUIDE_URL },
         { label: '查看 Prism 兼容说明', href: PRISM_DOC_URL }
       ]
@@ -288,8 +288,19 @@ export const SITE_CONTENT = {
       allReleasesLabel: '在 GitHub 查看全部版本',
       entries: [
         {
-          version: 'v1.5.0',
+          version: 'v1.5.1',
           tag: '最新',
+          title: '适配 Antigravity 最新版 2.40.0，新增「更牛逼的消耗量」模块',
+          highlights: [
+            '适配 Antigravity 2.40.0：2.40 把本机窗口从 https 换成了 http，1.5.0 认不出窗口、插件无法启动（#140）；本版同时识别 http 与 https 本机窗口，Omni 内置预览也一并适配。已用 2.39.0 与 2.40.0 官方安装包逐项对比原生组件绑定和插件用到的 102 个界面标识，2.40 上一个没少。',
+            '新增可选模块「更牛逼的消耗量」：概览 3 张核心卡片实时滚动 Token、费用与请求数，流式估算、单笔精确结算、后台会话与子智能体亚秒入账，附结算粒子与 COMBO 连击动效（#137，感谢 @ZhuAndiliba）。',
+            '编辑或回滚后，会话统计、导出、会话恢复与全文搜索只保留当前分支，并行工具结果不会被误删；Gemini 4 Neon 按 512K 计算上下文并新增 512K 自动压缩档；SSH 远端优先使用带 node:sqlite 的 Node，缺失时提示安装 Node.js 22.13+。',
+            '冷启动无感重开检测窗口放宽到 30 秒并修复 macOS 找不到宿主进程（#138）；安装与更新锁改为原子发布、超时过期并可从崩溃中恢复，异常退出不再卡住下一次更新。'
+          ]
+        },
+        {
+          version: 'v1.5.0',
+          tag: '',
           title: '2.39+ 零重载冷启动、SSH 分项热更新与远端看板缓存加速',
           highlights: [
             '消除 Antigravity 2.39+ 启动后的二次整页重载：插件重开与 Windows 桌面/开始菜单/任务栏 .lnk 快捷方式双击冷启动均在首个窗口加载 /main.js 前完成浏览器级 CDP 内存解封（#127）；Windows 快捷方式保留原图标并写回 AppUserModelID 避免任务栏出现双图标，卸载完整还原。',
@@ -481,7 +492,7 @@ export const SITE_CONTENT = {
     lang: 'en',
     title: 'Antigravity Max — All-in-One Native Workbench for Antigravity 2.0',
     description:
-      'Flagship native workbench plugin for Antigravity 2.0: 1 core + 8 modules with the built-in agy-fast accelerator, native Side Panel File Tree with inline editing, 1:1 Codex PowerSlider, dual-ring wavy quota, and a local 53-week dashboard; native SSH tabs and memory tools ship by default. Curated & custom HD wallpaper themes and the no-TUN proxy install on demand.',
+      'Flagship native workbench plugin for Antigravity 2.0: 1 core + 9 modules with the built-in agy-fast accelerator, native Side Panel File Tree with inline editing, 1:1 Codex PowerSlider, dual-ring wavy quota, and a local 53-week dashboard; native SSH tabs and memory tools ship by default. Curated & custom HD wallpaper themes and the no-TUN proxy install on demand.',
     brand: 'Antigravity Max',
     altLangLabel: '中文',
     altLangHref: './zh/',
@@ -495,11 +506,11 @@ export const SITE_CONTENT = {
     themeToggleLabel: 'Toggle light or dark theme',
     installNavCta: 'Install',
     hero: {
-      badge: 'Ready for Antigravity 2.35.1+',
+      badge: 'Ready for Antigravity 2.35.1 – 2.40.0',
       badgeNote: 'Non-invasive local plugin',
       titleLine1: 'The flagship native workbench',
       titleLine2: 'for Antigravity 2.0',
-      lead: "In v1.4.7 you can inspect a server, edit its files, sync selected skills and download the results from Antigravity. Back in chat, drag queued messages into order and turn a suggested next step into a draft.",
+      lead: "v1.5.1 supports the latest Antigravity 2.40.0: Max starts as usual after you update the client, and Omni built-in previews open again. The new optional Live Burn Meter module rolls tokens, cost and requests on the Overview page in real time as replies stream.",
       primaryCta: 'Copy one-line prompt for your Agent',
       primaryCtaCopied: 'Prompt copied — paste it to your Agent',
       secondaryLink: 'View CLI & ZIP install',
@@ -640,7 +651,7 @@ export const SITE_CONTENT = {
     },
     modules: {
       heading: 'Modules: install only what you use',
-      subheading: 'One lightweight core and eight modules. Six ship by default. Manage the two optional modules from Antigravity Max -> Settings. Modules you skip never load, use no memory, and add no settings.',
+      subheading: 'One lightweight core and nine modules. Six ship by default. Manage the three optional modules from Antigravity Max -> Settings. Modules you skip never load, use no memory, and add no settings.',
       defaultTitle: 'Installed by default',
       defaultBadge: 'Default',
       optionalTitle: 'Install on demand',
@@ -707,7 +718,7 @@ export const SITE_CONTENT = {
       copyBtn: 'Copy prompt',
       copiedBtn: 'Copied',
       cliTitle: 'Option 2: Command line & Release ZIP',
-      cliDesc: 'Download and extract the latest ZIP from GitHub Releases (or clone the repo), then run the installer. Re-installing preserves preferences, and in-app updates verify SHA-256 with automatic rollback. Use this ZIP overlay once when upgrading to v1.4.7 from v1.4.4 or earlier.',
+      cliDesc: 'Download and extract the latest ZIP from GitHub Releases (or clone the repo), then run the installer. Re-installing preserves preferences, and in-app updates verify SHA-256 with automatic rollback. Use this ZIP overlay once when upgrading from v1.4.4 or earlier.',
       platforms: [
         {
           name: 'macOS',
@@ -734,7 +745,7 @@ export const SITE_CONTENT = {
       copyCmdLabel: 'Copy command',
       links: [
         { label: 'Download ZIP on GitHub Releases', href: RELEASES_URL },
-        { label: 'Full v1.5.0 release notes', href: `${REPO_URL}/blob/main/docs/releases/v1.5.0.md#english` },
+        { label: 'Full v1.5.1 release notes', href: `${REPO_URL}/blob/main/docs/releases/v1.5.1.md#english` },
         { label: 'Read Agent installation guide', href: INSTALL_GUIDE_URL },
         { label: 'View Prism compatibility notes', href: PRISM_DOC_URL }
       ]
@@ -745,8 +756,19 @@ export const SITE_CONTENT = {
       allReleasesLabel: 'View all releases on GitHub',
       entries: [
         {
-          version: 'v1.5.0',
+          version: 'v1.5.1',
           tag: 'Latest',
+          title: 'Support for the latest Antigravity 2.40.0 and the new Live Burn Meter module',
+          highlights: [
+            'Antigravity 2.40.0 support: 2.40 serves the local window over http instead of https, so v1.5.0 could not find it and failed to start (#140). Max now recognizes both, and Omni built-in previews follow suit. Native component bindings and all 102 UI test IDs Max relies on were checked against the official 2.39.0 and 2.40.0 builds; none were lost in 2.40.',
+            'New optional Live Burn Meter module: the three Overview cards roll tokens, cost and requests in real time with streaming estimates, per-request settlement, sub-second background chat and subagent sync, plus settlement particles and COMBO streaks (#137, thanks @ZhuAndiliba).',
+            'After edits or rollbacks, session stats, export, restore and full-text search keep only the current branch, and parallel tool results are kept; Gemini 4 Neon uses a 512K context fallback with a new 512K auto-compaction option; SSH remotes prefer a Node with node:sqlite and ask for Node.js 22.13+ when none is found.',
+            'The cold-start reopen window widens to 30 seconds and the macOS host lookup is fixed (#138); install and update locks publish atomically, expire and recover from crashes, so an interrupted run no longer blocks the next update.'
+          ]
+        },
+        {
+          version: 'v1.5.0',
+          tag: '',
           title: 'Zero-reload 2.39+ cold starts, granular SSH upgrades, and remote dashboard caching',
           highlights: [
             'Eliminated the extra full-page reload on Antigravity 2.39+ startup across plugin relaunches and Windows Desktop / Start Menu / Taskbar .lnk shortcut cold starts by unwrapping /main.js over browser CDP before first execution (#127), stamping AppUserModelID so taskbar pins never duplicate.',

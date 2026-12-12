@@ -726,14 +726,18 @@ test('coreRange is enforced at install and load time', async () => {
     }
     await makeRegistry(s, { version: '1.4.10' }).installModule('workspace-nav', { preferSeed: true });
 
-    // memory-guard passes isBusy and onResourcesSampled to lib/memory-booster.mjs; live-burn and pet-bot target 1.5.0+.
+    // memory-guard passes isBusy and onResourcesSampled to lib/memory-booster.mjs.
     const v1410Core = makeRegistry(s, { version: '1.4.10' });
-    for (const id of ['memory-guard', 'live-burn', 'pet-bot']) {
-      await assert.rejects(() => v1410Core.installModule(id, { preferSeed: true }), /核心版本 >=1\.5\.0/);
-    }
+    await assert.rejects(() => v1410Core.installModule('memory-guard', { preferSeed: true }), /核心版本 >=1\.5\.0/);
     await makeRegistry(s, { version: '1.5.0' }).installModule('memory-guard', { preferSeed: true });
-    await makeRegistry(s, { version: '1.5.0' }).installModule('live-burn', { preferSeed: true });
-    await makeRegistry(s, { version: '1.5.0' }).installModule('pet-bot', { preferSeed: true });
+
+    // live-burn and pet-bot require 1.5.1+ core catalog entries, settings keys and Overview/Settings slots.
+    const v150Core = makeRegistry(s, { version: '1.5.0' });
+    for (const id of ['live-burn', 'pet-bot']) {
+      await assert.rejects(() => v150Core.installModule(id, { preferSeed: true }), /核心版本 >=1\.5\.1/);
+    }
+    await makeRegistry(s, { version: '1.5.1' }).installModule('live-burn', { preferSeed: true });
+    await makeRegistry(s, { version: '1.5.1' }).installModule('pet-bot', { preferSeed: true });
   } finally {
     s.clean();
   }

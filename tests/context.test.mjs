@@ -1,4 +1,4 @@
-import test from 'node:test';import assert from 'node:assert/strict';import {compactGeneration,contextSnapshot,modelContexts,shortModelName} from '../lib/context.mjs';
+import test from 'node:test';import assert from 'node:assert/strict';import {compactGeneration,contextSnapshot,GEMINI_4_NEON_CONTEXT_TOKENS,knownModelContextTokens,modelContexts,shortModelName} from '../lib/context.mjs';
 const categories=[{key:'messages',label:'Chat Messages',tokens:293170},{key:'tools',label:'Tools',tokens:7336},{key:'system',label:'System Prompt',tokens:12380,children:[{label:'skills',tokens:3678}]}];
 test('provider usage replaces the inflated local estimate from the same generation',()=>{
  const c=contextSnapshot({providerInputTokens:248366,context:{usedTokens:312886,maxTokens:256000,categories}});
@@ -95,4 +95,36 @@ test('compactGeneration projects post-compaction tokens immediately after CHECKP
  const postGen={...preGen,stepIndices:[42],providerInputTokens:35654,inputTokens:35654,cacheReadTokens:0};
  const resumed=compactGeneration(postGen,[preGen,postGen],[{stepIndex:40,summaryTokens:2748}]);
  assert.equal(resumed,postGen);
+});
+
+test('Gemini 4 Neon falls back to 512K context capacity when unreported while honoring server-reported caps',()=>{
+ assert.equal(GEMINI_4_NEON_CONTEXT_TOKENS,524288);
+ assert.equal(knownModelContextTokens('Gemini 4 Neon (XHigh)'),524288);
+ assert.equal(knownModelContextTokens('gemini-4-neon-low'),524288);
+ assert.equal(knownModelContextTokens('google/gemini-4-neon'),524288);
+ assert.equal(knownModelContextTokens('gemini-4-neon-trial'),524288);
+ assert.equal(knownModelContextTokens('gemini-4-neon-worker-agy'),524288);
+ assert.equal(knownModelContextTokens('Orchestrator (Neon)'),null);
+ assert.equal(knownModelContextTokens('Gemini 4 Carbon (High)'),null);
+
+ const fallback=contextSnapshot({modelName:'Gemini 4 Neon (XHigh)',providerInputTokens:262144});
+ assert.equal(fallback.reportedMaxTokens,null);
+ assert.equal(fallback.maxTokens,524288);
+ assert.equal(fallback.usedPercent,50);
+
+ const txFallback=contextSnapshot(null,131072,null,'Gemini 4 Neon (XHigh)');
+ assert.equal(txFallback.maxTokens,524288);
+ assert.equal(txFallback.usedPercent,25);
+
+ const overflow=contextSnapshot({modelName:'Gemini 4 Neon (XHigh)',providerInputTokens:600000});
+ assert.equal(overflow.maxTokens,null);
+ assert.equal(overflow.usedPercent,null);
+
+ const serverReported=contextSnapshot({modelName:'Gemini 4 Neon (XHigh)',providerInputTokens:583000,context:{maxTokens:786432}});
+ assert.equal(serverReported.maxTokens,786432);
+ assert.equal(serverReported.reportedMaxTokens,786432);
+
+ const mc=modelContexts([{modelName:'Gemini 4 Neon (XHigh)',providerInputTokens:131072}],[]);
+ assert.equal(mc.models[0].maxTokens,524288);
+ assert.equal(mc.models[0].usedPercent,25);
 });

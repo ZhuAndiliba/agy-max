@@ -97,8 +97,8 @@ function runHookProcess(args, stdinPayload) {
 test('module.json and settings.mjs follow agy-max optional-pack contract', () => {
   const manifest = JSON.parse(readFileSync(join(PKG_DIR, 'module.json'), 'utf8'));
   assert.equal(manifest.id, 'pet-bot');
-  assert.equal(manifest.version, '1.5.0');
-  assert.equal(manifest.coreRange, '>=1.5.0');
+  assert.equal(manifest.version, '1.5.1');
+  assert.equal(manifest.coreRange, '>=1.5.1');
   assert.equal(manifest.defaultInstalled, false);
   assert.equal(manifest.category, 'optional-pack');
   assert.equal(manifest.serverEntry, './service.mjs');

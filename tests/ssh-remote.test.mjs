@@ -217,6 +217,7 @@ test('createRemoteTelemetryBridge runs in-memory worker over child stdio, tolera
     assert.deepEqual(args.slice(-3), ['homelab', 'sh', '-s']);
 
     const expected = parseSessionData('conv-main', { includeSessions: false, strict: true, appDataDir });
+    assert.equal(remoteState.sqlite, true);
     assert.deepEqual(remoteState.contextWindow, expected.contextWindow);
     assert.deepEqual(remoteState.telemetry, expected.telemetry);
     assert.deepEqual(remoteState.turns, expected.turns);
@@ -686,7 +687,7 @@ test('buildShellBootstrap prefers agy-node and selects highest node:zlib-capable
     chmodSync(filePath, 0o755);
   };
 
-  const runBootstrap = (homeDir, path = '/usr/bin:/bin') => new Promise((resolve, reject) => {
+  const runBootstrap = (homeDir, path = '/usr/bin:/bin', script = bootstrap) => new Promise((resolve, reject) => {
     const child = spawn('/bin/sh', ['-s'], {
       stdio: ['pipe', 'pipe', 'pipe'],
       env: { HOME: homeDir, PATH: path }
@@ -699,7 +700,7 @@ test('buildShellBootstrap prefers agy-node and selects highest node:zlib-capable
     child.stderr.on('data', d => { err += d; });
     child.on('error', reject);
     child.on('close', code => resolve({ code, out, err }));
-    child.stdin.end(bootstrap);
+    child.stdin.end(script);
   });
 
   const dir = mkdtempSync(join(tmpdir(), 'agy-ssh-boot-'));
@@ -738,6 +739,23 @@ test('buildShellBootstrap prefers agy-node and selects highest node:zlib-capable
     const res4 = await runBootstrap(home4, `${join(home4, 'bin')}:/usr/bin:/bin`);
     assert.equal(res4.code, 0, res4.err);
     assert.equal(res4.out.trim(), 'SELECTED:v99.14');
+
+    // 5. Antigravity bundled server Node is discovered when PATH lacks node:sqlite.
+    const isolatedBootstrap = buildShellBootstrap({ systemCandidates: [] });
+    const home5 = join(dir, 'home-agy-server');
+    makeFakeNode(join(home5, 'bin/node'), { version: [20, 12, 0], supportsSqlite: false, tag: 'path-node20' });
+    makeFakeNode(join(home5, '.antigravity-hub-server/bin/rev1/node'), { version: [22, 14, 0], supportsSqlite: true, tag: 'hub-server-node' });
+    const res5 = await runBootstrap(home5, `${join(home5, 'bin')}:/usr/bin:/bin`, isolatedBootstrap);
+    assert.equal(res5.code, 0, res5.err);
+    assert.equal(res5.out.trim(), 'SELECTED:hub-server-node');
+
+    // 6. Older (<v22) nvm installs are skipped in the sqlite pass, yet still usable in the zlib fallback pass.
+    const home6 = join(dir, 'home-nvm-old-fallback');
+    makeFakeNode(join(home6, '.nvm/versions/node/v20.19.0/bin/node'), { version: [20, 19, 0], supportsZlib: true, supportsSqlite: false, tag: 'nvm-v20' });
+    const res6 = await runBootstrap(home6, '/usr/bin:/bin', isolatedBootstrap);
+    assert.equal(res6.code, 0, res6.err);
+    assert.equal(res6.out.trim(), 'SELECTED:nvm-v20');
+    assert.match(bootstrap, /DatabaseSync/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

@@ -115,9 +115,17 @@ test('loopback HTTP 206 Range streaming, token/Host/Origin/Sec-Fetch-Site guards
     // External Origin & Referer rejected, loopback Origin & null Origin allowed
     assert.equal((await rawHttpRequest(opened.url, { headers: { Origin: 'https://evil.com' } })).status, 403);
     assert.equal((await rawHttpRequest(opened.url, { headers: { Referer: 'https://evil.com/page' } })).status, 403);
-    assert.equal((await rawHttpRequest(opened.url, { headers: { 'Sec-Fetch-Site': 'same-site' } })).status, 403);
+    assert.equal((await rawHttpRequest(opened.url, { headers: { 'Sec-Fetch-Site': 'same-site' } })).status, 200);
+    assert.equal((await rawHttpRequest(opened.url, { headers: { 'Sec-Fetch-Site': 'same-site', Origin: 'https://evil.com' } })).status, 403);
+    assert.equal((await rawHttpRequest(opened.url, { headers: { 'Sec-Fetch-Site': 'evil' } })).status, 403);
     assert.equal((await rawHttpRequest(opened.url, {
       headers: { Origin: 'https://127.0.0.1:42311', 'Sec-Fetch-Site': 'cross-site' }
+    })).status, 200);
+    assert.equal((await rawHttpRequest(opened.url, {
+      headers: { Origin: 'http://127.0.0.1:53744', 'Sec-Fetch-Site': 'same-site' }
+    })).status, 200);
+    assert.equal((await rawHttpRequest(opened.url, {
+      headers: { Origin: 'http://localhost:53744', 'Sec-Fetch-Site': 'cross-site' }
     })).status, 200);
     assert.equal((await rawHttpRequest(opened.url, { headers: { Origin: 'null' } })).status, 200);
 

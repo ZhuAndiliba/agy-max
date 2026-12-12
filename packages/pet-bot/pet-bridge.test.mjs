@@ -1721,14 +1721,15 @@ test('service auto-launches installed desktop shell once, skips when shellConnec
     });
 
     try {
+      const expectedBin = process.platform === 'darwin' ? macAppBin : fakeExe;
       const status = controller.getStatus();
       assert.equal(status.shellInstalled, true);
-      assert.equal(status.shellBinaryPath, fakeExe);
+      assert.equal(status.shellBinaryPath, expectedBin);
 
       // Wait past 40ms settle timer -> auto-launch fires once with --bridge-file & --parent-pid metadata
       await new Promise(r => setTimeout(r, 140));
       assert.equal(launched.length, 1);
-      assert.equal(launched[0].binPath, fakeExe);
+      assert.equal(launched[0].binPath, expectedBin);
       assert.equal(launched[0].bridgeInfoPath, join(tmp.dir, 'pet-bridge.json'));
       assert.equal(launched[0].parentPid, process.pid);
 

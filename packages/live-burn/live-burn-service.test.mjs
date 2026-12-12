@@ -128,8 +128,8 @@ function writeConversationDb(convDir, cid, entries, { parentRef = null } = {}) {
 test('manifest, settings schema, zero middle-dot, zero parent-relative imports, and readonly boundaries', () => {
   const manifest = JSON.parse(readFileSync(join(PKG_DIR, 'module.json'), 'utf8'));
   assert.equal(manifest.id, 'live-burn');
-  assert.equal(manifest.version, '1.5.0');
-  assert.equal(manifest.coreRange, '>=1.5.0');
+  assert.equal(manifest.version, '1.5.1');
+  assert.equal(manifest.coreRange, '>=1.5.1');
   assert.equal(manifest.defaultInstalled, false);
   assert.equal(manifest.category, 'optional-pack');
   assert.equal(manifest.serverEntry, './service.mjs');

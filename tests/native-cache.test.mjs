@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {mkdtempSync,readdirSync,writeFileSync,readFileSync,rmSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
-import {createNativeDeclarationCache,declaredNativeNames} from '../lib/native-cache.mjs';
+import {createServer} from 'node:http';
+import {createNativeDeclarationCache,declaredNativeNames,readLocalBundle} from '../lib/native-cache.mjs';
 
 test('component cache reuses validated names across reconnects and processes, but refreshes changed builds',async()=>{
   const directory=mkdtempSync(join(tmpdir(),'agy-component-cache-'));let parses=0;
@@ -57,4 +58,23 @@ test('component discovery falls back to page-context fetch when direct Node requ
     assert.equal(fallbackCalls,1);
     assert.deepEqual(names,['PageBound']);
   }finally{rmSync(directory,{recursive:true,force:true});}
+});
+
+test('readLocalBundle supports loopback http origins and rejects non-loopback or non-http origins',async()=>{
+  const server=createServer((req,res)=>{
+    if(req.url==='/main.js'&&req.headers['if-none-match']==='"v240"'){res.writeHead(304);res.end();return;}
+    if(req.url==='/main.js'){res.writeHead(200,{'content-type':'application/javascript',etag:'"v240"'});res.end('const Hub240=1;');return;}
+    res.writeHead(404);res.end();
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const {port}=server.address();
+  try{
+    const ok=await readLocalBundle(`http://127.0.0.1:${port}`);
+    assert.equal(ok.status,200);
+    assert.equal(ok.source,'const Hub240=1;');
+    const cached=await readLocalBundle(`http://127.0.0.1:${port}`,{'If-None-Match':'"v240"'});
+    assert.equal(cached.status,304);
+    assert.throws(()=>readLocalBundle('http://example.com:1234'),/只支持本机界面/);
+    assert.throws(()=>readLocalBundle('file:///tmp/main.js'),/只支持本机界面/);
+  }finally{await new Promise(resolve=>server.close(resolve));}
 });

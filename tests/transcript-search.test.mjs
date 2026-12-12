@@ -188,3 +188,26 @@ test('searchTranscripts matches JSON-escaped queries (Windows paths, quotes, reg
     rmSync(appDataDir, { recursive: true, force: true });
   }
 });
+
+test('searchTranscripts ignores abandoned rollback branches and keeps accurate turn jump numbers', () => {
+  const appDataDir = mkdtempSync(join(tmpdir(), 'agy-search-rollback-'));
+  try {
+    writeTranscript(appDataDir, 'conv-rb', [
+      { step_index: 0, type: 'USER_INPUT', content: '<USER_REQUEST>old prompt phantomNeedle</USER_REQUEST>' },
+      { step_index: 1, type: 'PLANNER_RESPONSE', content: 'abandoned reply phantomNeedle' },
+      { step_index: 0, type: 'USER_INPUT', content: '<USER_REQUEST>edited turn one</USER_REQUEST>' },
+      { step_index: 1, type: 'PLANNER_RESPONSE', content: 'active reply one' },
+      { step_index: 2, type: 'USER_INPUT', content: '<USER_REQUEST>turn two activeNeedle</USER_REQUEST>' },
+      { step_index: 3, type: 'PLANNER_RESPONSE', content: 'final answer' }
+    ]);
+
+    assert.equal(searchTranscripts('phantomNeedle', { appDataDir }).results.length, 0);
+    const active = searchTranscripts('activeNeedle', { appDataDir });
+    assert.equal(active.results.length, 1);
+    assert.equal(active.results[0].turnNumber, 2);
+    assert.equal(active.results[0].stepIndexStart, 2);
+    assert.equal(active.results[0].fallbackTitle, 'edited turn one');
+  } finally {
+    rmSync(appDataDir, { recursive: true, force: true });
+  }
+});
