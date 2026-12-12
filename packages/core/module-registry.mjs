@@ -223,7 +223,7 @@ export function createModuleRegistry({
   dataDir = join(resolve(home), '.gemini', 'antigravity', 'plugin_data', 'agy-max'),
   settingsStore = null,
   defaultSettings = {},
-  version = '1.5.0',
+  version = '1.5.1',
   githubUrl = '',
   fetcher = globalThis.fetch,
   syncIntegrations = false,

@@ -725,13 +725,14 @@ test('coreRange is enforced at install and load time', async () => {
     }
     await makeRegistry(s, { version: '1.4.10' }).installModule('workspace-nav', { preferSeed: true });
 
-    // memory-guard passes isBusy and onResourcesSampled to lib/memory-booster.mjs, and live-burn targets 1.5.0+.
+    // memory-guard passes isBusy and onResourcesSampled to lib/memory-booster.mjs.
     const v1410Core = makeRegistry(s, { version: '1.4.10' });
-    for (const id of ['memory-guard', 'live-burn']) {
-      await assert.rejects(() => v1410Core.installModule(id, { preferSeed: true }), /核心版本 >=1\.5\.0/);
-    }
+    await assert.rejects(() => v1410Core.installModule('memory-guard', { preferSeed: true }), /核心版本 >=1\.5\.0/);
     await makeRegistry(s, { version: '1.5.0' }).installModule('memory-guard', { preferSeed: true });
-    await makeRegistry(s, { version: '1.5.0' }).installModule('live-burn', { preferSeed: true });
+
+    // live-burn first ships in 1.5.1 and needs that core's catalog entry, settings keys and Overview/Settings slots.
+    await assert.rejects(() => makeRegistry(s, { version: '1.5.0' }).installModule('live-burn', { preferSeed: true }), /核心版本 >=1\.5\.1/);
+    await makeRegistry(s, { version: '1.5.1' }).installModule('live-burn', { preferSeed: true });
   } finally {
     s.clean();
   }
