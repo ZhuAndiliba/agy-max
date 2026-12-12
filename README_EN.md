@@ -2,7 +2,7 @@
   <img src="assets/logo.svg" width="72" height="72" alt="Antigravity Max Logo" />
   <h1>Antigravity Max (<code>agy-max</code>)</h1>
   <p><strong>All-in-one flagship native workbench for Antigravity 2.0 — fully adapted for the latest Antigravity (2.35.1+)</strong></p>
-  <p>Modular (1 core + 8 modules, install only what you use) / Built-in <code>agy-fast</code> accelerator (toggleable anytime) / Native Side Panel File Tree / Codex-style workflow suite &amp; PowerSlider / Dual-ring quota &amp; 53-week dashboard / Multilingual UI / Optional: curated &amp; custom HD wallpaper themes and no-TUN proxy</p>
+  <p>Modular (1 core + 9 modules, install only what you use) / Built-in <code>agy-fast</code> accelerator (toggleable anytime) / Native Side Panel File Tree / Codex-style workflow suite &amp; PowerSlider / Dual-ring quota &amp; 53-week dashboard / Multilingual UI / Optional: curated &amp; custom HD wallpaper themes and no-TUN proxy</p>
   <!-- plugin-badges:start -->
   <p>
     <a href="https://github.com/wangbingnan136/agy-max/releases"><img src="https://img.shields.io/github/v/release/wangbingnan136/agy-max?label=Release&color=4f46e5" height="20" alt="Release" /></a>
@@ -28,7 +28,7 @@
   </p>
 </div>
 
-v1.5.0 removes the extra full-page reload on Antigravity 2.39+ startup across plugin relaunches and Windows `.lnk` shortcut cold starts (without duplicate taskbar icons), splits SSH remote upgrades into no-restart Max updates versus server upgrades, adds `ifStamp` + `gzip` caching for remote SSH dashboards, eliminates self-inflicted memory-boost overhead, and adds instant heatmap hover readouts and single-server MCP switch restarts. [Full v1.5.0 release notes](docs/releases/v1.5.0.md#english)
+v1.5.1 adds support for the latest Antigravity **2.40.0**: 2.40 moved the local window from https to http, so v1.5.0 could not find the window and failed to start (#140). This release fixes that and checks native components and UI hooks against the official 2.39.0 and 2.40.0 builds. It also adds the optional Live Burn Meter module (thanks @ZhuAndiliba), fixes Omni built-in previews being blocked on 2.40, keeps stats, exports and search on the current branch after edits or rollbacks, and hardens cold-start reopen and install/update locks. [Full v1.5.1 release notes](docs/releases/v1.5.1.md#english)
 
 Colab SSH hosts: use Colab as a temporary SSH GPU host with its workspace, checkpoints and results persisted on Google Drive. Shutdown is manual by default. [Setup and runtime recovery guide (Chinese)](docs/colab-workspace.md).
 
@@ -92,8 +92,8 @@ Six modules are installed by default. The two optional modules are Themes and St
 
 ### Core
 
-- **Modular (1 core + 8 modules)**: All modules share one lightweight core and a single debugging connection. Installs download from the GitHub release with SHA-256 verification and fall back to the offline copy bundled in the package; uninstalling either keeps a module's settings (restored when you reinstall) or purges them, and purging also deletes that module's SSH passwords and AI provider API keys from the OS keychain. Upgrading from v1.4.x keeps the optional modules you were using. Developers can drop a standalone package into `~/.gemini/config/plugins/agy-<module>` to mount it first in Dev-Local mode.
-- **Fully adapted for the latest Antigravity (`2.35.1+`)**: Seamlessly aligned with the newest client sidebar pinning internals, router transition lifecycle, and native `sidePanelV2` architecture with zero cold-start white-screen issues; includes Windows + WSL2 (NAT / Mirrored) compatibility support.
+- **Modular (1 core + 9 modules)**: All modules share one lightweight core and a single debugging connection. Installs download from the GitHub release with SHA-256 verification and fall back to the offline copy bundled in the package; uninstalling either keeps a module's settings (restored when you reinstall) or purges them, and purging also deletes that module's SSH passwords and AI provider API keys from the OS keychain. Upgrading from v1.4.x keeps the optional modules you were using. Developers can drop a standalone package into `~/.gemini/config/plugins/agy-<module>` to mount it first in Dev-Local mode.
+- **Fully adapted for the latest Antigravity (`2.35.1+`, including the latest `2.40.0`)**: Seamlessly aligned with the newest client sidebar pinning internals, router transition lifecycle, and native `sidePanelV2` architecture with zero cold-start white-screen issues; includes Windows + WSL2 (NAT / Mirrored) compatibility support.
 - **Built-in `agy-fast` accelerator (on by default, toggleable anytime)**: Automatically deploys and enables bundled `agy-fast` (batched search, symbol outlines, atomic multi-file edits, concurrent checks, and startup snapshots) with zero extra setup; turn it off anytime in `Settings -> Conversation enhancements -> Built-in agy-fast accelerator` while preserving any custom `*.local.md` rules.
 - **One-click in-app updates**: Check for updates, read the release notes, and auto-update from `Settings -> Updates` (falling back to the Releases Atom feed when the GitHub API rate-limits); packages are SHA-256 verified and roll back automatically if startup fails.
 
@@ -112,6 +112,7 @@ Six modules are installed by default. The two optional modules are Themes and St
 ### Optional modules (not installed by default)
 
 - **Themes: curated palettes &amp; custom HD wallpaper**: Four light/dark adaptive themes (`Aurora Glass`, `Vesper Gold`, `Kanagawa Wave`, `Everforest Mist`) with ambient horizon lighting, frosted message bubbles, recessed code blocks, and a glowing composer, plus local HD image upload (PNG / JPG / WebP) with automatic palette extraction, visibility, and backdrop blur sliders (see [docs/PRISM_COMPATIBILITY.md](docs/PRISM_COMPATIBILITY.md)).
+- **Live Burn Meter**: Live rolling numbers on the three Overview cards (requests, total tokens, cost). Values tick with streaming estimates while a reply is generating, cost shows 3 to 5 extra decimal places, and each request is settled against its real usage when it ends. Background chats and subagents on the same computer are counted within a second (SSH remote windows keep the existing polling). Settlements play particle and COMBO effects; when the OS asks for reduced motion or Eco styles are on, effects pause and Settings explains why, with a one-click way to turn Eco styles off (PR #137, #138, thanks @ZhuAndiliba).
 - **Standalone Proxy (No-TUN)**: Antigravity 2.39+ already reads the macOS/Windows system proxy automatically. Install on demand only for a per-app HTTP/SOCKS5 proxy without enabling the system proxy, Linux/older versions, connectivity testing, or optional `GODEBUG=http2client=0` to ease idle EOF disconnects.
 
 ---
@@ -188,6 +189,15 @@ Every setting applies live in **Antigravity Max -> Settings** and saves automati
 ---
 
 ## Changelog
+
+### v1.5.1
+
+- **Support for the latest Antigravity 2.40.0** 2.40 serves the local window from `http://127.0.0.1` instead of `https://127.0.0.1`, so v1.5.0 could not find the window and failed to start (#140). Max now recognizes both http and https local windows, and native component loading plus the Omni built-in preview (video, audio, HTML, PDF) origin checks follow suit. Checked against the official 2.39.0 and 2.40.0 builds: the `/main.js` unwrap and all 4 in-memory patches apply, native component bindings resolve the same as on 2.39, and none of the 102 native UI test IDs Max relies on were removed in 2.40.
+- **New optional Live Burn Meter module** The three Overview cards roll tokens, cost and requests in real time with streaming estimates, per-request settlement, sub-second background chat and subagent sync, plus settlement particles and COMBO streaks that pause under reduced motion or Eco styles (PR #137, #138, thanks @ZhuAndiliba). Not installed by default; add it from **Antigravity Max -> Modules**.
+- **More accurate stats, exports and search** After an in-place edit or rollback, session stats, Markdown export, session restore and full-text search keep only the current branch instead of mixing in abandoned replies (adapted from agy-powertools #561), and out-of-order results from parallel tool calls are kept. Gemini 4 Neon falls back to a 512K context window when the client does not report one, and the auto-compaction target gains a 512K option. SSH remotes prefer a Node with `node:sqlite` (including the remote Antigravity server's bundled Node) and the Session statistics panel asks for Node.js 22.13+ when none is found (adapted from agy-powertools #539).
+- **Steadier startup and updates** The cold-start reopen window widens from 12 to 30 seconds and the macOS sidecar now finds its Antigravity host process (PR #138). Install and update locks are published atomically, refuse symlinks, expire after a timeout and recover from crashes, so an interrupted run no longer blocks the next update (adapted from agy-powertools #475).
+
+[Full v1.5.1 release notes](docs/releases/v1.5.1.md#english)
 
 ### v1.5.0
 

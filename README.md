@@ -2,7 +2,7 @@
   <img src="assets/logo.svg" width="72" height="72" alt="Antigravity Max Logo" />
   <h1>Antigravity Max (<code>agy-max</code>)</h1>
   <p><strong>Antigravity 2.0 满血原生全能工作台增强插件（已全面适配最新版 Antigravity 2.35.1+）</strong></p>
-  <p>按需模块化（1 核心 + 8 模块，装你要的） / 默认内置 <code>agy-fast</code> 加速引擎（可随时关闭） / 原生辅助侧栏文件结构 / 类 Codex 全套工作流与 PowerSlider / 双环额度与 53 周看板 / 多语言汉化 / 可选：高定与自定义壁纸主题和免 TUN 代理</p>
+  <p>按需模块化（1 核心 + 9 模块，装你要的） / 默认内置 <code>agy-fast</code> 加速引擎（可随时关闭） / 原生辅助侧栏文件结构 / 类 Codex 全套工作流与 PowerSlider / 双环额度与 53 周看板 / 多语言汉化 / 可选：高定与自定义壁纸主题和免 TUN 代理</p>
   <!-- plugin-badges:start -->
   <p>
     <a href="https://github.com/wangbingnan136/agy-max/releases"><img src="https://img.shields.io/github/v/release/wangbingnan136/agy-max?label=Release&color=4f46e5" height="20" alt="Release" /></a>
@@ -28,7 +28,7 @@
   </p>
 </div>
 
-v1.5.0 彻底消除了 Antigravity 2.39+ 启动后的二次整页重载（覆盖各平台插件重开与 Windows 快捷方式双击冷启动，固定任务栏也不会产生双图标），新增 SSH 远端 Max 免重启单独热更新与远端看板 `ifStamp` + `gzip` 缓存加速，消除内存清理的自增开销，并补上概览热力图即时悬浮读数与诊断页 MCP 单服务精准重启。[完整 v1.5.0 发布说明](docs/releases/v1.5.0.md#中文)
+v1.5.1 适配 Antigravity 最新版 **2.40.0**：2.40 把本机窗口从 https 换成了 http，1.5.0 因此认不出窗口、插件无法启动（#140），本版已修复，并用 2.39.0 与 2.40.0 官方安装包逐项核对原生组件与界面钩子；同时新增可选模块「更牛逼的消耗量」（感谢 @ZhuAndiliba），修复 2.40 上 Omni 内置预览被拦截，编辑或回滚后的统计、导出与搜索只保留当前分支，并加固冷启动重开与安装、更新锁。[完整 v1.5.1 发布说明](docs/releases/v1.5.1.md#中文)
 
 Colab SSH 主机：把 Colab 当作临时 GPU 主机，使用 Google Drive 保存工作目录、检查点与结果，默认手动关机。[使用说明与换机恢复](docs/colab-workspace.md)。
 
@@ -92,8 +92,8 @@ Colab SSH 主机：把 Colab 当作临时 GPU 主机，使用 Google Drive 保�
 
 ### 通用底座
 
-- **按需模块化（1 个核心 + 8 个模块）**：所有模块共用一个轻量核心和一条调试连接。安装时优先从 GitHub Release 下载并做 SHA-256 校验，断网时自动改用安装包里自带的离线副本；卸载时可选保留配置（下次装回自动恢复）或彻底清除，彻底清除会一并删掉系统钥匙串里该模块保存的SSH 密码与 AI 供应商密钥。从 v1.4.x 升级会自动保留你正在用的可选模块。开发者把独立子包放到 `~/.gemini/config/plugins/agy-<模块名>` 即可优先以本地开发模式挂载。
-- **全面适配最新版 Antigravity（`2.35.1+`）**：深度适配最新客户端的侧栏项目置顶、路由加载时序与右侧原生辅助侧栏（`sidePanelV2`）架构，消除新版客户端冷启动白屏与组件挂载异常；带 Windows + WSL2（NAT / Mirrored）兼容代码。
+- **按需模块化（1 个核心 + 9 个模块）**：所有模块共用一个轻量核心和一条调试连接。安装时优先从 GitHub Release 下载并做 SHA-256 校验，断网时自动改用安装包里自带的离线副本；卸载时可选保留配置（下次装回自动恢复）或彻底清除，彻底清除会一并删掉系统钥匙串里该模块保存的SSH 密码与 AI 供应商密钥。从 v1.4.x 升级会自动保留你正在用的可选模块。开发者把独立子包放到 `~/.gemini/config/plugins/agy-<模块名>` 即可优先以本地开发模式挂载。
+- **全面适配最新版 Antigravity（`2.35.1+`，已适配最新 `2.40.0`）**：深度适配最新客户端的侧栏项目置顶、路由加载时序与右侧原生辅助侧栏（`sidePanelV2`）架构，消除新版客户端冷启动白屏与组件挂载异常；带 Windows + WSL2（NAT / Mirrored）兼容代码。
 - **默认内置 `agy-fast` 极速引擎（可随时关闭）**：无需单独安装，装好 `Antigravity Max` 即自动部署并启用内置 `agy-fast`（提供并发批量搜索、符号大纲、多文件原子修改与启动快照）；不想使用时可在「设置 -> 会话增强 -> 内置 agy-fast 加速引擎」一键关闭，保留用户自定义 `*.local.md` 规则不丢失。
 - **应用内一键更新**：「设置 -> 版本更新」里检查更新、阅读发布说明并一键自动更新（GitHub API 限流时自动回退 Release Atom 源），安装包经 SHA-256 校验，启动失败自动回滚旧版。
 
@@ -112,6 +112,7 @@ Colab SSH 主机：把 Colab 当作临时 GPU 主机，使用 Google Drive 保�
 ### 可选模块（默认不安装）
 
 - **主题：高定主题与自定义高清壁纸**：内置极光琉璃、黑金暮影、神奈川浪、苍松雾林 4 套深浅双模高定主题（含顶栏双色漫射天光、磨砂提问气泡、内凹代码块与微光悬浮输入框），并支持本地上传高清图片（PNG / JPG / WebP）离线保存、自动吸取画面光影主色，以及自由调节壁纸显影度与背景柔焦度（详见 [docs/PRISM_COMPATIBILITY.md](docs/PRISM_COMPATIBILITY.md)）。
+- **更牛逼的消耗量**：在「概览」页的请求数、累计 Token、费用 3 张卡片上实时滚动数字：流式生成时按估算跳动、费用显示到小数点后第 3～5 位，请求结束后按单笔实际用量校准；同一台电脑上的后台会话和子智能体亚秒入账（SSH 远端窗口沿用原有轮询）。结算时有粒子与 COMBO 连击动效；系统开启「减少动态效果」或省电样式时自动暂停动效，并在设置里提示和提供一键关闭省电样式（PR #137、#138，感谢 @ZhuAndiliba）。
 - **免 TUN 独立代理**：Antigravity 2.39+ 在 macOS/Windows 已自动读取系统代理；仅在不想开系统代理、使用 Linux/旧版，或需要连通性测试与 `GODEBUG=http2client=0` 缓解空闲 EOF 断连时按需安装，单独为 Antigravity 注入 HTTP/SOCKS5 代理。
 
 ---
@@ -188,6 +189,15 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
 ---
 
 ## 更新日志
+
+### v1.5.1
+
+- **适配 Antigravity 最新版 2.40.0** 2.40 把本机窗口从 `https://127.0.0.1` 换成了 `http://127.0.0.1`，1.5.0 认不出窗口、插件无法启动（#140）。本版同时识别 http 与 https 本机窗口，读取原生组件和 Omni 内置预览（视频、音频、HTML、PDF）的来源校验也一并适配；已用 2.39.0 与 2.40.0 官方安装包逐项对比：`/main.js` 解包与 4 处内存补丁全部命中，原生组件绑定结果与 2.39 一致，插件用到的 102 个原生界面标识在 2.40 中一个没少。
+- **新增可选模块「更牛逼的消耗量」** 「概览」3 张核心卡片实时滚动 Token、费用与请求数，流式估算、单笔精确结算、后台会话与子智能体亚秒入账，附结算粒子与 COMBO 连击动效，遇到减少动态效果或省电样式自动暂停并提示（PR #137、#138，感谢 @ZhuAndiliba）。默认不安装，在 **Antigravity Max -> 功能模块** 页按需安装。
+- **统计、导出与搜索更准** 原位编辑或回滚后，会话统计、Markdown 导出、会话恢复和全文搜索只保留当前分支，不再混入被放弃的旧回复（借鉴 agy-powertools #561），并行工具调用乱序写入的结果不会被误删；Gemini 4 Neon 在客户端未上报窗口大小时按 512K 计算上下文占用，「自动压缩触发上限」新增 512K 档；SSH 远端会优先找带 `node:sqlite` 的 Node（含远端 Antigravity 自带的 Node），找不到时在「会话统计」里提示安装 Node.js 22.13+（借鉴 agy-powertools #539）。
+- **启动与更新更稳** 冷启动无感重开的检测窗口从 12 秒放宽到 30 秒，并修复 macOS 上侧车找不到 Antigravity 宿主进程导致不重开的问题（PR #138）；安装与更新锁改为原子发布、拒绝符号链接、超时自动过期并能从崩溃中恢复，异常退出后不再卡住下一次更新（借鉴 agy-powertools #475）。
+
+[完整 v1.5.1 发布说明](docs/releases/v1.5.1.md#中文)
 
 ### v1.5.0
 
