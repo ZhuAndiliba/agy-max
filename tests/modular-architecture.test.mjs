@@ -42,7 +42,7 @@ test('fresh install pre-installs only the 4 core modules and excludes optional m
     });
 
     assert.deepEqual(registry.activeIds(), DEFAULT_MODULE_IDS);
-    for (const optId of ['optics', 'live-burn', 'pet-bot', 'proxy']) {
+    for (const optId of ['optics', 'live-burn', 'pet-bot', 'mobile-link', 'proxy']) {
       assert.equal(registry.isActive(optId), false);
       assert.equal(existsSync(join(s.dataDir, 'modules', optId)), false);
     }
@@ -55,6 +55,7 @@ test('fresh install pre-installs only the 4 core modules and excludes optional m
     assert.equal(leanSrc.includes('function createOptics'), false);
     assert.equal(leanSrc.includes('client script live-burn.js failed'), false);
     assert.equal(leanSrc.includes('client script pet-bot.js failed'), false);
+    assert.equal(leanSrc.includes('client script mobile-link.js failed'), false);
     assert.equal(leanSrc.includes('globalThis.__agyCreateSshProjects ='), true);
     assert.equal(leanSrc.includes('function installSshCommandPaste'), true);
     assert.equal(leanSrc.includes('__agyInlineImages'), true);
@@ -412,7 +413,7 @@ test('all unpacked module bundles load service.mjs cleanly outside repo tree wit
       defaultSettings: DEFAULT_SETTINGS,
       version: PKG_VERSION
     });
-    for (const optId of ['optics', 'live-burn', 'pet-bot', 'proxy']) {
+    for (const optId of ['optics', 'live-burn', 'pet-bot', 'mobile-link', 'proxy']) {
       await registry.installModule(optId, { preferSeed: true });
     }
     const bus = createHookBus();
@@ -731,13 +732,14 @@ test('coreRange is enforced at install and load time', async () => {
     await assert.rejects(() => v1410Core.installModule('memory-guard', { preferSeed: true }), /核心版本 >=1\.5\.0/);
     await makeRegistry(s, { version: '1.5.0' }).installModule('memory-guard', { preferSeed: true });
 
-    // live-burn and pet-bot require 1.5.1+ core catalog entries, settings keys and Overview/Settings slots.
+    // live-burn, pet-bot and mobile-link require 1.5.1+ core catalog entries, settings keys and Overview/Settings slots.
     const v150Core = makeRegistry(s, { version: '1.5.0' });
-    for (const id of ['live-burn', 'pet-bot']) {
+    for (const id of ['live-burn', 'pet-bot', 'mobile-link']) {
       await assert.rejects(() => v150Core.installModule(id, { preferSeed: true }), /核心版本 >=1\.5\.1/);
     }
     await makeRegistry(s, { version: '1.5.1' }).installModule('live-burn', { preferSeed: true });
     await makeRegistry(s, { version: '1.5.1' }).installModule('pet-bot', { preferSeed: true });
+    await makeRegistry(s, { version: '1.5.1' }).installModule('mobile-link', { preferSeed: true });
   } finally {
     s.clean();
   }

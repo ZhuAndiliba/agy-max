@@ -166,6 +166,26 @@ export const MODULE_CATALOG = Object.freeze([
     dataFiles: Object.freeze(['pet-bridge.json', 'pet-state.json', 'pet-workspace'])
   }),
   Object.freeze({
+    id: 'mobile-link',
+    order: 59,
+    defaultInstalled: false,
+    category: 'optional-pack',
+    displayName: Object.freeze({ 'zh-CN': '手机连接', 'zh-TW': '手機連線', en: 'Mobile Link' }),
+    description: Object.freeze({
+      'zh-CN': '通过 BaoCode 手机 App 扫码或局域网发现配对，随时在手机端查看与操控本机及 SSH 项目对话。',
+      'zh-TW': '透過 BaoCode 手機 App 掃碼或區域網路發現配對，隨時在手機端檢視與操控本機及 SSH 專案對話。',
+      en: 'Pair with the BaoCode mobile app via QR code or LAN discovery to view and control local and SSH project sessions from your phone.'
+    }),
+    settingsKeys: Object.freeze([
+      'mobileLinkEnabled', 'mobileLinkRelayMode', 'mobileLinkDirectPort',
+      'mobileLinkRelays', 'mobileLinkPublicAddress', 'mobileLinkDiscoverable',
+      'mobileLinkDeviceName'
+    ]),
+    clientHelpers: Object.freeze([]),
+    clientScripts: Object.freeze(['mobile-link.js']),
+    dataFiles: Object.freeze(['mobile-link.json', 'mobile-uploads', 'mobile-downloads-tmp'])
+  }),
+  Object.freeze({
     id: 'proxy',
     order: 70,
     defaultInstalled: false,

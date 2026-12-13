@@ -94,6 +94,16 @@ function directoryByteSize(dir) {
   return total;
 }
 
+function hasNonEmptyDir(dir) {
+  try {
+    const st = lstatSync(dir, { throwIfNoEntry: false });
+    if (!st || st.isSymbolicLink() || !st.isDirectory()) return false;
+    return readdirSync(dir).length > 0;
+  } catch {
+    return false;
+  }
+}
+
 function hasNonEmptyArrayInJson(filePath, key) {
   const data = readJsonSafe(filePath, null);
   if (!data || typeof data !== 'object') return false;
@@ -512,6 +522,12 @@ export function createModuleRegistry({
     if (id === 'accounts' && hasNonEmptyArrayInJson(join(resolvedDataDir, 'accounts.json'), 'accounts')) return true;
     if (id === 'chat-flow' && hasNonEmptyArrayInJson(join(resolvedDataDir, 'ai-providers.json'), 'providers')) return true;
     if (id === 'ssh-remote' && hasSavedSshProjects()) return true;
+    if (id === 'mobile-link') {
+      return existsSync(join(resolvedDataDir, 'mobile-link.json'))
+        || hasNonEmptyDir(join(resolvedDataDir, 'mobile-uploads'))
+        || hasNonEmptyDir(join(resolvedDataDir, 'mobile-downloads-tmp'))
+        || hasNonEmptyDir(modDataDir);
+    }
     return false;
   }
 
