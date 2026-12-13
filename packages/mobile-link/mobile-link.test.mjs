@@ -4606,16 +4606,21 @@ describe('mobile-link #82 release-readiness & Route-1 zero-npm suite', () => {
       'ftp://relay.example.com',
       '',
     ];
-    for (const raw of relayVectors) {
-      const a = modSettings.parseRelayUrl(raw);
-      const normCore = coreSettings.normalizeSettings({ mobileLinkRelays: [raw] }).mobileLinkRelays;
-      const b = a === null
-        ? (normCore.length === 1 && normCore[0] === coreSettings.MOBILE_LINK_DEFAULT_RELAYS[0] ? null : normCore[0])
-        : normCore[0];
-      const cRes = uiNormalizeRelayUrl(raw);
-      const c = cRes?.ok ? cRes.url : null;
-      assert.equal(b, a, `lib/settings.mjs mismatch on ${JSON.stringify(raw)}: ${b} vs ${a}`);
-      assert.equal(c, a, `mobile-link.js mismatch on ${JSON.stringify(raw)}: ${c} vs ${a}`);
+    const unregRelaySettings = coreSettings.registerPluginSettings(modSettings.PLUGIN_SETTINGS);
+    try {
+      for (const raw of relayVectors) {
+        const a = modSettings.parseRelayUrl(raw);
+        const normCore = coreSettings.normalizeSettings({ mobileLinkRelays: [raw] }).mobileLinkRelays;
+        const b = a === null
+          ? (normCore.length === 1 && normCore[0] === modSettings.MOBILE_LINK_META.defaultRelays[0] ? null : normCore[0])
+          : normCore[0];
+        const cRes = uiNormalizeRelayUrl(raw);
+        const c = cRes?.ok ? cRes.url : null;
+        assert.equal(b, a, `lib/settings.mjs (PLUGIN_SETTINGS) mismatch on ${JSON.stringify(raw)}: ${b} vs ${a}`);
+        assert.equal(c, a, `mobile-link.js mismatch on ${JSON.stringify(raw)}: ${c} vs ${a}`);
+      }
+    } finally {
+      unregRelaySettings();
     }
     assert.equal(modSettings.parseRelayUrl('https://relay.example.com/v1'), null);
     assert.equal(modSettings.parseRelayUrl('http://127.0.0.1:3340'), 'http://127.0.0.1:3340');
