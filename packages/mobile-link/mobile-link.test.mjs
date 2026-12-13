@@ -2418,28 +2418,40 @@ describe('mobile-link Phase 2 session-bridge.mjs enhancements', () => {
 // 7. 插件生命周期验收（optional-pack 安装/启用/停用/卸载 + seed 解压独立加载）
 // ---------------------------------------------------------------------------
 describe('mobile-link optional-pack plugin lifecycle', () => {
-  it('installs from seed into isolated dataDir, registers/unloads cleanly, and removes dataFiles on uninstall', async () => {
+  it('installs from signed v1.5.3 bundle, registers PLUGIN_SETTINGS & controller, and removes dataFiles on uninstall', async () => {
     const { ALL_MODULE_IDS, OPTIONAL_MODULE_IDS, MODULE_BY_ID } = await import(pathToFileURL(join(REPO_ROOT, 'packages/core/catalog.mjs')).href);
     const { createHookBus } = await import(pathToFileURL(join(REPO_ROOT, 'packages/core/hook-bus.mjs')).href);
     const { createModuleRegistry } = await import(pathToFileURL(join(REPO_ROOT, 'packages/core/module-registry.mjs')).href);
-    const { moduleSeedName } = await import(pathToFileURL(join(REPO_ROOT, 'packages/core/module-bundle.mjs')).href);
-    const { createSettingsStore, DEFAULT_SETTINGS } = await import(pathToFileURL(join(REPO_ROOT, 'lib/settings.mjs')).href);
+    const { collectModuleBundle } = await import(pathToFileURL(join(REPO_ROOT, 'packages/core/module-bundle.mjs')).href);
+    const { createSettingsStore, DEFAULT_SETTINGS, registerPluginSettings, currentDefaults } = await import(pathToFileURL(join(REPO_ROOT, 'lib/settings.mjs')).href);
+    const { makeSigner, pluginBundle, release, fakeGithub } = await import(pathToFileURL(join(REPO_ROOT, 'tests/helpers/plugin-fixtures.mjs')).href);
     const pkgVersion = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8')).version;
 
-    // 1. Catalog & seed verification
+    // 1. Catalog & API 3 manifest verification
     assert.equal(ALL_MODULE_IDS.includes('mobile-link'), true);
     assert.equal(OPTIONAL_MODULE_IDS.includes('mobile-link'), true);
     const meta = MODULE_BY_ID.get('mobile-link');
     assert.equal(meta.defaultInstalled, false);
     assert.equal(meta.category, 'optional-pack');
-    assert.deepEqual(meta.dataFiles, ['mobile-link.json', 'mobile-uploads', 'mobile-downloads-tmp']);
-    const seedPath = join(REPO_ROOT, 'vendor', 'seeds', moduleSeedName('mobile-link'));
-    assert.equal(existsSync(seedPath), true, `Expected built seed at ${seedPath}`);
+    assert.deepEqual(meta.settingsKeys, []);
 
-    // 2. Sandbox lifecycle: initially NOT installed -> install -> load unpacked service.mjs -> enable -> disable -> unload -> uninstall with removeData
+    const manifest = JSON.parse(readFileSync(join(PKG_DIR, 'module.json'), 'utf8'));
+    assert.equal(manifest.coreApi, 3);
+    assert.deepEqual(manifest.dataFiles, ['mobile-link.json', 'mobile-uploads', 'mobile-downloads-tmp']);
+
+    // Build a signed v1.5.3 plugin release from current packages/mobile-link sources
+    const collected = collectModuleBundle(PKG_DIR, pkgVersion, { repoRoot: REPO_ROOT });
+    const fileMap = Object.fromEntries(collected.files.map((f) => [f.path, Buffer.from(f.data, 'base64')]));
+    const signer = makeSigner();
+    const bytes = pluginBundle(signer, 'mobile-link', pkgVersion, fileMap, { coreApi: 3 });
+    const rel = release(signer, [{ id: 'mobile-link', version: pkgVersion, bytes, coreApi: 3 }], { coreApi: 3 });
+    const gh = fakeGithub({ release: rel });
+
+    // 2. Sandbox lifecycle: install -> register PLUGIN_SETTINGS -> load unpacked service.mjs -> enable -> disable -> unload -> uninstall with purgeData
     const sandboxDir = mkdtempSync(join(tmpdir(), 'mobile-link-plugin-'));
     const homeDir = join(sandboxDir, 'home');
     const dataDir = join(sandboxDir, 'data');
+    let unregisterPluginSettings = null;
     try {
       const settingsStore = createSettingsStore(dataDir);
       const registry = createModuleRegistry({
@@ -2449,26 +2461,53 @@ describe('mobile-link optional-pack plugin lifecycle', () => {
         settingsStore,
         defaultSettings: DEFAULT_SETTINGS,
         version: pkgVersion,
+        pluginsUrl: 'https://github.com/test/agy-max-plugins',
+        fetcher: gh.fetcher,
+        trustedKeys: signer.keys,
       });
 
       assert.equal(registry.activeIds().includes('mobile-link'), false, 'Optional plugin must not be active before install');
 
-      // Install from seed
-      await registry.installModule('mobile-link', { preferSeed: true });
+      await registry.installModule('mobile-link');
       const modDir = registry.moduleDir('mobile-link');
       assert.ok(modDir && modDir.startsWith(dataDir), `Expected unpacked plugin under dataDir, got ${modDir}`);
-      assert.equal(existsSync(join(modDir, 'file-bridge.mjs')), true, 'Unpacked seed must include Phase 2 file-bridge.mjs');
-      assert.equal(existsSync(join(modDir, 'extensions-bridge.mjs')), true, 'Unpacked seed must include Phase 3 extensions-bridge.mjs');
-      assert.equal(existsSync(join(modDir, 'iroh-worker.mjs')), true, 'Unpacked seed must include iroh-worker.mjs');
+      assert.equal(existsSync(join(modDir, 'file-bridge.mjs')), true, 'Unpacked bundle must include Phase 2 file-bridge.mjs');
+      assert.equal(existsSync(join(modDir, 'extensions-bridge.mjs')), true, 'Unpacked bundle must include Phase 3 extensions-bridge.mjs');
+      assert.equal(existsSync(join(modDir, 'iroh-worker.mjs')), true, 'Unpacked bundle must include iroh-worker.mjs');
 
-      // Load unpacked service.mjs completely outside repo tree and verify @number0/iroh resolves via pluginRoot
+      // Verify API 3 PLUGIN_SETTINGS dynamically registers into core settings defaults
+      const schemaMod = await import(pathToFileURL(join(modDir, 'settings.mjs')).href);
+      assert.ok(schemaMod.PLUGIN_SETTINGS?.defaults, 'settings.mjs must export PLUGIN_SETTINGS');
+      unregisterPluginSettings = registerPluginSettings(schemaMod.PLUGIN_SETTINGS);
+      assert.equal(currentDefaults().mobileLinkDirectPort, 47200);
+      assert.equal(currentDefaults().mobileLinkEnabled, false);
+
+      // Load unpacked service.mjs with Cordis scope & DI transport so test runs offline in clean CI
       const svcMod = await import(pathToFileURL(join(modDir, 'service.mjs')).href);
       const bus = createHookBus();
+      const scope = bus.scope('mobile-link');
       const port = 47810 + Math.floor(Math.random() * 150);
-      await svcMod.registerModule(bus, {
+      await svcMod.registerModule(scope, {
         pluginRoot: REPO_ROOT,
         dataDir,
         settings: settingsStore,
+      }, {
+        transportFactory: () => ({
+          start: async () => ({
+            status: 'online', error: '', errorCode: '', id: GOLDEN.desktopPubHex, publicKey: GOLDEN.desktopPubB64Url,
+            port, boundSockets: [`0.0.0.0:${port}`], addrs: [`127.0.0.1:${port}`], lanAddrs: [`127.0.0.1:${port}`],
+            publicAddrs: [], relays: [], activeRelays: [], homeRelays: [], relayMode: 'direct', direct: true, online: true, lanDiscoverySupported: false,
+          }),
+          stop: async () => {},
+          getInfo: () => ({
+            status: 'online', error: '', errorCode: '', id: GOLDEN.desktopPubHex, publicKey: GOLDEN.desktopPubB64Url,
+            port, boundSockets: [`0.0.0.0:${port}`], addrs: [`127.0.0.1:${port}`], lanAddrs: [`127.0.0.1:${port}`],
+            publicAddrs: [], relays: [], activeRelays: [], homeRelays: [], relayMode: 'direct', direct: true, online: true, lanDiscoverySupported: false,
+          }),
+          onChange: () => () => {},
+          onConnection: () => () => {},
+          setPairingActive: () => {},
+        }),
       });
 
       assert.equal(bus.canHandleRpc('mobileLink.getState'), true);
@@ -2477,7 +2516,6 @@ describe('mobile-link optional-pack plugin lifecycle', () => {
       assert.equal(offState.enabled, false);
       assert.equal(offState.status, 'off');
 
-      // Enable & generate pairing QR from unpacked seed module (verifies pluginRoot fallback for @number0/iroh!)
       await bus.dispatchRpc('mobileLink.setConfig', {
         method: 'mobileLink.setConfig',
         mobileLinkDirectPort: port,
@@ -2501,6 +2539,7 @@ describe('mobile-link optional-pack plugin lifecycle', () => {
       assert.equal(registry.activeIds().includes('mobile-link'), false);
       assert.equal(existsSync(join(dataDir, 'mobile-link.json')), false, 'Uninstall with purgeData must clean mobile-link.json');
     } finally {
+      unregisterPluginSettings?.();
       rmSync(sandboxDir, { recursive: true, force: true });
     }
   });
@@ -2661,26 +2700,32 @@ describe('mobile-link mobile-link.js QR SVG & UI', () => {
 // 8. 用户反馈 6 项专项回归测试（权限/附件去重/蜂群折叠/项目归属/桌面分组/47200 端口）
 // ---------------------------------------------------------------------------
 describe('mobile-link user-feedback 6-issue regression suite', () => {
-  it('[Issue 6] uses default UDP directPort 47200 across all production sources and rebuilt module seed', async () => {
-    const { DEFAULT_SETTINGS } = await import(pathToFileURL(join(REPO_ROOT, 'lib/settings.mjs')).href);
-    const { MOBILE_LINK_DEFAULTS } = await import('./settings.mjs');
-    const { decodeModuleBundle, moduleSeedName } = await import(pathToFileURL(join(REPO_ROOT, 'packages/core/module-bundle.mjs')).href);
+  it('[Issue 6] uses default UDP directPort 47200 across PLUGIN_SETTINGS, UI, and all collected plugin files', async () => {
+    const { registerPluginSettings, currentDefaults } = await import(pathToFileURL(join(REPO_ROOT, 'lib/settings.mjs')).href);
+    const { MOBILE_LINK_DEFAULTS, PLUGIN_SETTINGS } = await import('./settings.mjs');
+    const { collectModuleBundle } = await import(pathToFileURL(join(REPO_ROOT, 'packages/core/module-bundle.mjs')).href);
+    const pkgVersion = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8')).version;
 
-    assert.equal(DEFAULT_SETTINGS.mobileLinkDirectPort, 47200);
     assert.equal(MOBILE_LINK_DEFAULTS.mobileLinkDirectPort, 47200);
+    assert.equal(PLUGIN_SETTINGS.defaults.mobileLinkDirectPort, 47200);
+    const unreg = registerPluginSettings(PLUGIN_SETTINGS);
+    try {
+      assert.equal(currentDefaults().mobileLinkDirectPort, 47200);
+    } finally {
+      unreg();
+    }
 
     const uiCode = readFileSync(join(PKG_DIR, 'mobile-link.js'), 'utf8');
     assert.match(uiCode, /DEFAULT_DIRECT_PORT\s*=\s*47200/);
     assert.match(uiCode, /home\.example\.com:47200/);
     assert.equal(uiCode.includes('47100'), false, 'mobile-link.js must not reference 47100');
 
-    const seedPath = join(REPO_ROOT, 'vendor', 'seeds', moduleSeedName('mobile-link'));
-    const bundle = decodeModuleBundle(readFileSync(seedPath), { expectedId: 'mobile-link' });
-    assert.ok(bundle.files.length >= 10, `Expected >=10 bundled files, got ${bundle.files.length}`);
+    const bundle = collectModuleBundle(PKG_DIR, pkgVersion, { repoRoot: REPO_ROOT });
+    assert.ok(bundle.files.length >= 11, `Expected >=11 bundled files, got ${bundle.files.length}`);
     for (const file of bundle.files) {
       const content = Buffer.from(file.data, 'base64').toString('utf8');
-      assert.equal(content.includes('47100'), false, `Bundled seed file ${file.path} still references 47100`);
-      assert.equal(content.includes('\u00b7'), false, `Bundled seed file ${file.path} contains U+00B7`);
+      assert.equal(content.includes('47100'), false, `Bundled plugin file ${file.path} still references 47100`);
+      assert.equal(content.includes('\u00b7'), false, `Bundled plugin file ${file.path} contains U+00B7`);
     }
   });
 
@@ -4088,19 +4133,18 @@ describe('mobile-link swarm & subagent AgentItem cards + main session idle coexi
     }
   });
 
-  it('rebuilt mobile-link seed bundle contains latest subagent card support with zero prohibited markers', async () => {
-    const { decodeModuleBundle, moduleSeedName } = await import(pathToFileURL(join(REPO_ROOT, 'packages/core/module-bundle.mjs')).href);
-    const seedPath = join(REPO_ROOT, 'vendor', 'seeds', moduleSeedName('mobile-link'));
-    assert.equal(existsSync(seedPath), true);
-    const bundle = decodeModuleBundle(readFileSync(seedPath), { expectedId: 'mobile-link' });
+  it('collected mobile-link API 3 bundle contains latest subagent card support with zero prohibited markers', async () => {
+    const { collectModuleBundle } = await import(pathToFileURL(join(REPO_ROOT, 'packages/core/module-bundle.mjs')).href);
+    const pkgVersion = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8')).version;
+    const bundle = collectModuleBundle(PKG_DIR, pkgVersion, { repoRoot: REPO_ROOT });
     const bridgeEntry = bundle.files.find((f) => f.path === 'session-bridge.mjs');
-    assert.ok(bridgeEntry, 'seed bundle must contain session-bridge.mjs');
+    assert.ok(bridgeEntry, 'plugin bundle must contain session-bridge.mjs');
     const bridgeFile = Buffer.from(bridgeEntry.data, 'base64').toString('utf8');
     assert.match(bridgeFile, /export function buildAgentItemFromSubagent/);
     assert.match(bridgeFile, /mobileReadSubagents/);
     assert.match(bridgeFile, /hoistToTailIds/);
-    assert.equal(bridgeFile.includes('\u00b7'), false, 'seed session-bridge.mjs must contain zero U+00B7');
-    assert.equal(bridgeFile.includes('47100'), false, 'seed session-bridge.mjs must not reference legacy 47100');
+    assert.equal(bridgeFile.includes('\u00b7'), false, 'session-bridge.mjs must contain zero U+00B7');
+    assert.equal(bridgeFile.includes('47100'), false, 'session-bridge.mjs must not reference legacy 47100');
   });
 });
 
@@ -4277,10 +4321,12 @@ describe('mobile-link #82 release-readiness & Route-1 zero-npm suite', () => {
     }
   });
 
-  it('[P0-1, P0-2] registerModule starts non-blocking, exposes installing + pairingPending, and survives seed upgrade without losing runtimeDir', async () => {
+  it('[P0-1, P0-2] registerModule starts non-blocking, exposes installing + pairingPending, and survives plugin version upgrade without losing runtimeDir', async () => {
     const svc = await import('./service.mjs');
     const { createModuleRegistry } = await import(pathToFileURL(join(REPO_ROOT, 'packages/core/module-registry.mjs')).href);
+    const { collectModuleBundle } = await import(pathToFileURL(join(REPO_ROOT, 'packages/core/module-bundle.mjs')).href);
     const { createSettingsStore, DEFAULT_SETTINGS } = await import(pathToFileURL(join(REPO_ROOT, 'lib/settings.mjs')).href);
+    const { makeSigner, pluginBundle, release, fakeGithub } = await import(pathToFileURL(join(REPO_ROOT, 'tests/helpers/plugin-fixtures.mjs')).href);
     const pkgVersion = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8')).version;
 
     const dir = mkdtempSync(join(tmpdir(), 'mobile-link-nonblock-'));
@@ -4288,22 +4334,30 @@ describe('mobile-link #82 release-readiness & Route-1 zero-npm suite', () => {
     const dataDir = join(dir, 'data');
     mkdirSync(dataDir, { recursive: true });
     try {
-      // 1. Seed upgrade preserves module_data/mobile-link/runtime
+      // 1. Plugin version upgrade preserves module_data/mobile-link/runtime
+      const collected = collectModuleBundle(PKG_DIR, pkgVersion, { repoRoot: REPO_ROOT });
+      const fileMap = Object.fromEntries(collected.files.map((f) => [f.path, Buffer.from(f.data, 'base64')]));
+      const signer = makeSigner();
+      const v1Bytes = pluginBundle(signer, 'mobile-link', pkgVersion, fileMap, { coreApi: 3 });
+      const v2Version = '9.9.9';
+      const v2Manifest = { ...JSON.parse(fileMap['module.json'].toString('utf8')), version: v2Version };
+      const v2Bytes = pluginBundle(signer, 'mobile-link', v2Version, { ...fileMap, 'module.json': JSON.stringify(v2Manifest) }, { coreApi: 3 });
+      const ghState = { release: release(signer, [{ id: 'mobile-link', version: pkgVersion, bytes: v1Bytes, coreApi: 3 }], { coreApi: 3 }) };
+      const gh = fakeGithub(ghState);
+
       const settingsStore = createSettingsStore(dataDir);
-      const reg = createModuleRegistry({ home: homeDir, pluginRoot: REPO_ROOT, dataDir, settingsStore, defaultSettings: DEFAULT_SETTINGS, version: pkgVersion });
-      await reg.installModule('mobile-link', { preferSeed: true });
+      const reg = createModuleRegistry({
+        home: homeDir, pluginRoot: REPO_ROOT, dataDir, settingsStore, defaultSettings: DEFAULT_SETTINGS, version: pkgVersion,
+        pluginsUrl: 'https://github.com/test/agy-max-plugins', fetcher: gh.fetcher, trustedKeys: signer.keys,
+      });
+      await reg.installModule('mobile-link');
       const runtimeMarker = join(dataDir, 'module_data', 'mobile-link', 'runtime', 'node_modules', '@number0', 'iroh', 'marker.txt');
       mkdirSync(dirname(runtimeMarker), { recursive: true });
       writeFileSync(runtimeMarker, 'keep-across-upgrade');
 
-      const receiptPath = join(dataDir, 'modules', 'mobile-link', '.agy-module-receipt.json');
-      const rec = JSON.parse(readFileSync(receiptPath, 'utf8'));
-      rec.seedSha256 = '0'.repeat(64);
-      writeFileSync(receiptPath, JSON.stringify(rec, null, 2));
-
-      const reg2 = createModuleRegistry({ home: homeDir, pluginRoot: REPO_ROOT, dataDir, settingsStore, defaultSettings: DEFAULT_SETTINGS, version: pkgVersion });
-      reg2.ensureInitialized();
-      assert.equal(existsSync(runtimeMarker), true, 'seed upgrade must NOT wipe module_data/mobile-link/runtime');
+      ghState.release = release(signer, [{ id: 'mobile-link', version: v2Version, bytes: v2Bytes, coreApi: 3 }], { tag: 'plugins-v2', coreApi: 3 });
+      await reg.updateModule('mobile-link');
+      assert.equal(existsSync(runtimeMarker), true, 'plugin upgrade must NOT wipe module_data/mobile-link/runtime');
 
       // 2. Non-blocking startup & async installing + pairingPending
       let releaseInstall;
@@ -4467,7 +4521,9 @@ describe('mobile-link #82 release-readiness & Route-1 zero-npm suite', () => {
   it('[P1-3] tracks hasSavedData across all mobile-link artifacts, cleans stale tmp dir, and purges cleanly with zero leftovers', async () => {
     const fb = await import('./file-bridge.mjs');
     const { createModuleRegistry } = await import(pathToFileURL(join(REPO_ROOT, 'packages/core/module-registry.mjs')).href);
+    const { collectModuleBundle } = await import(pathToFileURL(join(REPO_ROOT, 'packages/core/module-bundle.mjs')).href);
     const { createSettingsStore, DEFAULT_SETTINGS } = await import(pathToFileURL(join(REPO_ROOT, 'lib/settings.mjs')).href);
+    const { makeSigner, pluginBundle, release, fakeGithub } = await import(pathToFileURL(join(REPO_ROOT, 'tests/helpers/plugin-fixtures.mjs')).href);
     const pkgVersion = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8')).version;
 
     const dir = mkdtempSync(join(tmpdir(), 'mobile-link-p1-3-'));
@@ -4475,9 +4531,18 @@ describe('mobile-link #82 release-readiness & Route-1 zero-npm suite', () => {
     const dataDir = join(dir, 'data');
     mkdirSync(dataDir, { recursive: true });
     try {
+      const collected = collectModuleBundle(PKG_DIR, pkgVersion, { repoRoot: REPO_ROOT });
+      const fileMap = Object.fromEntries(collected.files.map((f) => [f.path, Buffer.from(f.data, 'base64')]));
+      const signer = makeSigner();
+      const bytes = pluginBundle(signer, 'mobile-link', pkgVersion, fileMap, { coreApi: 3 });
+      const gh = fakeGithub({ release: release(signer, [{ id: 'mobile-link', version: pkgVersion, bytes, coreApi: 3 }], { coreApi: 3 }) });
+
       const settingsStore = createSettingsStore(dataDir);
-      const reg = createModuleRegistry({ home: homeDir, pluginRoot: REPO_ROOT, dataDir, settingsStore, defaultSettings: DEFAULT_SETTINGS, version: pkgVersion });
-      await reg.installModule('mobile-link', { preferSeed: true });
+      const reg = createModuleRegistry({
+        home: homeDir, pluginRoot: REPO_ROOT, dataDir, settingsStore, defaultSettings: DEFAULT_SETTINGS, version: pkgVersion,
+        pluginsUrl: 'https://github.com/test/agy-max-plugins', fetcher: gh.fetcher, trustedKeys: signer.keys,
+      });
+      await reg.installModule('mobile-link');
 
       // Seed all 4 persistent locations
       writeFileSync(join(dataDir, 'mobile-link.json'), '{"version":1}');
@@ -4664,35 +4729,38 @@ describe('mobile-link #82 release-readiness & Route-1 zero-npm suite', () => {
     }
   });
 
-  it('[UI #82 & Release Hygiene] renders installing/errorCode/mDNS states across 3 locales, removes top-level @number0/iroh, and matches rebuilt seed byte-for-byte', async () => {
+  it('[UI #82 & Release Hygiene] renders installing/errorCode/mDNS states across 3 locales, registers API 3 controller, removes top-level @number0/iroh, and validates collected bundle hygiene', async () => {
     // 1. Top-level package.json & package-lock.json have zero @number0/iroh
     const topPkg = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8'));
     assert.equal('@number0/iroh' in (topPkg.dependencies || {}), false);
     assert.equal('@number0/iroh' in (topPkg.optionalDependencies || {}), false);
     assert.equal(readFileSync(join(REPO_ROOT, 'package-lock.json'), 'utf8').includes('@number0/iroh'), false);
 
-    // 2. Rebuilt seed matches all 11 source files byte-for-byte with zero npm-install/U+00B7/47100
-    const { collectModuleBundle, decodeModuleBundle, moduleSeedName } = await import(pathToFileURL(join(REPO_ROOT, 'packages/core/module-bundle.mjs')).href);
-    const seedPath = join(REPO_ROOT, 'vendor', 'seeds', moduleSeedName('mobile-link'));
-    const seedBundle = decodeModuleBundle(readFileSync(seedPath), { expectedId: 'mobile-link' });
+    // 2. Collected v1.5.3 plugin bundle includes all 11 source files with zero npm-install/U+00B7/47100
+    const { collectModuleBundle } = await import(pathToFileURL(join(REPO_ROOT, 'packages/core/module-bundle.mjs')).href);
     const freshBundle = collectModuleBundle(PKG_DIR, topPkg.version, { repoRoot: REPO_ROOT });
-    assert.equal(seedBundle.files.length, freshBundle.files.length);
+    assert.equal(freshBundle.files.length, 11);
     for (const f of freshBundle.files) {
-      const s = seedBundle.files.find((x) => x.path === f.path);
-      assert.ok(s, `missing ${f.path} in seed`);
-      assert.equal(s.sha256, f.sha256, `seed sha256 mismatch for ${f.path}`);
-      const txt = Buffer.from(s.data, 'base64').toString('utf8');
+      const txt = Buffer.from(f.data, 'base64').toString('utf8');
       assert.equal(txt.includes('\u00b7'), false, `${f.path} contains U+00B7`);
       assert.equal(txt.includes('47100'), false, `${f.path} contains 47100`);
       assert.equal(txt.includes('runNpmInstallIroh'), false, `${f.path} contains legacy npm install`);
     }
 
-    // 3. UI renders installing, pairingPending, structured errorCode guide + retry, and non-macOS mDNS note across zh-CN/zh-TW/en
+    // 3. UI registers API 3 window controller on __agyModuleBus and renders states across zh-CN/zh-TW/en
     const uiCode = readFileSync(join(PKG_DIR, 'mobile-link.js'), 'utf8');
-    const vmCtx = vm.createContext({ URL, TextEncoder, Uint8Array, Array, Math, String, Number, Boolean, Object, Set, Map, RegExp, Date, JSON, console, setTimeout, clearTimeout, setInterval, clearInterval });
+    const registeredControllers = [];
+    const vmCtx = vm.createContext({
+      URL, TextEncoder, Uint8Array, Array, Math, String, Number, Boolean, Object, Set, Map, RegExp, Date, JSON, console, setTimeout, clearTimeout, setInterval, clearInterval,
+      __agyModuleBus: { registerController: (modId, spec) => registeredControllers.push({ modId, spec }) },
+    });
     vmCtx.globalThis = vmCtx;
     vm.runInContext(uiCode, vmCtx);
     const createMobileLink = vmCtx.__agyCreateMobileLink;
+    assert.equal(registeredControllers.length, 1);
+    assert.equal(registeredControllers[0].modId, 'mobile-link');
+    assert.equal(registeredControllers[0].spec.id, 'main');
+    assert.equal(typeof registeredControllers[0].spec.create, 'function');
 
     const h = (type, props, ...children) => ({ type, props: props || {}, children: children.flat() });
     const collectIds = (node, acc = new Set()) => {

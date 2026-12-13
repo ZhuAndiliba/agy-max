@@ -399,6 +399,7 @@ test('startNativeIntegration falls back to WSL2 CDP bridge when direct loopback 
   const stop = startNativeIntegration({
     parseSessionData: () => ({ conversationId: 'conv-wsl', turns: [], requests: [] }),
     portFile,
+    dataDir: join(dir, 'data'),
     wsl: true,
     onStatus() {},
     createCdpBridge: () => ({

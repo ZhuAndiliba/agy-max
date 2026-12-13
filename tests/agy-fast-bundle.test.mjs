@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, lstatSync, rmSync, symlinkSync } from 'node:fs';
+import { cpSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, lstatSync, rmSync, symlinkSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { collectPackage } from '../lib/package.mjs';
@@ -21,6 +21,31 @@ function tryFileSymlink(target, path) {
   }
 }
 
+// The managed agy-fast payload ships in the agy-fast plugin (agy-max-plugins); a small stand-in is enough here.
+const VENDOR = (() => {
+  const dir = join(mkdtempSync(join(tmpdir(), 'agy-fast-vendor-')), 'agy-fast');
+  mkdirSync(join(dir, 'dist'), { recursive: true });
+  mkdirSync(join(dir, 'rules'), { recursive: true });
+  writeFileSync(join(dir, 'plugin.json'), JSON.stringify({ name: 'agy-fast', version: '0.3.5' }));
+  writeFileSync(join(dir, 'mcp_config.json'), JSON.stringify({ mcpServers: { fast: { command: 'node', args: ['${PLUGIN_ROOT}/dist/mcp-server.mjs'] } } }));
+  writeFileSync(join(dir, 'hooks.json'), '{}');
+  writeFileSync(join(dir, 'dist', 'mcp-server.mjs'), '');
+  writeFileSync(join(dir, 'rules', 'AGENTS.md'), '# agy-fast\n');
+  return dir;
+})();
+test.after(() => rmSync(dirname(VENDOR), { recursive: true, force: true }));
+const sync = (opts = {}) => syncBundledAgyFast({ vendorDir: VENDOR, ...opts });
+
+// What installing the agy-fast plugin leaves on disk: the selection and its versioned copy with the vendor payload.
+function installAgyFastPlugin(s) {
+  const root = join(s.paths.data, 'modules', 'agy-fast');
+  mkdirSync(join(root, '0.3.5-fixture', 'vendor'), { recursive: true });
+  cpSync(VENDOR, join(root, '0.3.5-fixture', 'vendor', 'agy-fast'), { recursive: true });
+  writeFileSync(join(root, '0.3.5-fixture', 'module.json'), JSON.stringify({ id: 'agy-fast', version: '2.0.0', coreApi: 2 }));
+  atomicJson(join(root, 'current.json'), { dir: '0.3.5-fixture', version: '2.0.0' });
+  atomicJson(join(s.paths.data, 'modules-manifest.json'), { format: 1, agyFastMigrated: true, installed: ['agy-fast'], explicitlyUninstalled: [] });
+}
+
 function createSandbox() {
   const root = mkdtempSync(join(tmpdir(), 'agy-fast-bundle-'));
   const home = join(root, 'home');
@@ -30,9 +55,10 @@ function createSandbox() {
   return { root, home, paths, clean: () => rmSync(root, { recursive: true, force: true }) };
 }
 
-test('installPlugin deploys bundled agy-fast by default, toggle disables/restores it while preserving local rules, and uninstall cleans up managed copy', async () => {
+test('installPlugin deploys the managed agy-fast when its plugin is installed, toggle disables/restores it while preserving local rules, and uninstall cleans up managed copy', async () => {
   const s = createSandbox();
   try {
+    installAgyFastPlugin(s);
     const bundle = collectPackage(resolve('.'));
     await installPlugin({ bundle, home: s.home, stop: async () => {} });
     const fastDir = join(s.paths.root, 'config', 'plugins', 'agy-fast');
@@ -46,13 +72,13 @@ test('installPlugin deploys bundled agy-fast by default, toggle disables/restore
     // User adds a personal rules/AGENTS.local.md and then turns agyFast OFF
     writeFileSync(join(fastDir, 'rules', 'AGENTS.local.md'), '# custom override\n', 'utf8');
     const cliCalls = [];
-    syncBundledAgyFast({ home: s.home, enabled: false, runCli: en => { cliCalls.push(en); return true; } });
+    sync({ home: s.home, enabled: false, runCli: en => { cliCalls.push(en); return true; } });
     assert.deepEqual(cliCalls, [false]);
     assert.equal(existsSync(fastDir), false);
     assert.equal(JSON.parse(readFileSync(s.paths.config, 'utf8')).plugins['agy-fast'].enabled, false);
 
     // Turning agyFast back ON restores both runtime files and AGENTS.local.md
-    syncBundledAgyFast({ home: s.home, enabled: true, runCli: en => { cliCalls.push(en); return true; } });
+    sync({ home: s.home, enabled: true, runCli: en => { cliCalls.push(en); return true; } });
     assert.deepEqual(cliCalls, [false, true]);
     assert.equal(existsSync(join(fastDir, 'dist', 'mcp-server.mjs')), true);
     assert.equal(readFileSync(join(fastDir, 'rules', 'AGENTS.local.md'), 'utf8'), '# custom override\n');
@@ -70,6 +96,7 @@ test('installPlugin deploys bundled agy-fast by default, toggle disables/restore
 test('managed install disables agy-fast self-updater without touching unrelated cache settings', async () => {
   const s = createSandbox();
   try {
+    installAgyFastPlugin(s);
     const cacheDir = join(s.paths.root, 'cache', 'agy-fast');
     mkdirSync(cacheDir, { recursive: true });
     const cacheConfig = join(cacheDir, 'config.json');
@@ -106,7 +133,7 @@ test('pre-existing standalone agy-fast can be toggled off/on and is preserved wh
     assert.equal(readFileSync(join(fastDir, 'USER_CUSTOM.txt'), 'utf8'), 'keep-me');
 
     // User toggles agyFast OFF -> parked safely with previousEnabled recorded
-    syncBundledAgyFast({ home: s.home, enabled: false });
+    sync({ home: s.home, enabled: false });
     assert.equal(existsSync(fastDir), false);
     const parkedDir = join(s.paths.data, 'parked-plugins', 'agy-fast');
     assert.deepEqual(JSON.parse(readFileSync(join(parkedDir, PARKED_MARKER), 'utf8')), { userOwned: true, previousEnabled: true });
@@ -122,6 +149,25 @@ test('pre-existing standalone agy-fast can be toggled off/on and is preserved wh
   }
 });
 
+test('installPlugin without the agy-fast plugin deploys nothing and leaves a user-owned agy-fast as it is', async () => {
+  const s = createSandbox();
+  try {
+    const bundle = collectPackage(resolve('.'));
+    await installPlugin({ bundle, home: s.home, stop: async () => {} });
+    const fastDir = join(s.paths.root, 'config', 'plugins', 'agy-fast');
+    assert.equal(existsSync(fastDir), false);
+    assert.equal(JSON.parse(readFileSync(s.paths.config, 'utf8')).plugins['agy-fast'], undefined);
+    mkdirSync(fastDir, { recursive: true });
+    writeFileSync(join(fastDir, 'plugin.json'), JSON.stringify({ name: 'agy-fast', version: '0.9.9' }));
+    writeFileSync(join(s.paths.data, 'settings.json'), '{"agyFast":false}');
+    await installPlugin({ bundle, home: s.home, stop: async () => {} });
+    assert.equal(JSON.parse(readFileSync(join(fastDir, 'plugin.json'), 'utf8')).version, '0.9.9');
+    assert.equal(existsSync(join(s.paths.data, 'parked-plugins', 'agy-fast')), false);
+  } finally {
+    s.clean();
+  }
+});
+
 test('cleanupBundledAgyFast restores previousEnabled state and CLI toggle for parked user-owned agy-fast', () => {
   const s = createSandbox();
   try {
@@ -132,7 +178,7 @@ test('cleanupBundledAgyFast restores previousEnabled state and CLI toggle for pa
 
     // Case 1: standalone was enabled -> restored with enabled=true and CLI enabled
     atomicJson(s.paths.config, { plugins: { other: { enabled: true }, 'agy-fast': { enabled: true } } });
-    syncBundledAgyFast({ home: s.home, enabled: false, runCli: false });
+    sync({ home: s.home, enabled: false, runCli: false });
     const cliCalls1 = [];
     const res1 = cleanupBundledAgyFast({ home: s.home, runCli: en => { cliCalls1.push(en); return true; } });
     assert.deepEqual(res1, { ok: true, restored: true, retained: [] });
@@ -141,7 +187,7 @@ test('cleanupBundledAgyFast restores previousEnabled state and CLI toggle for pa
 
     // Case 2: standalone was originally disabled -> restored with enabled=false and CLI NOT enabled
     atomicJson(s.paths.config, { plugins: { other: { enabled: true }, 'agy-fast': { enabled: false } } });
-    syncBundledAgyFast({ home: s.home, enabled: false, runCli: false });
+    sync({ home: s.home, enabled: false, runCli: false });
     const cliCalls2 = [];
     const res2 = cleanupBundledAgyFast({ home: s.home, runCli: en => { cliCalls2.push(en); return true; } });
     assert.deepEqual(res2, { ok: true, restored: true, retained: [] });
@@ -164,7 +210,7 @@ test('uninstall retains parked user-owned agy-fast instead of deleting it when r
     const bundle = collectPackage(resolve('.'));
     await installPlugin({ bundle, home: s.home, stop: async () => {} });
     writeFileSync(join(s.paths.data, 'settings.json'), '{"agyFast":false}');
-    syncBundledAgyFast({ home: s.home, enabled: false });
+    sync({ home: s.home, enabled: false });
 
     const parkedDir = join(s.paths.data, 'parked-plugins', 'agy-fast');
     assert.equal(existsSync(parkedDir), true);
@@ -190,13 +236,14 @@ test('uninstall retains parked user-owned agy-fast instead of deleting it when r
 test('uninstalling after disabling managed agy-fast cleans up dangling config.json entry', async () => {
   const s = createSandbox();
   try {
+    installAgyFastPlugin(s);
     const bundle = collectPackage(resolve('.'));
     await installPlugin({ bundle, home: s.home, stop: async () => {} });
     const fastDir = join(s.paths.root, 'config', 'plugins', 'agy-fast');
     assert.equal(existsSync(fastDir), true);
 
     // Disable managed agy-fast (removes targetDir, leaves enabled: false in config.json)
-    syncBundledAgyFast({ home: s.home, enabled: false });
+    sync({ home: s.home, enabled: false });
     assert.equal(existsSync(fastDir), false);
     assert.equal(JSON.parse(readFileSync(s.paths.config, 'utf8')).plugins['agy-fast'].enabled, false);
 
@@ -218,6 +265,7 @@ test('uninstalling after disabling managed agy-fast cleans up dangling config.js
 test('deleted .local.md rules do not resurrect after toggle and backup restore enforces symlink/size checks', async () => {
   const s = createSandbox();
   try {
+    installAgyFastPlugin(s);
     const bundle = collectPackage(resolve('.'));
     await installPlugin({ bundle, home: s.home, stop: async () => {} });
     const fastDir = join(s.paths.root, 'config', 'plugins', 'agy-fast');
@@ -228,10 +276,10 @@ test('deleted .local.md rules do not resurrect after toggle and backup restore e
     writeFileSync(join(rulesDir, 'B.local.md'), '# rule B\n', 'utf8');
 
     // Toggle OFF then ON -> restores both and clears backupDir
-    syncBundledAgyFast({ home: s.home, enabled: false });
+    sync({ home: s.home, enabled: false });
     assert.equal(existsSync(join(backupDir, 'A.local.md')), true);
     assert.equal(existsSync(join(backupDir, 'B.local.md')), true);
-    syncBundledAgyFast({ home: s.home, enabled: true });
+    sync({ home: s.home, enabled: true });
     assert.equal(existsSync(join(rulesDir, 'A.local.md')), true);
     assert.equal(existsSync(join(rulesDir, 'B.local.md')), true);
     assert.equal(existsSync(backupDir), false);
@@ -240,11 +288,11 @@ test('deleted .local.md rules do not resurrect after toggle and backup restore e
     rmSync(join(rulesDir, 'B.local.md'));
     mkdirSync(backupDir, { recursive: true });
     writeFileSync(join(backupDir, 'STALE.local.md'), '# zombie\n', 'utf8');
-    syncBundledAgyFast({ home: s.home, enabled: false });
+    sync({ home: s.home, enabled: false });
     assert.equal(existsSync(join(backupDir, 'A.local.md')), true);
     assert.equal(existsSync(join(backupDir, 'B.local.md')), false);
     assert.equal(existsSync(join(backupDir, 'STALE.local.md')), false);
-    syncBundledAgyFast({ home: s.home, enabled: true });
+    sync({ home: s.home, enabled: true });
     assert.equal(existsSync(join(rulesDir, 'A.local.md')), true);
     assert.equal(existsSync(join(rulesDir, 'B.local.md')), false);
     assert.equal(existsSync(join(rulesDir, 'STALE.local.md')), false);
@@ -253,7 +301,7 @@ test('deleted .local.md rules do not resurrect after toggle and backup restore e
     rmSync(join(rulesDir, 'A.local.md'));
     mkdirSync(backupDir, { recursive: true });
     writeFileSync(join(backupDir, 'A.local.md'), '# zombie A\n', 'utf8');
-    syncBundledAgyFast({ home: s.home, enabled: false });
+    sync({ home: s.home, enabled: false });
     assert.equal(existsSync(backupDir), false);
 
     // Prepare backupDir with valid rule, oversized rule (>256KB), and symlinked rule before re-enabling
@@ -265,7 +313,7 @@ test('deleted .local.md rules do not resurrect after toggle and backup restore e
     const createdFileSymlink = tryFileSymlink(secretFile, join(backupDir, 'EVIL.local.md'));
     symlinkSync(join(s.root, 'missing-dir'), join(backupDir, 'DANGLING.local.md'), dirLinkType());
 
-    syncBundledAgyFast({ home: s.home, enabled: true });
+    sync({ home: s.home, enabled: true });
     assert.equal(readFileSync(join(rulesDir, 'GOOD.local.md'), 'utf8'), '# valid\n');
     assert.equal(existsSync(join(rulesDir, 'OVERSIZED.local.md')), false);
     if (createdFileSymlink) assert.equal(existsSync(join(rulesDir, 'EVIL.local.md')), false);
@@ -287,7 +335,7 @@ test('dangling symlinks cannot bypass assertSafeOwned or assertCleanTree in agy-
 
     // Dangling symlink at targetDir must be rejected by assertSafeOwned
     symlinkSync(externalNonExistent, fastDir, dirLinkType());
-    assert.throws(() => syncBundledAgyFast({ home: s.home, enabled: true }), /符号链接/);
+    assert.throws(() => sync({ home: s.home, enabled: true }), /符号链接/);
     assert.equal(existsSync(externalNonExistent), false);
     removePathSafe(fastDir);
     assert.equal(lstatSync(fastDir, { throwIfNoEntry: false }), undefined);
@@ -296,7 +344,7 @@ test('dangling symlinks cannot bypass assertSafeOwned or assertCleanTree in agy-
     mkdirSync(fastDir, { recursive: true });
     writeFileSync(join(fastDir, 'plugin.json'), JSON.stringify({ name: 'agy-fast', version: '0.9.9' }));
     symlinkSync(externalNonExistent, join(fastDir, 'broken-link'), dirLinkType());
-    assert.throws(() => syncBundledAgyFast({ home: s.home, enabled: false }), /符号链接/);
+    assert.throws(() => sync({ home: s.home, enabled: false }), /符号链接/);
     removePathSafe(join(fastDir, 'broken-link'));
   } finally {
     s.clean();
@@ -308,26 +356,26 @@ test('managed replacement preserves Chinese local rules and the current plugin i
   try {
     const target = join(s.paths.root, 'config', 'plugins', 'agy-fast');
     const rule = join(target, 'rules', '团队规则.local.md');
-    syncBundledAgyFast({ home: s.home });
+    sync({ home: s.home });
     writeFileSync(rule, '# 用户规则\n');
     const mcpPath = join(target, 'mcp_config.json');
     const mcpJson = JSON.parse(readFileSync(mcpPath, 'utf8'));
     mcpJson.mcpServers.fast.disabled = true;
     writeFileSync(mcpPath, JSON.stringify(mcpJson, null, 2));
-    syncBundledAgyFast({ home: s.home });
+    sync({ home: s.home });
     assert.equal(readFileSync(rule, 'utf8'), '# 用户规则\n');
     assert.equal(JSON.parse(readFileSync(mcpPath, 'utf8')).mcpServers.fast.disabled, true);
     // Turning agy-fast off, restarting while it stays off, then on again keeps the MCP server disabled.
-    syncBundledAgyFast({ home: s.home, enabled: false });
-    syncBundledAgyFast({ home: s.home, enabled: false });
-    syncBundledAgyFast({ home: s.home, enabled: true });
+    sync({ home: s.home, enabled: false });
+    sync({ home: s.home, enabled: false });
+    sync({ home: s.home, enabled: true });
     assert.equal(JSON.parse(readFileSync(mcpPath, 'utf8')).mcpServers.fast.disabled, true);
     assert.equal(readFileSync(rule, 'utf8'), '# 用户规则\n');
     const broken = join(s.root, 'broken-vendor');
     mkdirSync(broken);
     atomicJson(join(broken, 'plugin.json'), { name: 'agy-fast', version: '8.8.8' });
     writeFileSync(join(broken, 'rules'), 'file instead of directory');
-    assert.throws(() => syncBundledAgyFast({ home: s.home, vendorDir: broken }));
+    assert.throws(() => sync({ home: s.home, vendorDir: broken }));
     assert.equal(readFileSync(rule, 'utf8'), '# 用户规则\n');
     assert.notEqual(JSON.parse(readFileSync(join(target, MANAGED_MARKER))).version, '8.8.8');
   } finally { s.clean(); }
@@ -340,10 +388,10 @@ test('a second standalone directory cannot overwrite a parked user-owned copy', 
     const parked = join(s.paths.data, 'parked-plugins', 'agy-fast');
     mkdirSync(target, { recursive: true });
     atomicJson(join(target, 'plugin.json'), { name: 'agy-fast', version: '1.0.0' });
-    assert.equal(syncBundledAgyFast({ home: s.home, enabled: false }).ok, true);
+    assert.equal(sync({ home: s.home, enabled: false }).ok, true);
     mkdirSync(target);
     atomicJson(join(target, 'plugin.json'), { name: 'agy-fast', version: '2.0.0' });
-    assert.equal(syncBundledAgyFast({ home: s.home, enabled: false }).reason, 'parked-exists');
+    assert.equal(sync({ home: s.home, enabled: false }).reason, 'parked-exists');
     assert.equal(JSON.parse(readFileSync(join(parked, 'plugin.json'))).version, '1.0.0');
     assert.equal(JSON.parse(readFileSync(join(target, 'plugin.json'))).version, '2.0.0');
   } finally { s.clean(); }

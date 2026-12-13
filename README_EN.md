@@ -2,7 +2,7 @@
   <img src="assets/logo.svg" width="72" height="72" alt="Antigravity Max Logo" />
   <h1>Antigravity Max (<code>agy-max</code>)</h1>
   <p><strong>All-in-one flagship native workbench for Antigravity 2.0 — fully adapted for the latest Antigravity (2.35.1+)</strong></p>
-  <p>Modular (1 core + 9 modules, install only what you use) / Built-in <code>agy-fast</code> accelerator (toggleable anytime) / Native Side Panel File Tree / Codex-style workflow suite &amp; PowerSlider / Dual-ring quota &amp; 53-week dashboard / Multilingual UI / Optional: curated &amp; custom HD wallpaper themes and no-TUN proxy</p>
+  <p>Lightweight core + separate plugin repository (11 plugins, install only what you use) / Optional managed <code>agy-fast</code> accelerator / Native Side Panel File Tree / Codex-style workflow suite &amp; PowerSlider / Dual-ring quota &amp; 53-week dashboard / Multilingual UI / Optional: curated &amp; custom HD wallpaper themes and no-TUN proxy</p>
   <!-- plugin-badges:start -->
   <p>
     <a href="https://github.com/wangbingnan136/agy-max/releases"><img src="https://img.shields.io/github/v/release/wangbingnan136/agy-max?label=Release&color=4f46e5" height="20" alt="Release" /></a>
@@ -28,7 +28,7 @@
   </p>
 </div>
 
-v1.5.1 adds support for the latest Antigravity **2.40.0**: 2.40 moved the local window from https to http, so v1.5.0 could not find the window and failed to start (#140). This release fixes that and checks native components and UI hooks against the official 2.39.0 and 2.40.0 builds. It also adds the optional Live Burn Meter module (thanks @ZhuAndiliba), fixes Omni built-in previews being blocked on 2.40, keeps stats, exports and search on the current branch after edits or rollbacks, and hardens cold-start reopen and install/update locks. [Full v1.5.1 release notes](docs/releases/v1.5.1.md#english)
+v1.5.3 moves the whole Telemetry & Quota UI and its window-side behavior from the core into the plugin: the core keeps only generic mount points and nothing you see changes. Plugin API 3 stays compatible with API 2, and after upgrading the Telemetry plugin switches to 2.2.0 in the background. [Full v1.5.3 release notes](docs/releases/v1.5.3.md#english)
 
 Colab SSH hosts: use Colab as a temporary SSH GPU host with its workspace, checkpoints and results persisted on Google Drive. Shutdown is manual by default. [Setup and runtime recovery guide (Chinese)](docs/colab-workspace.md).
 
@@ -60,7 +60,7 @@ A common question is whether installing this plugin could get a Google account b
 | --- | --- | --- |
 | **[WhiteBr1ck/agy-powertools](https://github.com/WhiteBr1ck/agy-powertools)** | **Core foundation**: Local CDP attachment, read-only SQLite/JSONL session telemetry &amp; 53-week dashboard, multilingual base, session branching &amp; inline editing, OS-keyring multi-account switching, no-TUN proxy, and WSL2 bridge | MIT License (installing `agy-max` automatically pauses `agy-powertools` and migrates saved settings &amp; accounts) |
 | **[RMvdesi/obsidian-prism](https://github.com/RMvdesi/obsidian-prism)** | **Optical &amp; workbench inspiration**: Light/dark optical palettes, scene presets, liquid vial context indicator, reasoning effort slider, code-block folding, inline step diffs, chat folders, and mascot concepts | Clean-room MIT implementation inspired by public feature specs (see [docs/PRISM_COMPATIBILITY.md](docs/PRISM_COMPATIBILITY.md)) |
-| **[INK-Q/agy-fast](https://github.com/INK-Q/agy-fast)** | **Built-in default accelerator**: Bundles `batch_search`, `apply_edits`, `quick_outline`, `read_slices`, `run_checks`, and `SessionStart` workspace snapshots to cut LLM round trips and token usage | MIT License (enabled by default; toggle off anytime in **Antigravity Max -> Settings -> Conversation enhancements**) |
+| **[INK-Q/agy-fast](https://github.com/INK-Q/agy-fast)** | **Built-in default accelerator**: Bundles `batch_search`, `apply_edits`, `quick_outline`, `read_slices`, `run_checks`, and `SessionStart` workspace snapshots to cut LLM round trips and token usage | MIT License (deployed by the Managed agy-fast plugin; toggle off anytime in Settings) |
 | **[imhanjie/agy-theme-pure](https://github.com/imhanjie/agy-theme-pure)** | **Native polish &amp; runtime patterns**: CDP `Fetch` in-memory `/main.js` hook for OS context-menu i18n, `Codex` / `Claude Code` `light-dark()` palettes &amp; font smoothing, live `contextWindowUsage.tokenGroups` breakdown, 12s plain cold-start reopen guard, Korean (`ko`) catalog, native Settings portal, and SQLite WAL `immutable=1` fallback | MIT License |
 | **[baocode-dev/baocode](https://github.com/baocode-dev/baocode)** | **Chat interaction design reference**: the nested `/btw` side-chat tree (child chats indented under their parent), inline image chips in the composer (numbered, with hover preview and model index mapping), and other chat interactions | GPL-3.0 (design reference only; implemented independently inside the Antigravity client) |
 
@@ -92,9 +92,10 @@ Six modules are installed by default. The two optional modules are Themes and St
 
 ### Core
 
-- **Modular (1 core + 9 modules)**: All modules share one lightweight core and a single debugging connection. Installs download from the GitHub release with SHA-256 verification and fall back to the offline copy bundled in the package; uninstalling either keeps a module's settings (restored when you reinstall) or purges them, and purging also deletes that module's SSH passwords and AI provider API keys from the OS keychain. Upgrading from v1.4.x keeps the optional modules you were using. Developers can drop a standalone package into `~/.gemini/config/plugins/agy-<module>` to mount it first in Dev-Local mode.
+- **Lightweight core + separate plugin repository (11 plugins)**: The core package no longer carries any plugin; plugins live in [agy-max-plugins](https://github.com/wangbingnan136/agy-max-plugins) and are released on their own. A fresh install has only the core; the Modules tab installs the recommended set (Telemetry, Chat Flow, Workspace Navigation, Localization, Memory Guard) in one click or plugins one by one. Each package's release signature is verified before install, each version runs from its own directory, and a version that fails to start rolls back. Offline, import a single plugin package or the full offline collection. Uninstalling stops the plugin before deleting its files and either keeps its settings (restored on reinstall) or purges them; unfinished cleanup is shown as pending and can be retried. After upgrading the core, installed plugins are switched to versions built for it automatically. Developer directories load only when mounted explicitly.
 - **Fully adapted for the latest Antigravity (`2.35.1+`, including the latest `2.40.0`)**: Seamlessly aligned with the newest client sidebar pinning internals, router transition lifecycle, and native `sidePanelV2` architecture with zero cold-start white-screen issues; includes Windows + WSL2 (NAT / Mirrored) compatibility support.
-- **Built-in `agy-fast` accelerator (on by default, toggleable anytime)**: Automatically deploys and enables bundled `agy-fast` (batched search, symbol outlines, atomic multi-file edits, concurrent checks, and startup snapshots) with zero extra setup; turn it off anytime in `Settings -> Conversation enhancements -> Built-in agy-fast accelerator` while preserving any custom `*.local.md` rules.
+- **Desktop Pet (optional plugin)**: A pixel puppy you can chat with anytime; it watches the progress of connected windows and alerts you outside the quiet hours you set. Its memory and notes stay in its own workspace and survive uninstalling the plugin.
+- **Managed `agy-fast` (optional plugin)**: Installing the Managed agy-fast plugin deploys and enables `agy-fast` (batched search, symbol outlines, atomic multi-file edits, concurrent checks, and startup snapshots); toggle it off anytime in Settings while keeping custom `*.local.md` rules. Uninstalling the plugin removes only the managed copy; your own `agy-fast` install is left alone.
 - **One-click in-app updates**: Check for updates, read the release notes, and auto-update from `Settings -> Updates` (falling back to the Releases Atom feed when the GitHub API rate-limits); packages are SHA-256 verified and roll back automatically if startup fails.
 
 ### Default modules
@@ -168,7 +169,7 @@ Restart Antigravity once you finish your current task, open the right Side Panel
 
 ## Configuration
 
-Every setting applies live in **Antigravity Max -> Settings** and saves automatically, including category filters, scene presets, the **Built-in `agy-fast` accelerator** switch, sanitized JSON export/import, and **Restore defaults**. Settings only show options for installed modules; if a feature is missing, install its module from the **Modules** tab first.
+Every setting applies live in **Antigravity Max -> Settings** and saves automatically, including category filters, scene presets, the **Managed `agy-fast` accelerator** switch, sanitized JSON export/import, and **Restore defaults**. Settings only show options for installed modules; if a feature is missing, install its module from the **Modules** tab first.
 
 <details>
 <summary><strong>Expand environment variables and paths</strong></summary>
@@ -178,17 +179,34 @@ Every setting applies live in **Antigravity Max -> Settings** and saves automati
 | `ANTIGRAVITY_USER_DATA_DIR` | Custom Antigravity user-data directory for isolated profiles |
 | `ANTIGRAVITY_CDP_PORT_FILE` | Explicit path to `DevToolsActivePort` (also honors `AGY_BROWSER_ACTIVE_PORT_FILE`) |
 | `~/.gemini/config/plugins/agy-max/` | Installed workbench plugin files and bundled assets |
-| `~/.gemini/config/plugins/agy-fast/` | Managed `agy-fast` accelerator plugin directory (removed automatically when toggled off) |
+| `~/.gemini/config/plugins/agy-fast/` | Managed `agy-fast` accelerator plugin directory (removed when toggled off or when the Managed agy-fast plugin is uninstalled) |
 | `~/.gemini/antigravity/plugin_data/agy-max/` | Saved settings, goals, account metadata, quota samples, and pricing cache |
-| `~/.gemini/antigravity/plugin_data/agy-max/modules/` | Installed module files; the install list is the sibling `modules-manifest.json` |
+| `~/.gemini/antigravity/plugin_data/agy-max/modules/` | Installed plugins, one directory each with a subdirectory per version and the verified package; the install list is the sibling `modules-manifest.json` |
 | `~/.gemini/antigravity/plugin_data/agy-max/module_data/` | Settings snapshots kept when a module is uninstalled, restored on reinstall |
-| `~/.gemini/config/plugins/agy-<module>/` | Dev-Local mode: a standalone module package here mounts ahead of the installed copy |
+| `~/.gemini/antigravity/plugin_data/agy-max/plugin-catalog.json` | The last verified (signed) plugin release catalog, used for update checks |
 
 </details>
 
 ---
 
 ## Changelog
+
+### v1.5.3
+
+- **Telemetry owns its UI** The dashboard, quota and pricing pages, telemetry settings, the composer context/cache/speed/quota/stall indicators, and keep-alive, auto-compact and error explanations moved from the core into the plugin; nothing you see changes, verified screen by screen in a live window.
+- **Plugin API 3 (compatible with 2)** Adds a conversation-panel slot, named services and host-event hooks; the plugin catalog can list one build per core API and the core installs the newest it can run.
+- **Upgrading** v1.4.5 to v1.5.2 update in-app; after reopening, Telemetry switches to 2.2.0 in the background, and v1.5.2 keeps Telemetry 2.0.0.
+
+[Full v1.5.3 release notes](docs/releases/v1.5.3.md#english)
+
+### v1.5.2
+
+- **Core and plugins split** The core update package drops from 13.15 MB to 3.39 MB with no module sources, offline copies or bundled agy-fast. Plugins are signed and released from [agy-max-plugins](https://github.com/wangbingnan136/agy-max-plugins); signatures, digests and the plugin API version are checked before install, and only versions built for your core are offered. A fresh install has only the core and installs the recommended set in one click; offline, import a package or the offline collection. The v1.4.5 – v1.5.1 updaters all validate this release, and installed plugins switch over in the background after the upgrade.
+- **Cleaner install and uninstall** Each plugin version runs from its own directory and rolls back if it fails to load; uninstall stops a plugin before deleting it, failed cleanup is shown as pending and can be retried, purge keeps data another plugin still uses, and saving settings keeps keys the core does not know.
+- **New optional Desktop Pet plugin** A pixel puppy to chat with that watches connected windows and alerts you outside quiet hours; its memory and notes stay in its own workspace after a normal uninstall.
+- **Other** Managed agy-fast is a separate plugin instead of coming with navigation, and SSH hosts receive this desktop's signed plugin packages.
+
+[Full v1.5.2 release notes](docs/releases/v1.5.2.md#english)
 
 ### v1.5.1
 

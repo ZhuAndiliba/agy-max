@@ -223,7 +223,7 @@ test('Sidecar API includes discovery diagnostics with the legacy inspector statu
   globalThis.fetch = async () => ({ json: async () => [] });
   let stop, close;
   try {
-    stop = startNativeIntegration({ portFile, onStatus() {}, wsl: false });
+    stop = startNativeIntegration({ portFile, dataDir: join(dir, 'data'), onStatus() {}, wsl: false });
     const port = await allocatePort();
     close = await startSidecarWebUi({
       port, token: 'test-token',

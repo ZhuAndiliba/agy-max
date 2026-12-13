@@ -2756,7 +2756,7 @@ export function createSessionBridge({
         try {
           data = await evalInWindow(
             win.targetId,
-            '(async()=>{const a=globalThis.__agyNativeAdapter;if(!a)return null;if(typeof a.mobileListWorkspace==="function")return await a.mobileListWorkspace();if(typeof a.petListConversations==="function")return a.petListConversations();return null;})()',
+            '(async()=>{const a=globalThis.__agyNativeAdapter;if(!a)return null;if(typeof a.mobileListWorkspace==="function")return await a.mobileListWorkspace();if(typeof a.conversations?.list==="function")return a.conversations.list();if(typeof a.petListConversations==="function")return a.petListConversations();return null;})()',
             { timeout: 3000 }
           );
         } catch {
@@ -3492,7 +3492,7 @@ export function createSessionBridge({
     try {
       raw = await evalInWindow(
         route.targetId,
-        `(async()=>{const a=globalThis.__agyNativeAdapter;if(!a)return null;if(typeof a.mobileReadSession==="function")return await a.mobileReadSession(${JSON.stringify(cascadeId)},${JSON.stringify(before != null ? { before } : {})});if(typeof a.petReadTrajectory==="function")return await a.petReadTrajectory(${JSON.stringify(cascadeId)},200);return null;})()`,
+        `(async()=>{const a=globalThis.__agyNativeAdapter;if(!a)return null;if(typeof a.mobileReadSession==="function")return await a.mobileReadSession(${JSON.stringify(cascadeId)},${JSON.stringify(before != null ? { before } : {})});if(typeof a.conversations?.readTrajectory==="function")return await a.conversations.readTrajectory(${JSON.stringify(cascadeId)},200);if(typeof a.petReadTrajectory==="function")return await a.petReadTrajectory(${JSON.stringify(cascadeId)},200);return null;})()`,
         { timeout: 6000 }
       );
     } catch (err) {
@@ -3966,7 +3966,7 @@ export function createSessionBridge({
     };
     const res = await evalInWindow(
       route.targetId,
-      `(async()=>{const a=globalThis.__agyNativeAdapter;if(!a)throw new Error("Adapter unavailable");const fn=typeof a.mobileCreateConversation==="function"?a.mobileCreateConversation:(typeof a.petCreateConversation==="function"?a.petCreateConversation:null);if(fn)return await fn(${JSON.stringify(payload)});throw new Error("Create conversation unsupported");})()`,
+      `(async()=>{const a=globalThis.__agyNativeAdapter;if(!a)throw new Error("Adapter unavailable");const fn=typeof a.mobileCreateConversation==="function"?a.mobileCreateConversation:(typeof a.conversations?.create==="function"?a.conversations.create:(typeof a.petCreateConversation==="function"?a.petCreateConversation:null));if(fn)return await fn(${JSON.stringify(payload)});throw new Error("Create conversation unsupported");})()`,
       { timeout: 10000 }
     );
     const cascadeId = String(res?.cascadeId || res?.id || '').trim();
@@ -4067,7 +4067,7 @@ export function createSessionBridge({
 
     const res = await evalInWindow(
       targetId,
-      `(async()=>{const a=globalThis.__agyNativeAdapter;if(!a)throw new Error("Adapter unavailable");if(typeof a.mobileSendMessage==="function")return await a.mobileSendMessage(${JSON.stringify(cascadeId)},${JSON.stringify(sendPayload)});if(typeof a.petSendMessage==="function"){if(${JSON.stringify(now)}&&typeof a.petCancelConversation==="function"){try{await a.petCancelConversation(${JSON.stringify(cascadeId)});}catch{}}return await a.petSendMessage(${JSON.stringify(cascadeId)},${JSON.stringify(fallbackText)});}throw new Error("Send message unsupported");})()`,
+      `(async()=>{const a=globalThis.__agyNativeAdapter;if(!a)throw new Error("Adapter unavailable");if(typeof a.mobileSendMessage==="function")return await a.mobileSendMessage(${JSON.stringify(cascadeId)},${JSON.stringify(sendPayload)});const sendFn=typeof a.conversations?.send==="function"?a.conversations.send:(typeof a.petSendMessage==="function"?a.petSendMessage:null);const cancelFn=typeof a.conversations?.cancel==="function"?a.conversations.cancel:(typeof a.petCancelConversation==="function"?a.petCancelConversation:null);if(sendFn){if(${JSON.stringify(now)}&&cancelFn){try{await cancelFn(${JSON.stringify(cascadeId)});}catch{}}return await sendFn(${JSON.stringify(cascadeId)},${JSON.stringify(fallbackText)});}throw new Error("Send message unsupported");})()`,
       { timeout: 15000 }
     );
     if (res && res.ok === false) {
@@ -4328,7 +4328,7 @@ export function createSessionBridge({
         if (resolved.isDraft) return null;
         await evalInWindow(
           resolved.route.targetId,
-          `(async()=>{const a=globalThis.__agyNativeAdapter;if(typeof a?.petCancelConversation==="function")return await a.petCancelConversation(${JSON.stringify(resolved.cascadeId)});if(typeof a?.cancelInvocation==="function")return await a.cancelInvocation(${JSON.stringify(resolved.cascadeId)});return null;})()`,
+          `(async()=>{const a=globalThis.__agyNativeAdapter;if(typeof a?.conversations?.cancel==="function")return await a.conversations.cancel(${JSON.stringify(resolved.cascadeId)});if(typeof a?.petCancelConversation==="function")return await a.petCancelConversation(${JSON.stringify(resolved.cascadeId)});if(typeof a?.cancelInvocation==="function")return await a.cancelInvocation(${JSON.stringify(resolved.cascadeId)});return null;})()`,
           { timeout: 5000 }
         );
         attachment?.follows?.get(resolved.phoneId)?.nudge();

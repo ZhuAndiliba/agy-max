@@ -1,7 +1,8 @@
 {
   "id": "mobile-link",
-  "version": "1.5.1",
-  "coreRange": ">=1.5.1",
+  "version": "1.5.3",
+  "coreApi": 3,
+  "coreRange": ">=1.5.3",
   "defaultInstalled": false,
   "category": "optional-pack",
   "displayName": {

@@ -1,6 +1,6 @@
 {
   "name": "agy-max",
-  "version": "1.5.1",
+  "version": "1.5.3",
   "private": true,
   "license": "MIT",
   "repository": {
@@ -16,16 +16,8 @@
     "security:check": "node scripts/security-check.mjs",
     "install:local": "node scripts/install.mjs",
     "preview:native": "node scripts/native-preview.mjs",
-    "build:calendar": "node scripts/build-calendar.mjs",
-    "build:seeds": "node scripts/build-seeds.mjs",
     "uninstall:local": "node scripts/uninstall.mjs",
     "build:release": "node scripts/build-release.mjs",
     "build:site": "node scripts/build-site.mjs"
-  },
-  "dependencies": {
-    "react-day-picker": "10.0.2"
-  },
-  "devDependencies": {
-    "esbuild": "^0.28.2"
   }
 }

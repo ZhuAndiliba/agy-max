@@ -1,22 +1,21 @@
-import test, { mock } from 'node:test';
-import fs from 'node:fs';
-import { syncBuiltinESMExports } from 'node:module';
+import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
-import { createHookBus } from '../packages/core/hook-bus.mjs';
 import { nativeSource } from '../lib/native-host.mjs';
 import { createSettingsStore, DEFAULT_SETTINGS } from '../lib/settings.mjs';
-import { ALL_MODULE_IDS, DEFAULT_MODULE_IDS } from '../packages/core/catalog.mjs';
-import { collectModuleBundle, encodeModuleBundle, moduleReleaseName, sha256Hex } from '../packages/core/module-bundle.mjs';
+import { ALL_MODULE_IDS } from '../packages/core/catalog.mjs';
 import { createModuleRegistry } from '../packages/core/module-registry.mjs';
-import { buildAllModuleSeeds } from '../scripts/build-seeds.mjs';
+import { fakeGithub, makeSigner, offlineCollection, pluginBundle, release } from './helpers/plugin-fixtures.mjs';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const PKG_VERSION = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8')).version;
+const PLUGINS_URL = 'https://github.com/test/agy-max-plugins';
+const signer = makeSigner();
+const stranger = makeSigner();
 
 function makeSandbox() {
   const root = mkdtempSync(join(tmpdir(), 'agy-mod-arch-'));
@@ -27,203 +26,386 @@ function makeSandbox() {
   return { root, home, dataDir, clean: () => rmSync(root, { recursive: true, force: true }) };
 }
 
-test('fresh install pre-installs only the 4 core modules and excludes optional module bytes from nativeSource', () => {
-  buildAllModuleSeeds(REPO_ROOT);
+function makeRegistry(s, extra = {}) {
+  return createModuleRegistry({
+    home: s.home,
+    pluginRoot: REPO_ROOT,
+    dataDir: s.dataDir,
+    settingsStore: createSettingsStore(s.dataDir),
+    defaultSettings: DEFAULT_SETTINGS,
+    version: '1.5.1',
+    pluginsUrl: PLUGINS_URL,
+    trustedKeys: signer.keys,
+    fetcher: null,
+    ...extra
+  });
+}
+
+const optics = (version = '2.0.0', extra = {}) => pluginBundle(signer, 'optics', version, {
+  'service.mjs': `export const version = ${JSON.stringify(version)};`,
+  'prism-optics.js': `globalThis.__agyOpticsVersion = ${JSON.stringify(version)};`
+}, { manifest: { clientScripts: ['prism-optics.js'], clientStage: 'panels', dataFiles: ['optics-wallpaper.json'], ...extra } });
+
+const readJson = path => JSON.parse(readFileSync(path, 'utf8'));
+
+test('a core without plugins stays empty offline across restarts and injects no plugin code', () => {
   const s = makeSandbox();
   try {
-    const settingsStore = createSettingsStore(s.dataDir);
-    const registry = createModuleRegistry({
-      home: s.home,
-      pluginRoot: REPO_ROOT,
-      dataDir: s.dataDir,
-      settingsStore,
-      defaultSettings: DEFAULT_SETTINGS,
-      version: PKG_VERSION
-    });
+    for (let launch = 0; launch < 2; launch++) {
+      const registry = makeRegistry(s);
+      assert.deepEqual(registry.ensureInitialized().installed, []);
+      assert.deepEqual(registry.activeIds(), []);
+      const catalog = registry.listModules();
+      assert.equal(catalog.length, ALL_MODULE_IDS.length);
+      assert.ok(catalog.every(mod => !mod.installed && !mod.active && !mod.needsRepair));
+    }
+    const src = nativeSource('https://127.0.0.1:5000', [], { activeModules: [], initialSettings: DEFAULT_SETTINGS });
+    assert.doesNotThrow(() => new vm.Script(src));
+    assert.equal(src.includes('client script'), false);
+    assert.ok(src.includes('globalThis.__agyInstalledModules=[]'));
+  } finally {
+    s.clean();
+  }
+});
 
-    assert.deepEqual(registry.activeIds(), DEFAULT_MODULE_IDS);
-    for (const optId of ['optics', 'live-burn', 'pet-bot', 'mobile-link', 'proxy']) {
-      assert.equal(registry.isActive(optId), false);
-      assert.equal(existsSync(join(s.dataDir, 'modules', optId)), false);
+test('online install verifies the signed release, runs from a versioned directory, and an update switches directories', async () => {
+  const s = makeSandbox();
+  try {
+    const gh = { release: release(signer, [{ id: 'optics', version: '2.0.0', bytes: optics('2.0.0') }]) };
+    const { fetcher, calls } = fakeGithub(gh);
+    const registry = makeRegistry(s, { fetcher });
+    const res = await registry.installModule('optics');
+    assert.equal(res.delivery, 'online');
+    assert.ok(calls.some(url => url === `${PLUGINS_URL}/releases/download/plugins-test/agy-plugin-optics-v2.0.0.bundle.gz`));
+    const first = registry.moduleDir('optics');
+    assert.match(first, /modules[\\/]optics[\\/]2\.0\.0-[0-9a-f]{12}$/);
+    assert.equal(readFileSync(join(first, 'prism-optics.js'), 'utf8'), 'globalThis.__agyOpticsVersion = "2.0.0";');
+    assert.ok(registry.bundleBytes('optics')?.length > 0);
+    assert.deepEqual(registry.activeIds(), ['optics']);
+
+    gh.release = release(signer, [{ id: 'optics', version: '2.1.0', bytes: optics('2.1.0') }], { publishedAt: '2026-12-13T00:00:00.000Z' });
+    assert.deepEqual((await registry.checkUpdates()).map(u => [u.id, u.installedVersion, u.latestVersion]), [['optics', '2.0.0', '2.1.0']]);
+    await registry.updateModule('optics');
+    const second = registry.moduleDir('optics');
+    assert.notEqual(second, first);
+    // The old copy stays until the new one is confirmed loaded, so a failed start can roll back.
+    assert.equal(existsSync(first), true);
+    assert.equal(registry.rollback('optics'), true);
+    assert.equal(registry.moduleDir('optics'), first);
+    await registry.updateModule('optics');
+    registry.confirmLoaded('optics');
+    assert.equal(existsSync(first), false);
+    assert.deepEqual(readdirSync(dirname(second)).sort(), ['current.json', `${second.split(/[\\/]/).pop()}`, `${second.split(/[\\/]/).pop()}.bundle.gz`].sort());
+    assert.equal(registry.listModules().find(m => m.id === 'optics').updateAvailable, false);
+  } finally {
+    s.clean();
+  }
+});
+
+test('untrusted or incompatible packages are rejected before anything is written', async () => {
+  const s = makeSandbox();
+  try {
+    const asset = 'agy-plugin-optics-v2.0.0.bundle.gz';
+    const good = optics('2.0.0');
+    const gh = { release: release(signer, [{ id: 'optics', version: '2.0.0', bytes: good }]) };
+    const { fetcher } = fakeGithub(gh);
+    const registry = makeRegistry(s, { fetcher });
+    const attempt = async () => assert.rejects(registry.installModule('optics'));
+
+    gh.tamper = { [asset]: optics('2.0.0', { clientScripts: [] }) };
+    await attempt();
+    delete gh.tamper;
+    gh.release = release(stranger, [{ id: 'optics', version: '2.0.0', bytes: good }]);
+    await attempt();
+    const strangerBundle = pluginBundle(stranger, 'optics', '2.0.0', {});
+    gh.release = release(signer, [{ id: 'optics', version: '2.0.0', bytes: strangerBundle }]);
+    await attempt();
+    gh.release = release(signer, [{ id: 'optics', version: '2.0.0', bytes: pluginBundle(null, 'optics', '2.0.0', {}) }]);
+    await attempt();
+    // Built for the previous plugin API: not offered, and refused when imported by hand.
+    const oldApi = pluginBundle(signer, 'optics', '2.0.0', {}, { coreApi: 1 });
+    gh.release = release(signer, [{ id: 'optics', version: '2.0.0', bytes: oldApi }], { coreApi: 1 });
+    await assert.rejects(registry.installModule('optics'), /没有适配当前核心/);
+    await assert.rejects(registry.importOffline(oldApi), /旧版接口/);
+    await assert.rejects(registry.importOffline(strangerBundle), /签名无效/);
+    await assert.rejects(registry.importOffline(Buffer.from('not a package')), /格式无效/);
+    assert.equal(existsSync(join(s.dataDir, 'modules', 'optics')), false);
+    assert.deepEqual(registry.ensureInitialized().installed, []);
+  } finally {
+    s.clean();
+  }
+});
+
+test('a catalog can carry builds for several core APIs; this core installs the newest one it supports', async () => {
+  const s = makeSandbox();
+  try {
+    const build = (version, coreApi) => ({ id: 'telemetry', version, coreApi, bytes: pluginBundle(signer, 'telemetry', version, {}, { coreApi }) });
+    const gh = { release: release(signer, [build('2.0.0', 2), build('2.2.0', 3), build('9.0.0', 4)]) };
+    const { fetcher } = fakeGithub(gh);
+    const registry = makeRegistry(s, { fetcher });
+    assert.equal((await registry.installModule('telemetry')).version, '2.2.0');
+    gh.release = release(signer, [build('9.0.0', 4)], { publishedAt: '2026-12-14T00:00:00.000Z' });
+    await assert.rejects(registry.updateModule('telemetry'), /没有适配当前核心/);
+    await assert.rejects(registry.importOffline(build('9.1.0', 4).bytes), /请先更新 Antigravity Max/);
+    assert.equal(registry.listModules().find(m => m.id === 'telemetry').installedVersion, '2.2.0');
+  } finally {
+    s.clean();
+  }
+});
+
+test('uninstall stops the plugin before deleting it, keeps settings for reinstall, and purge spares data another plugin shares', async () => {
+  const s = makeSandbox();
+  try {
+    const telemetry = pluginBundle(signer, 'telemetry', '2.2.0', {}, { coreApi: 3, manifest: { dataFiles: ['account-timeline.json', 'quota-samples.json'] } });
+    const liveBurn = pluginBundle(signer, 'live-burn', '2.0.0', {}, { manifest: { sharedDataFiles: ['account-timeline.json'] } });
+    const { fetcher } = fakeGithub({ release: release(signer, [
+      { id: 'optics', version: '2.0.0', bytes: optics() },
+      { id: 'telemetry', version: '2.2.0', coreApi: 3, bytes: telemetry },
+      { id: 'live-burn', version: '2.0.0', bytes: liveBurn }
+    ]) });
+    const stops = [];
+    let registry;
+    registry = makeRegistry(s, {
+      fetcher,
+      stopModule: async (id, opts) => {
+        stops.push({ id, ...opts, dirPresent: existsSync(join(s.dataDir, 'modules', id)), stillSelected: registry.ensureInitialized().installed.includes(id) });
+        return { ok: true, failures: [] };
+      }
+    });
+    const settings = createSettingsStore(s.dataDir);
+    await registry.installMany(['optics', 'telemetry', 'live-burn']);
+    settings.set({ themePalette: 'aurora', wallpaperBlur: 12 });
+    writeFileSync(join(s.dataDir, 'optics-wallpaper.json'), '{}');
+
+    await registry.uninstallModule('optics');
+    assert.deepEqual(stops, [{ id: 'optics', uninstall: true, purgeData: false, dirPresent: true, stillSelected: false }]);
+    assert.equal(existsSync(join(s.dataDir, 'modules', 'optics')), false);
+    assert.equal(existsSync(join(s.dataDir, 'optics-wallpaper.json')), true);
+    settings.set({ themePalette: 'native' });
+    await registry.installModule('optics');
+    assert.equal(settings.get().themePalette, 'aurora');
+    assert.equal(settings.get().wallpaperBlur, 12);
+    assert.deepEqual(registry.ensureInitialized().explicitlyUninstalled, []);
+
+    await registry.uninstallModule('optics', { purgeData: true });
+    assert.equal(existsSync(join(s.dataDir, 'optics-wallpaper.json')), false);
+    assert.equal(settings.get().themePalette, DEFAULT_SETTINGS.themePalette);
+
+    writeFileSync(join(s.dataDir, 'account-timeline.json'), '[]');
+    writeFileSync(join(s.dataDir, 'quota-samples.json'), '[]');
+    await registry.uninstallModule('telemetry', { purgeData: true });
+    assert.equal(existsSync(join(s.dataDir, 'quota-samples.json')), false);
+    assert.equal(existsSync(join(s.dataDir, 'account-timeline.json')), true, 'live-burn still reads it');
+    assert.deepEqual(registry.activeIds(), ['live-burn']);
+  } finally {
+    s.clean();
+  }
+});
+
+test('purge keeps the credential index and reports failures when keychain removal fails', async () => {
+  const s = makeSandbox();
+  try {
+    const ssh = pluginBundle(signer, 'ssh-remote', '2.0.0', {}, { manifest: { dataFiles: ['ssh-projects', 'ssh-servers.json'] } });
+    const { fetcher } = fakeGithub({ release: release(signer, [{ id: 'ssh-remote', version: '2.0.0', bytes: ssh }]) });
+    const vaults = { ssh: { removePassword: async () => ({ ok: false, error: 'keychain locked' }) }, secrets: { deleteSecret: async () => ({ ok: true }) } };
+    const registry = makeRegistry(s, { fetcher, vaults });
+    await registry.installModule('ssh-remote');
+    mkdirSync(join(s.dataDir, 'ssh-projects'), { recursive: true });
+    writeFileSync(join(s.dataDir, 'ssh-projects', 'hosts.json'), JSON.stringify({ hosts: { h1: { host: 'example' } } }));
+    writeFileSync(join(s.dataDir, 'ssh-servers.json'), '{}');
+    const res = await registry.uninstallModule('ssh-remote', { purgeData: true });
+    assert.deepEqual(res.credentialFailures, [{ id: 'h1', error: 'keychain locked' }]);
+    assert.equal(existsSync(join(s.dataDir, 'ssh-projects', 'hosts.json')), true);
+    assert.equal(existsSync(join(s.dataDir, 'ssh-servers.json')), false);
+  } finally {
+    s.clean();
+  }
+});
+
+test('after a core upgrade, plugins from the previous core are fetched again and the managed agy-fast carries over', async () => {
+  const s = makeSandbox();
+  try {
+    // What v1.5.1 left behind: a flat copy without the new plugin API, and agy-fast managed through workspace navigation.
+    for (const id of ['telemetry', 'workspace-nav']) {
+      mkdirSync(join(s.dataDir, 'modules', id), { recursive: true });
+      writeFileSync(join(s.dataDir, 'modules', id, 'module.json'), JSON.stringify({ id, version: '1.5.1', coreRange: '>=1.4.10' }));
+    }
+    writeFileSync(join(s.dataDir, 'modules-manifest.json'), JSON.stringify({ format: 1, installed: ['telemetry', 'workspace-nav'], explicitlyUninstalled: ['optics'] }));
+    writeFileSync(join(s.dataDir, 'agy-fast-managed.json'), JSON.stringify({ managedBy: 'agy-max', version: '0.3.5' }));
+    // telemetry needs a 2.2.0+ build on this core; the others are fine at 2.0.0.
+    const build = id => id === 'telemetry' ? { id, version: '2.2.0', coreApi: 3, bytes: pluginBundle(signer, id, '2.2.0', {}, { coreApi: 3 }) } : { id, version: '2.0.0', bytes: pluginBundle(signer, id, '2.0.0', {}) };
+    const gh = { offline: true, release: release(signer, ['telemetry', 'workspace-nav', 'agy-fast', 'optics'].map(build)) };
+    const { fetcher } = fakeGithub(gh);
+    const registry = makeRegistry(s, { fetcher });
+
+    const before = Object.fromEntries(registry.listModules().map(m => [m.id, m]));
+    assert.equal(before.telemetry.active, false);
+    assert.equal(before.telemetry.needsRepair, true);
+    assert.match(before.telemetry.error, /旧版接口/);
+    assert.equal(before['agy-fast'].needsRepair, true);
+    assert.equal(before.optics.needsRepair, false);
+
+    // Offline: nothing changes and the old selection is kept for later.
+    assert.ok((await registry.repairSelected()).every(r => !r.ok));
+    assert.deepEqual(registry.ensureInitialized().installed, ['telemetry', 'workspace-nav']);
+
+    gh.offline = false;
+    const results = await registry.repairSelected();
+    assert.deepEqual(results.map(r => [r.id, r.ok]), [['telemetry', true], ['workspace-nav', true], ['agy-fast', true]]);
+    assert.deepEqual(registry.activeIds(), ['telemetry', 'workspace-nav', 'agy-fast']);
+    assert.equal(existsSync(join(s.dataDir, 'modules', 'telemetry', 'module.json')), false, 'the flat copy was set aside');
+    assert.deepEqual(readdirSync(join(s.dataDir, 'modules')).filter(name => name.startsWith('.trash-')), []);
+  } finally {
+    s.clean();
+  }
+});
+
+test('v1.4.x selections inferred from settings wait for a package and honor an explicit uninstall', async () => {
+  const s = makeSandbox();
+  try {
+    writeFileSync(join(s.dataDir, 'settings.json'), JSON.stringify({ themePalette: 'aurora', proxyEnabled: true }));
+    const registry = makeRegistry(s);
+    assert.deepEqual(registry.ensureInitialized().pendingLegacy, ['optics', 'proxy']);
+    await registry.uninstallModule('proxy');
+    assert.deepEqual(registry.ensureInitialized().pendingLegacy, ['optics']);
+    assert.equal(readJson(join(s.dataDir, 'settings.json')).themePalette, 'aurora');
+  } finally {
+    s.clean();
+  }
+});
+
+test('an offline collection is verified, kept, and installs plugins without network', async () => {
+  const s = makeSandbox();
+  try {
+    const rel = release(signer, ['optics', 'i18n'].map(id => ({ id, version: '2.0.0', bytes: id === 'optics' ? optics() : pluginBundle(signer, id, '2.0.0', {}) })));
+    const registry = makeRegistry(s);
+    const res = await registry.importOffline(offlineCollection(rel), { install: ['optics'] });
+    assert.deepEqual(res.available, ['i18n', 'optics']);
+    assert.deepEqual(res.installed, ['optics']);
+    assert.deepEqual(registry.activeIds(), ['optics']);
+    const later = await registry.installModule('i18n');
+    assert.equal(later.delivery, 'offline');
+
+    const forged = { ...rel, signature: stranger.sign(rel.catalogBytes) };
+    await assert.rejects(makeRegistry(makeSandbox()).importOffline(offlineCollection(forged)), /签名无效/);
+    const swapped = { ...rel, assets: { ...rel.assets, 'agy-plugin-optics-v2.0.0.bundle.gz': optics('2.0.0', { clientScripts: [] }) } };
+    const s2 = makeSandbox();
+    try {
+      const partial = await makeRegistry(s2).importOffline(offlineCollection(swapped), { install: ['optics', 'i18n'] });
+      assert.deepEqual(partial.installed, ['i18n']);
+      assert.equal(partial.failed[0].id, 'optics');
+    } finally {
+      s2.clean();
     }
 
-    const leanSrc = nativeSource('https://127.0.0.1:5000', [], {
-      activeModules: registry.activeIds(),
-      modulesCatalog: registry.listModules(),
-      resolveModuleDir: id => registry.moduleDir(id)
-    });
-    assert.equal(leanSrc.includes('function createOptics'), false);
-    assert.equal(leanSrc.includes('client script live-burn.js failed'), false);
-    assert.equal(leanSrc.includes('client script pet-bot.js failed'), false);
-    assert.equal(leanSrc.includes('client script mobile-link.js failed'), false);
-    assert.equal(leanSrc.includes('globalThis.__agyCreateSshProjects ='), true);
-    assert.equal(leanSrc.includes('function installSshCommandPaste'), true);
-    assert.equal(leanSrc.includes('__agyInlineImages'), true);
-    assert.equal(leanSrc.includes('__agyCreateAuxFileTree'), true);
-
-    const leanHash = leanSrc.match(/__agyNativeBuildHash="([0-9a-f]+)"/)?.[1];
-    const withOpticsSrc = nativeSource('https://127.0.0.1:5000', [], {
-      activeModules: [...registry.activeIds(), 'optics'],
-      resolveModuleDir: id => registry.moduleDir(id)
-    });
-    const opticsHash = withOpticsSrc.match(/__agyNativeBuildHash="([0-9a-f]+)"/)?.[1];
-    assert.notEqual(leanHash, opticsHash);
-    assert.equal(withOpticsSrc.includes('function createOptics'), true);
+    const single = await makeRegistry(s).importOffline(pluginBundle(signer, 'proxy', '2.0.0', {}));
+    assert.deepEqual(single.installed, ['proxy']);
   } finally {
     s.clean();
   }
 });
 
-test('online SHA-256 verified module download, offline seed fallback, and data-preserving vs purge uninstall', async () => {
+test('developer directories load only when mounted explicitly and are never deleted', async () => {
   const s = makeSandbox();
   try {
-    const settingsStore = createSettingsStore(s.dataDir);
-    const opticsBundle = collectModuleBundle(join(REPO_ROOT, 'packages', 'optics'), PKG_VERSION, { repoRoot: REPO_ROOT });
-    const opticsGz = encodeModuleBundle(opticsBundle);
-    const opticsAsset = moduleReleaseName('optics', PKG_VERSION);
-    const opticsSha = sha256Hex(opticsGz);
+    const conventional = join(s.home, '.gemini', 'config', 'plugins', 'agy-optics');
+    mkdirSync(conventional, { recursive: true });
+    writeFileSync(join(conventional, 'module.json'), JSON.stringify({ id: 'optics', version: '9.9.9', coreApi: 2 }));
+    const registry = makeRegistry(s);
+    assert.equal(registry.isActive('optics'), false, 'no implicit dev mount');
+    await assert.rejects(registry.mountDev('optics', 'relative/dir'), /绝对路径/);
+    await assert.rejects(registry.mountDev('i18n', conventional), /不是 i18n/);
+    await registry.mountDev('optics', conventional);
+    const mod = registry.listModules().find(m => m.id === 'optics');
+    assert.equal(mod.source, 'dev-local');
+    assert.equal(mod.active, true);
+    await assert.rejects(registry.uninstallModule('optics'), /开发目录/);
+    await registry.unmountDev('optics');
+    assert.equal(registry.isActive('optics'), false);
+    assert.equal(existsSync(join(conventional, 'module.json')), true);
+  } finally {
+    s.clean();
+  }
+});
 
-    let networkMode = 'ok';
-    const fetcher = async url => {
-      if (networkMode === 'offline') throw new Error('connect ETIMEDOUT');
-      if (String(url).endsWith('.sha256')) {
-        return { ok: true, text: async () => `${networkMode === 'tampered' ? '0'.repeat(64) : opticsSha}  ${opticsAsset}\n` };
+test('an unreadable manifest is not treated as a first install, and leftover directories are removed on the next start', async () => {
+  const s = makeSandbox();
+  try {
+    const { fetcher } = fakeGithub({ release: release(signer, [{ id: 'optics', version: '2.0.0', bytes: optics() }]) });
+    await makeRegistry(s, { fetcher }).installModule('optics');
+    const manifestPath = join(s.dataDir, 'modules-manifest.json');
+    const saved = readFileSync(manifestPath, 'utf8');
+    writeFileSync(manifestPath, '{broken');
+    const blind = makeRegistry(s);
+    assert.deepEqual(blind.ensureInitialized().installed, ['optics']);
+    assert.equal(readFileSync(manifestPath, 'utf8'), '{broken');
+
+    writeFileSync(manifestPath, saved);
+    mkdirSync(join(s.dataDir, 'modules', '.trash-optics-1234'), { recursive: true });
+    const manifest = JSON.parse(saved);
+    writeFileSync(manifestPath, JSON.stringify({ ...manifest, pendingRemoval: ['.trash-optics-1234', '../escape'] }));
+    const registry = makeRegistry(s);
+    assert.deepEqual(registry.ensureInitialized().pendingRemoval, []);
+    assert.equal(existsSync(join(s.dataDir, 'modules', '.trash-optics-1234')), false);
+  } finally {
+    s.clean();
+  }
+});
+
+test('downloads stop at the 16 MiB cap from Content-Length and while streaming', async () => {
+  const s = makeSandbox();
+  try {
+    const rel = release(signer, [{ id: 'optics', version: '2.0.0', bytes: optics() }]);
+    const { fetcher: base } = fakeGithub({ release: rel });
+    const big = async url => url.endsWith('.bundle.gz')
+      ? new Response(new ReadableStream({ pull(c) { c.enqueue(new Uint8Array(1024 * 1024)); } }))
+      : base(url);
+    await assert.rejects(makeRegistry(s, { fetcher: big }).installModule('optics'), /过大/);
+    const declared = async url => url.endsWith('.bundle.gz') ? new Response('x', { headers: { 'content-length': String(17 * 1024 * 1024) } }) : base(url);
+    await assert.rejects(makeRegistry(s, { fetcher: declared }).installModule('optics'), /过大/);
+  } finally {
+    s.clean();
+  }
+});
+
+test('window scripts follow each plugin\'s declared slot, and one broken plugin script is isolated', () => {
+  const s = makeSandbox();
+  try {
+    const plugin = (id, files, manifest) => {
+      const dir = join(s.root, 'plugins', id);
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, 'module.json'), JSON.stringify({ id, version: '2.0.0', coreApi: 2, ...manifest }));
+      for (const [name, text] of Object.entries(files)) {
+        mkdirSync(dirname(join(dir, name)), { recursive: true });
+        writeFileSync(join(dir, name), text);
       }
-      return {
-        ok: true,
-        url: 'https://objects.githubusercontent.com/release-asset',
-        arrayBuffer: async () => opticsGz
-      };
+      return dir;
     };
-
-    const changes = [];
-    const registry = createModuleRegistry({
-      home: s.home,
-      pluginRoot: REPO_ROOT,
-      dataDir: s.dataDir,
-      settingsStore,
-      defaultSettings: DEFAULT_SETTINGS,
-      version: PKG_VERSION,
-      githubUrl: 'https://github.com/wangbingnan136/agy-max',
-      fetcher,
-      onModulesChanged: evt => { changes.push(`${evt.action}:${evt.id}`); }
-    });
-
-    // 1. Online verified install
-    const resOnline = await registry.installModule('optics');
-    assert.equal(resOnline.delivery, 'online');
-    assert.equal(registry.isActive('optics'), true);
-    assert.equal(existsSync(join(s.dataDir, 'modules', 'optics', 'prism-optics.js')), true);
-
-    // 2. Offline resilient fallback to local dormant seed (solves no-network proxy bootstrap)
-    networkMode = 'offline';
-    const resSeed = await registry.installModule('proxy');
-    assert.equal(resSeed.delivery, 'seed');
-    assert.equal(registry.isActive('proxy'), true);
-
-    // 3. Tampered online checksum is rejected and safely falls back to verified local seed
-    await registry.uninstallModule('proxy', { purgeData: true });
-    networkMode = 'tampered';
-    const resTamperFallback = await registry.installModule('proxy');
-    assert.equal(resTamperFallback.delivery, 'seed');
-    assert.equal(registry.isActive('proxy'), true);
-
-    // 4. Customize optics settings, then uninstall WITHOUT purge -> settings snapshot preserved & restored on reinstall
-    settingsStore.set({ themePalette: 'aurora', userBubbleTint: true, userBubbleColor: '#336699' });
-    await registry.uninstallModule('optics', { purgeData: false });
-    assert.equal(registry.isActive('optics'), false);
-    assert.equal(registry.listModules().find(m => m.id === 'optics').hasSavedData, true);
-
-    settingsStore.set({ themePalette: 'native', userBubbleTint: false });
-    await registry.installModule('optics', { preferSeed: true });
-    assert.equal(settingsStore.get().themePalette, 'aurora');
-    assert.equal(settingsStore.get().userBubbleTint, true);
-    assert.equal(settingsStore.get().userBubbleColor, '#336699');
-
-    // 5. Uninstall WITH purgeData: true -> snapshot wiped & settings reset to defaults
-    await registry.uninstallModule('optics', { purgeData: true });
-    assert.equal(registry.isActive('optics'), false);
-    assert.equal(registry.listModules().find(m => m.id === 'optics').hasSavedData, false);
-    assert.equal(settingsStore.get().themePalette, 'native');
-    assert.equal(settingsStore.get().userBubbleTint, false);
-    assert.ok(changes.includes('install:optics'));
-    assert.ok(changes.includes('uninstall:optics'));
-  } finally {
-    s.clean();
-  }
-});
-
-test('chat-flow reinstall migrates legacy long-paste settings snapshots before validation', async () => {
-  const s = makeSandbox();
-  try {
-    buildAllModuleSeeds(REPO_ROOT);
-    const settingsStore = createSettingsStore(s.dataDir);
-    const registry = createModuleRegistry({ home: s.home, pluginRoot: REPO_ROOT, dataDir: s.dataDir, settingsStore, defaultSettings: DEFAULT_SETTINGS, version: PKG_VERSION });
-    await registry.uninstallModule('chat-flow', { purgeData: false });
-    const snapshot = join(s.dataDir, 'module_data', 'chat-flow', 'settings.snapshot.json');
-    mkdirSync(join(s.dataDir, 'module_data', 'chat-flow'), { recursive: true });
-    writeFileSync(snapshot, JSON.stringify({ longPasteAttach: true, longPasteThreshold: 8000 }));
-    await registry.installModule('chat-flow', { preferSeed: true });
-    assert.equal(settingsStore.get().longPasteMode, 'attachment');
-    assert.equal(settingsStore.get().longPasteThreshold, 4000);
-  } finally { s.clean(); }
-});
-
-test('Scheme C dev-local directory takes priority and v1.4.x upgrade keeps the optional modules in use', async () => {
-  const s = makeSandbox();
-  try {
-    // Simulate a v1.4.x user who had proxy, multi-account and SSH projects before upgrading
-    writeFileSync(join(s.dataDir, 'settings.json'), JSON.stringify({
-      enabled: true,
-      proxyEnabled: true,
-      proxyUrl: 'http://127.0.0.1:7897',
-      multiAccount: true
-    }));
-    writeFileSync(join(s.dataDir, 'accounts.json'), JSON.stringify({
-      activeId: 'acc-1',
-      accounts: [{ id: 'acc-1', email: 'user@example.com' }]
-    }));
-    // ssh-projects stores hosts as an id-keyed object, not an array
-    mkdirSync(join(s.dataDir, 'ssh-projects'), { recursive: true });
-    writeFileSync(join(s.dataDir, 'ssh-projects', 'hosts.json'), JSON.stringify({ format: 1, hosts: { 'host-1': { id: 'host-1' } } }));
-
-    // Place a standalone Dev-Local plugin at ~/.gemini/config/plugins/agy-optics
-    const devOpticsDir = join(s.home, '.gemini', 'config', 'plugins', 'agy-optics');
-    mkdirSync(devOpticsDir, { recursive: true });
-    writeFileSync(join(devOpticsDir, 'module.json'), JSON.stringify({ id: 'optics', version: '1.4.1', clientScripts: ['prism-optics.js'] }));
-    writeFileSync(join(devOpticsDir, 'prism-optics.js'), '/* custom-dev-optics-marker */');
-
-    const settingsStore = createSettingsStore(s.dataDir);
-    const registry = createModuleRegistry({
-      home: s.home,
-      pluginRoot: REPO_ROOT,
-      dataDir: s.dataDir,
-      settingsStore,
-      defaultSettings: DEFAULT_SETTINGS,
-      version: PKG_VERSION
-    });
-
-    const list = registry.listModules();
-    const byId = new Map(list.map(m => [m.id, m]));
-    assert.equal(byId.get('proxy').active, true);
-    assert.equal(byId.has('accounts'), false);
-    assert.equal(byId.get('ssh-remote').active, true);
-    assert.equal(byId.get('ssh-remote').hasSavedData, true);
-    assert.equal(registry.isActive('telemetry'), true);
-    assert.equal(byId.get('optics').active, true);
-    assert.equal(byId.get('optics').source, 'dev-local');
-    assert.equal(byId.get('optics').installedVersion, '1.4.1');
-    assert.equal(byId.get('optics').localPath, devOpticsDir);
-
-    const devSrc = nativeSource('https://127.0.0.1:5000', [], {
-      activeModules: registry.activeIds(),
-      resolveModuleDir: id => registry.moduleDir(id)
-    });
-    assert.ok(devSrc.includes('custom-dev-optics-marker'));
-
-    // Dev-local directory cannot be deleted by store uninstall
-    await assert.rejects(() => registry.uninstallModule('optics'), /本地开发目录挂载/);
-    assert.equal(existsSync(join(devOpticsDir, 'prism-optics.js')), true);
+    const dirs = {
+      'chat-flow': plugin('chat-flow', { 'a.js': '/*chat-early*/', 'b.js': '/*chat-panels*/' }, { clientScripts: ['a.js', 'b.js'], clientStage: 'panels', clientStages: { 'a.js': 'early' }, clientOrder: 10 }),
+      optics: plugin('optics', { 'o.js': '(() => { const broken = ;' }, { clientScripts: ['o.js'], clientStage: 'panels', clientOrder: 5 }),
+      telemetry: plugin('telemetry', { 'lib/cache.mjs': 'export function cacheHelper(){}', 't.js': '/*telemetry-early*/' }, { clientScripts: ['t.js'], clientStage: 'early', clientOrder: 30, clientHelpers: ['lib/cache.mjs'], coreClientHelpers: ['dashboard.mjs', 'native-host.mjs'] }),
+      'workspace-nav': plugin('workspace-nav', { 'w.js': "throw new Error('boom-nav');" }, { clientScripts: ['w.js', 'missing.js'] })
+    };
+    const src = ids => nativeSource('https://127.0.0.1:5000', [], { activeModules: ids, resolveModuleDir: id => dirs[id] || '', initialSettings: DEFAULT_SETTINGS });
+    const all = src(Object.keys(dirs));
+    assert.doesNotThrow(() => new vm.Script(all));
+    const at = marker => all.indexOf(marker);
+    const nativeClientEnd = at('/*chat-early*/');
+    assert.ok(nativeClientEnd > 0 && at('/*chat-early*/') < at('/*telemetry-early*/'));
+    assert.ok(at('/*telemetry-early*/') < at('__agyCreatePrismIntegration'), 'early scripts run before the panels');
+    assert.ok(at('client script o.js failed') < at('/*chat-panels*/'), 'optics orders before chat-flow in the panels slot');
+    assert.ok(at('/*chat-panels*/') < at('__agyCreatePrismIntegration'));
+    assert.ok(at("throw new Error('boom-nav')") > at('__agyCreatePrismIntegration'), 'late slot by default');
+    assert.equal(all.includes('const broken = ;'), false);
+    assert.ok(all.includes('console.error("[agy-max] module \\"optics\\" client script o.js failed"'));
+    assert.ok(all.includes('client script missing.js failed'));
+    assert.ok(all.includes('function cacheHelper(){}'));
+    assert.ok(all.includes('function modelIdentity('), 'public core helper inlined');
+    assert.equal(all.includes('export function startNativeIntegration'), false, 'private core files are never inlined');
+    const hash = text => text.match(/__agyNativeBuildHash="([0-9a-f]+)"/)[1];
+    assert.notEqual(hash(src(['chat-flow'])), hash(src(['chat-flow', 'optics'])));
+    assert.equal(src(['chat-flow']).includes('/*telemetry-early*/'), false);
   } finally {
     s.clean();
   }
@@ -348,8 +530,8 @@ test('ModulesCenter UI renders active/inactive cards, dev-local badges, and hide
 
   hookIdx = 0; stateSlots = [false, 'telemetry'];
   const settingsTelemetry = renderTree(h(panels.Settings));
-  assert.equal(settingsTelemetry.includes('agy-setting-row-contextRing'), true);
-  assert.equal(settingsTelemetry.includes('agy-auto-update'), false);
+  assert.equal(settingsTelemetry.includes('agy-setting-row-contextRing'), false);
+  assert.equal(settingsTelemetry.includes('agy-module-drawer'), false);
 
   activeSet.add('optics');
   hookIdx = 0; stateSlots = [false, 'optics'];
@@ -377,468 +559,8 @@ test('ModulesCenter UI renders active/inactive cards, dev-local badges, and hide
   assert.equal(settingsChatEff.includes('agy-setting-row-sidebarProjectPin'), false);
 });
 
-test('all package manifests, module sources, and build scripts contain zero middle-dot characters (U+00B7)', () => {
-  const filesToCheck = [join(REPO_ROOT, 'scripts', 'build-seeds.mjs'), join(REPO_ROOT, 'tests', 'modular-architecture.test.mjs')];
-  for (const dirName of ['core', ...ALL_MODULE_IDS]) {
-    const pkgDir = join(REPO_ROOT, 'packages', dirName);
-    for (const entry of readdirSync(pkgDir)) {
-      if (/\.(?:m?js|json)$/.test(entry)) filesToCheck.push(join(pkgDir, entry));
-    }
-  }
-  for (const file of filesToCheck) {
-    const content = readFileSync(file, 'utf8');
-    assert.equal(content.includes('\u00b7'), false, `Unexpected middle dot in ${file}`);
-  }
-});
 
-test('all unpacked module bundles load service.mjs cleanly outside repo tree with zero parent-relative imports', async () => {
-  buildAllModuleSeeds(REPO_ROOT);
-  for (const modId of ALL_MODULE_IDS) {
-    const pkgDir = join(REPO_ROOT, 'packages', modId);
-    for (const entry of readdirSync(pkgDir)) {
-      if (!/\.(?:m?js)$/.test(entry) || /\.test\.m?js$/.test(entry)) continue;
-      const src = readFileSync(join(pkgDir, entry), 'utf8');
-      assert.equal(/(?:from|import)\s*\(?['"]\.\.\//.test(src), false, `Parent-relative import forbidden in ${modId}/${entry}`);
-    }
-  }
-
-  const s = makeSandbox();
-  try {
-    const settingsStore = createSettingsStore(s.dataDir);
-    const registry = createModuleRegistry({
-      home: s.home,
-      pluginRoot: REPO_ROOT,
-      dataDir: s.dataDir,
-      settingsStore,
-      defaultSettings: DEFAULT_SETTINGS,
-      version: PKG_VERSION
-    });
-    for (const optId of ['optics', 'live-burn', 'pet-bot', 'mobile-link', 'proxy']) {
-      await registry.installModule(optId, { preferSeed: true });
-    }
-    const bus = createHookBus();
-    const coreCtx = {
-      pluginRoot: REPO_ROOT,
-      dataDir: s.dataDir,
-      appDir: join(s.home, '.gemini', 'antigravity'),
-      settings: settingsStore,
-      remote: {},
-      parseSessionData: () => ({ turns: [], requests: [], executions: [] }),
-      marketplaceTranslator: { translate: async items => items },
-      triggerRelaunch: () => ({ scheduled: false }),
-      isRelaunchPending: () => false
-    };
-    for (const modId of ALL_MODULE_IDS) {
-      const modDir = registry.moduleDir(modId);
-      assert.ok(modDir && modDir.startsWith(s.dataDir), `Expected ${modId} unpacked under dataDir, got ${modDir}`);
-      const entryPath = join(modDir, 'service.mjs');
-      if (existsSync(entryPath)) {
-        const mod = await import(pathToFileURL(entryPath).href);
-        if (typeof mod.registerModule === 'function') {
-          await mod.registerModule(bus, coreCtx);
-        }
-      }
-    }
-  } finally {
-    s.clean();
-  }
-});
-
-test('syncIntegrations: true initializes without recursion and toggles SSH MCP + boundary hook cleanly', async () => {
-  const s = makeSandbox();
-  try {
-    const installedDir = join(s.home, '.gemini', 'config', 'plugins', 'agy-max');
-    mkdirSync(installedDir, { recursive: true });
-    writeFileSync(join(installedDir, 'plugin.json'), JSON.stringify({ id: 'agy-max', version: '1.4.1' }));
-    writeFileSync(join(installedDir, 'mcp_config.json'), JSON.stringify({ mcpServers: { stale: { command: 'node' } } }));
-    writeFileSync(join(installedDir, 'hooks.json'), JSON.stringify({
-      'agy-max-telemetry': { enabled: false },
-      'agy-max-ssh-boundary': { enabled: true },
-      'agy-max/image-compact': { enabled: true }
-    }));
-
-    const settingsStore = createSettingsStore(s.dataDir);
-    settingsStore.set({ imageCompactDedupRead: false });
-    const registry = createModuleRegistry({
-      home: s.home,
-      pluginRoot: REPO_ROOT,
-      installedPluginDir: installedDir,
-      dataDir: s.dataDir,
-      settingsStore,
-      defaultSettings: DEFAULT_SETTINGS,
-      version: PKG_VERSION,
-      syncIntegrations: true
-    });
-
-    assert.deepEqual(registry.activeIds(), DEFAULT_MODULE_IDS);
-    assert.equal(registry.isActive('i18n'), true);
-    assert.equal(registry.isActive('ssh-remote'), true);
-
-    const mcpInitial = JSON.parse(readFileSync(join(installedDir, 'mcp_config.json'), 'utf8'));
-    const hooksInitial = JSON.parse(readFileSync(join(installedDir, 'hooks.json'), 'utf8'));
-    assert.deepEqual(mcpInitial, { mcpServers: {} });
-    assert.equal('agy-max-ssh-boundary' in hooksInitial, false);
-    assert.equal(hooksInitial['agy-max/image-compact'].enabled, false);
-    settingsStore.set({ imageCompact: false, imageCompactDedupRead: true });
-    registry.syncIntegrations();
-    assert.equal(JSON.parse(readFileSync(join(installedDir, 'hooks.json'), 'utf8'))['agy-max/image-compact'].enabled, true);
-
-    await registry.uninstallModule('ssh-remote');
-    assert.equal(registry.isActive('ssh-remote'), false);
-    await registry.installModule('ssh-remote', { preferSeed: true });
-    assert.equal(registry.isActive('ssh-remote'), true);
-    assert.deepEqual(JSON.parse(readFileSync(join(installedDir, 'mcp_config.json'), 'utf8')), { mcpServers: {} });
-  } finally {
-    s.clean();
-  }
-});
-
-test('concurrent installs keep both modules, online modules refresh on core upgrade, purge clears keychain secrets, saved SSH data keeps the boundary on', async () => {
-  const s = makeSandbox();
-  try {
-    const installedDir = join(s.home, '.gemini', 'config', 'plugins', 'agy-max');
-    mkdirSync(installedDir, { recursive: true });
-    writeFileSync(join(installedDir, 'plugin.json'), '{}');
-    writeFileSync(join(installedDir, 'mcp_config.json'), JSON.stringify({ mcpServers: {} }));
-    writeFileSync(join(installedDir, 'hooks.json'), JSON.stringify({ 'agy-max-ssh-boundary': { enabled: false } }));
-    const assets = Object.fromEntries(['proxy', 'optics'].map(id => {
-      // Stand-in for the module as published for core 1.4.0, before its coreRange was raised.
-      const srcDir = join(s.root, 'published', id);
-      fs.cpSync(join(REPO_ROOT, 'packages', id), srcDir, { recursive: true });
-      const manifest = JSON.parse(readFileSync(join(srcDir, 'module.json'), 'utf8'));
-      writeFileSync(join(srcDir, 'module.json'), JSON.stringify({ ...manifest, coreRange: '>=1.4.0' }));
-      return [moduleReleaseName(id, '1.4.0'), encodeModuleBundle(collectModuleBundle(srcDir, '1.4.0', { repoRoot: REPO_ROOT }))];
-    }));
-    let releaseOptics;
-    const opticsGate = new Promise(resolve => { releaseOptics = resolve; });
-    const fetcher = async url => {
-      const name = String(url).split('/').pop();
-      if (name.endsWith('.sha256')) return { ok: true, text: async () => `${sha256Hex(assets[name.slice(0, -7)])}  ${name.slice(0, -7)}\n` };
-      if (name.includes('optics')) await opticsGate;
-      return { ok: true, url: 'https://objects.githubusercontent.com/asset', arrayBuffer: async () => assets[name] };
-    };
-    const removed = { providers: [], ssh: [] };
-    const vaults = { secrets: { deleteSecret: key => (removed.providers.push(key), { ok: true }) }, ssh: { removePassword: id => (removed.ssh.push(id), { ok: true, status: 'missing' }) } };
-    const make = version => createModuleRegistry({
-      home: s.home, pluginRoot: REPO_ROOT, installedPluginDir: installedDir, dataDir: s.dataDir,
-      settingsStore: createSettingsStore(s.dataDir), defaultSettings: DEFAULT_SETTINGS,
-      version, githubUrl: 'https://github.com/owner/repo', fetcher, syncIntegrations: true, vaults
-    });
-
-    const old = make('1.4.0');
-    const slowInstall = old.installModule('optics');
-    await old.installModule('proxy');
-    releaseOptics();
-    assert.equal((await slowInstall).delivery, 'online');
-    assert.equal(old.isActive('proxy'), true);
-    assert.equal(old.isActive('optics'), true);
-
-    const upgraded = make(PKG_VERSION);
-    upgraded.ensureInitialized();
-    const receipt = JSON.parse(readFileSync(join(s.dataDir, 'modules', 'proxy', '.agy-module-receipt.json'), 'utf8'));
-    assert.notEqual(receipt.onlineInstalled, true);
-    assert.ok(receipt.seedSha256);
-
-    writeFileSync(join(s.dataDir, 'ai-providers.json'), JSON.stringify({ providers: [{ id: 'p1', keyInVault: true }, { id: 'p2', keyInVault: true }] }));
-    await upgraded.uninstallModule('chat-flow', { purgeData: true });
-    assert.deepEqual(removed.providers, ['ai-provider:p1', 'ai-provider:p2']);
-
-    mkdirSync(join(s.dataDir, 'ssh-projects'), { recursive: true });
-    writeFileSync(join(s.dataDir, 'ssh-projects', 'hosts.json'), JSON.stringify({ format: 1, hosts: { 'host-1': { id: 'host-1' } } }));
-    writeFileSync(join(s.dataDir, 'colab-hosts.json'), JSON.stringify({ hosts: [{ alias: 'gpu-a', gpu: 'A100', keepSignIn: true }] }));
-    make(PKG_VERSION).ensureInitialized();
-    const hooksWithData = JSON.parse(readFileSync(join(installedDir, 'hooks.json'), 'utf8'));
-    assert.equal('agy-max-ssh-boundary' in hooksWithData, false);
-    assert.deepEqual(JSON.parse(readFileSync(join(installedDir, 'mcp_config.json'), 'utf8')), { mcpServers: {} });
-    await make(PKG_VERSION).uninstallModule('ssh-remote', { purgeData: true });
-    assert.deepEqual(removed.ssh, ['host-1']);
-    assert.deepEqual(removed.providers.slice(2), ['colab-signin:gpu-a'], 'saved Colab remote sign-ins leave with the module');
-    assert.equal(existsSync(join(s.dataDir, 'colab-hosts.json')), false);
-  } finally {
-    s.clean();
-  }
-});
-
-function makeRegistry(s, extra = {}) {
-  return createModuleRegistry({
-    home: s.home,
-    pluginRoot: REPO_ROOT,
-    dataDir: s.dataDir,
-    settingsStore: createSettingsStore(s.dataDir),
-    defaultSettings: DEFAULT_SETTINGS,
-    version: PKG_VERSION,
-    ...extra
-  });
-}
-
-test('each module client script is isolated: syntax errors are replaced by a logged stub and runtime throws are caught per module', () => {
-  const s = makeSandbox();
-  try {
-    const devOptics = join(s.home, '.gemini', 'config', 'plugins', 'agy-optics');
-    mkdirSync(devOptics, { recursive: true });
-    writeFileSync(join(devOptics, 'module.json'), JSON.stringify({ id: 'optics', version: '1.4.1' }));
-    writeFileSync(join(devOptics, 'prism-optics.js'), '(() => { const broken = ;');
-    const devNav = join(s.home, '.gemini', 'config', 'plugins', 'agy-workspace-nav');
-    mkdirSync(devNav, { recursive: true });
-    writeFileSync(join(devNav, 'module.json'), JSON.stringify({ id: 'workspace-nav', version: '1.4.1' }));
-    writeFileSync(join(devNav, 'aux-file-tree.js'), "throw new Error('boom-nav');");
-    const registry = makeRegistry(s);
-    const src = nativeSource('https://127.0.0.1:5000', [], {
-      activeModules: registry.activeIds(),
-      resolveModuleDir: id => registry.moduleDir(id)
-    });
-    assert.doesNotThrow(() => new vm.Script(src));
-    assert.ok(!src.includes('const broken = ;'));
-    assert.ok(src.includes('console.error("[agy-max] module \\"optics\\" client script prism-optics.js failed"'));
-    assert.ok(src.includes("try{\nthrow new Error('boom-nav');\n}catch(error){console.error(\"[agy-max] module \\\"workspace-nav\\\" client script aux-file-tree.js failed\",error);}"));
-    // Sibling modules still ship their code.
-    assert.ok(src.includes('__agyCreateWorkbench'));
-  } finally {
-    s.clean();
-  }
-});
-
-test('an unreadable module manifest is not treated as first install and is left untouched', async () => {
-  const s = makeSandbox();
-  try {
-    const registry = makeRegistry(s);
-    registry.ensureInitialized();
-    await registry.uninstallModule('i18n');
-    const manifestPath = join(s.dataDir, 'modules-manifest.json');
-    writeFileSync(manifestPath, '{"format":1,"installed":[');
-    const again = makeRegistry(s);
-    assert.equal(again.isActive('i18n'), false);
-    assert.equal(again.isActive('telemetry'), true);
-    assert.equal(readFileSync(manifestPath, 'utf8'), '{"format":1,"installed":[');
-  } finally {
-    s.clean();
-  }
-});
-
-test('module replace keeps the old directory when the swap rename stays locked and retries transient locks', async () => {
-  const s = makeSandbox();
-  const realRename = fs.renameSync;
-  try {
-    const registry = makeRegistry(s);
-    await registry.installModule('proxy', { preferSeed: true });
-    const marker = join(s.dataDir, 'modules', 'proxy', 'old-marker.txt');
-    writeFileSync(marker, 'old');
-    const lockedError = code => Object.assign(new Error(`${code}: locked`), { code });
-
-    mock.method(fs, 'renameSync', (from, to) => {
-      if (/\.stage-proxy-[^/\\]+$/.test(String(from))) throw lockedError('EPERM');
-      return realRename(from, to);
-    });
-    syncBuiltinESMExports();
-    await assert.rejects(() => registry.installModule('proxy', { preferSeed: true }), /EPERM/);
-    mock.restoreAll();
-    syncBuiltinESMExports();
-    assert.equal(readFileSync(marker, 'utf8'), 'old');
-    assert.equal(registry.isActive('proxy'), true);
-    assert.deepEqual(readdirSync(join(s.dataDir, 'modules')).filter(n => n.startsWith('.')), []);
-
-    let failures = 1;
-    mock.method(fs, 'renameSync', (from, to) => {
-      if (/\.stage-proxy-[^/\\]+$/.test(String(from)) && failures-- > 0) throw lockedError('EBUSY');
-      return realRename(from, to);
-    });
-    syncBuiltinESMExports();
-    await registry.installModule('proxy', { preferSeed: true });
-    mock.restoreAll();
-    syncBuiltinESMExports();
-    assert.equal(existsSync(marker), false);
-    assert.equal(existsSync(join(s.dataDir, 'modules', 'proxy', 'module.json')), true);
-    assert.deepEqual(readdirSync(join(s.dataDir, 'modules')).filter(n => n.startsWith('.')), []);
-  } finally {
-    mock.restoreAll();
-    syncBuiltinESMExports();
-    s.clean();
-  }
-});
-
-test('module download enforces the 16MB cap while streaming and from Content-Length, then falls back to the seed', async () => {
-  const s = makeSandbox();
-  try {
-    const asset = moduleReleaseName('optics', PKG_VERSION);
-    let pulled = 0;
-    let mode = 'stream';
-    const fetcher = async url => {
-      if (String(url).endsWith('.sha256')) return { ok: true, text: async () => `${'a'.repeat(64)}  ${asset}\n` };
-      if (mode === 'header') {
-        return {
-          ok: true,
-          headers: new Headers({ 'content-length': String(64 * 1024 * 1024) }),
-          body: { async *[Symbol.asyncIterator]() { pulled++; yield new Uint8Array(1); } },
-          arrayBuffer: async () => { throw new Error('body must not be read'); }
-        };
-      }
-      return {
-        ok: true,
-        headers: new Headers(),
-        body: { async *[Symbol.asyncIterator]() { for (let i = 0; i < 64; i++) { pulled++; yield new Uint8Array(1024 * 1024); } } },
-        arrayBuffer: async () => { throw new Error('body must be streamed'); }
-      };
-    };
-    const registry = makeRegistry(s, { githubUrl: 'https://github.com/owner/repo', fetcher });
-    assert.equal((await registry.installModule('optics')).delivery, 'seed');
-    assert.ok(pulled <= 17, `pulled ${pulled} chunks`);
-    pulled = 0;
-    mode = 'header';
-    assert.equal((await registry.installModule('optics')).delivery, 'seed');
-    assert.equal(pulled, 0);
-  } finally {
-    s.clean();
-  }
-});
-
-test('coreRange is enforced at install and load time', async () => {
-  const s = makeSandbox();
-  try {
-    const devProxy = join(s.home, '.gemini', 'config', 'plugins', 'agy-proxy');
-    mkdirSync(devProxy, { recursive: true });
-    writeFileSync(join(devProxy, 'module.json'), JSON.stringify({ id: 'proxy', version: '9.0.0', coreRange: '>=9.0.0' }));
-    const registry = makeRegistry(s);
-    const proxy = registry.listModules().find(m => m.id === 'proxy');
-    assert.equal(proxy.installed, true);
-    assert.equal(proxy.active, false);
-    assert.match(proxy.error, /核心版本 >=9\.0\.0/);
-    assert.equal(registry.activeIds().includes('proxy'), false);
-    assert.equal(registry.isActive('telemetry'), true);
-
-    const oldCore = makeRegistry(s, { version: '1.3.9' });
-    await assert.rejects(() => oldCore.installModule('i18n', { preferSeed: true }), /核心版本 >=1\.4\.0/);
-
-    const v145Core = makeRegistry(s, { version: '1.4.5' });
-    await assert.rejects(() => v145Core.installModule('telemetry', { preferSeed: true }), /核心版本 >=1\.4\.10/);
-
-    // These modules call core APIs first shipped in 1.4.7.
-    const v146Core = makeRegistry(s, { version: '1.4.6' });
-    for (const id of ['chat-flow', 'optics', 'ssh-remote']) {
-      await assert.rejects(() => v146Core.installModule(id, { preferSeed: true }), /核心版本 >=1\.4\.7/);
-    }
-    assert.equal(existsSync(join(s.dataDir, 'modules', 'optics')), false);
-    await v146Core.installModule('i18n', { preferSeed: true });
-
-    // telemetry stores settings keys and workspace-nav imports lib/diagnostics.mjs, both requiring 1.4.10;
-    // 1.4.9 must refuse them and 1.4.10 must accept them (numeric, not string, version compare).
-    const v149Core = makeRegistry(s, { version: '1.4.9' });
-    for (const id of ['telemetry', 'workspace-nav']) {
-      await assert.rejects(() => v149Core.installModule(id, { preferSeed: true }), /核心版本 >=1\.4\.10/);
-    }
-    await makeRegistry(s, { version: '1.4.10' }).installModule('workspace-nav', { preferSeed: true });
-
-    // memory-guard passes isBusy and onResourcesSampled to lib/memory-booster.mjs.
-    const v1410Core = makeRegistry(s, { version: '1.4.10' });
-    await assert.rejects(() => v1410Core.installModule('memory-guard', { preferSeed: true }), /核心版本 >=1\.5\.0/);
-    await makeRegistry(s, { version: '1.5.0' }).installModule('memory-guard', { preferSeed: true });
-
-    // live-burn, pet-bot and mobile-link require 1.5.1+ core catalog entries, settings keys and Overview/Settings slots.
-    const v150Core = makeRegistry(s, { version: '1.5.0' });
-    for (const id of ['live-burn', 'pet-bot', 'mobile-link']) {
-      await assert.rejects(() => v150Core.installModule(id, { preferSeed: true }), /核心版本 >=1\.5\.1/);
-    }
-    await makeRegistry(s, { version: '1.5.1' }).installModule('live-burn', { preferSeed: true });
-    await makeRegistry(s, { version: '1.5.1' }).installModule('pet-bot', { preferSeed: true });
-    await makeRegistry(s, { version: '1.5.1' }).installModule('mobile-link', { preferSeed: true });
-  } finally {
-    s.clean();
-  }
-});
-
-test('purge removes the module data files and v1.4.x optics users are detected from any non-default optics setting', async () => {
-  const s = makeSandbox();
-  try {
-    writeFileSync(join(s.dataDir, 'settings.json'), JSON.stringify({ ...DEFAULT_SETTINGS, targetFps: 60, tokenUnit: 'zh', currency: 'CNY' }));
-    const registry = makeRegistry(s);
-    assert.equal(registry.isActive('optics'), true);
-
-    for (const name of ['chat-flow-tree.json', 'goals.json', 'priority.json', 'fx-rate.json']) writeFileSync(join(s.dataDir, name), '{}');
-    await registry.uninstallModule('workspace-nav');
-    assert.equal(existsSync(join(s.dataDir, 'priority.json')), true);
-    await registry.uninstallModule('chat-flow', { purgeData: true });
-    assert.equal(existsSync(join(s.dataDir, 'chat-flow-tree.json')), false);
-    assert.equal(existsSync(join(s.dataDir, 'goals.json')), false);
-    await registry.uninstallModule('telemetry', { purgeData: true });
-    assert.equal(existsSync(join(s.dataDir, 'fx-rate.json')), false);
-    assert.equal(registry.isActive('telemetry'), false);
-    assert.equal(existsSync(join(s.dataDir, 'settings.json')), true);
-    const resetSettings = JSON.parse(readFileSync(join(s.dataDir, 'settings.json'), 'utf8'));
-    assert.equal(resetSettings.tokenUnit, 'compact');
-    assert.equal(resetSettings.currency, 'USD');
-  } finally {
-    s.clean();
-  }
-  const fresh = makeSandbox();
-  try {
-    writeFileSync(join(fresh.dataDir, 'settings.json'), JSON.stringify(DEFAULT_SETTINGS));
-    assert.equal(makeRegistry(fresh).isActive('optics'), false);
-  } finally {
-    fresh.clean();
-  }
-});
-
-test('purge keeps the credential index file and reports failures when keychain removal fails', async () => {
-  const s = makeSandbox();
-  try {
-    writeFileSync(join(s.dataDir, 'ai-providers.json'), JSON.stringify({ providers: [{ id: 'p-1', keyInVault: true }, { id: 'p-2', keyInVault: true }] }));
-    mkdirSync(join(s.dataDir, 'ssh-projects'), { recursive: true });
-    writeFileSync(join(s.dataDir, 'ssh-projects', 'hosts.json'), JSON.stringify({ format: 1, hosts: { 'host-1': {} } }));
-    writeFileSync(join(s.dataDir, 'colab-hosts.json'), JSON.stringify({ hosts: [{ alias: 'gpu-a', gpu: 'A100' }] }));
-    const vaults = {
-      secrets: { deleteSecret: key => (key === 'ai-provider:p-2' || key === 'colab-signin:gpu-a' ? { ok: false, error: 'keychain locked' } : { ok: true }) },
-      ssh: { removePassword: () => { throw new Error('secret-tool missing'); } }
-    };
-    const registry = makeRegistry(s, { vaults });
-    await registry.installModule('chat-flow', { preferSeed: true });
-    await registry.installModule('ssh-remote', { preferSeed: true });
-
-    const cf = await registry.uninstallModule('chat-flow', { purgeData: true });
-    assert.deepEqual(cf.credentialFailures, [{ id: 'p-2', error: 'keychain locked' }]);
-    assert.equal(existsSync(join(s.dataDir, 'ai-providers.json')), true);
-    assert.equal(registry.isActive('chat-flow'), false);
-
-    const ssh = await registry.uninstallModule('ssh-remote', { purgeData: true });
-    assert.deepEqual(ssh.credentialFailures, [{ id: 'host-1', error: 'secret-tool missing' }, { id: 'gpu-a', error: 'keychain locked' }]);
-    assert.equal(existsSync(join(s.dataDir, 'ssh-projects', 'hosts.json')), true);
-    assert.equal(existsSync(join(s.dataDir, 'colab-hosts.json')), true);
-    assert.equal(registry.isActive('ssh-remote'), false);
-
-    // Removal reported as "missing" counts as success and the data is purged.
-    await registry.installModule('chat-flow', { preferSeed: true });
-    const ok = await makeRegistry(s, { vaults: { secrets: { deleteSecret: () => ({ ok: true, status: 'missing' }) } } }).uninstallModule('chat-flow', { purgeData: true });
-    assert.equal(ok.credentialFailures, undefined);
-    assert.equal(existsSync(join(s.dataDir, 'ai-providers.json')), false);
-  } finally {
-    s.clean();
-  }
-});
-
-test('writeModuleBundle records decoded sizes regardless of optional metadata', async () => {
-  const { writeModuleBundle } = await import('../packages/core/module-bundle.mjs');
-  const s = makeSandbox();
-  try {
-    const dest = join(s.root, 'bundle-out');
-    const manifestBytes = Buffer.from(JSON.stringify({ id: 'optics', version: PKG_VERSION }) + '\n', 'utf8');
-    const payload = Buffer.from('console.log("hello");\n', 'utf8');
-    const receipt = writeModuleBundle({
-      format: 1,
-      kind: 'agy-max-module',
-      id: 'optics',
-      version: PKG_VERSION,
-      files: [
-        { path: 'module.json', sha256: sha256Hex(manifestBytes), data: manifestBytes.toString('base64'), size: 0 },
-        { path: 'index.js', sha256: sha256Hex(payload), data: payload.toString('base64') }
-      ]
-    }, dest);
-    assert.equal(receipt.files.find(f => f.path === 'index.js').size, payload.length);
-    assert.equal(receipt.files.find(f => f.path === 'module.json').size, manifestBytes.length);
-
-  } finally {
-    s.clean();
-  }
-});
-
-test('native-panels decouples Accounts & Quota tab and gitStatusPill from telemetry and deduplicates Errors rows', () => {
+test('native-panels keeps Accounts & Quota out of the page tab bar and gitStatusPill available under workspace settings', () => {
   const panelsSrc = readFileSync(join(REPO_ROOT, 'lib', 'native-panels.js'), 'utf8');
   const prismPanelsSrc = readFileSync(join(REPO_ROOT, 'lib', 'prism-panels.js'), 'utf8');
 
@@ -902,6 +624,9 @@ test('native-panels decouples Accounts & Quota tab and gitStatusPill from teleme
 
   let loadAccountsCalls = 0;
   const activeSet = new Set(['accounts', 'workspace-nav']);
+  let petSettingsRenders = 0;
+  let busSettingsRenders = 0;
+  ctx.__agyModuleBus = { listSettingsGroups: () => activeSet.has('telemetry') ? [{ moduleId: 'telemetry', groups: [{ id: 'bus-test', label: 'Bus test', render: () => { busSettingsRenders++; return h('div', { 'data-testid': 'fixture-bus-settings' }); } }] }] : [] };
   const panels = ctx.__agyPanels({
     adapter: { capabilities: () => ({ email: 'me@example.com' }) },
     t: s => { if (typeof s !== 'string') throw new TypeError('t() requires string'); return s.match(/^Your Plan:\s*(.+)$/) ? s : s; },
@@ -911,7 +636,18 @@ test('native-panels decouples Accounts & Quota tab and gitStatusPill from teleme
     hasModuleCenter: true,
     hasModule: id => activeSet.has(id),
     activeModuleCount: () => activeSet.size,
-    modules: () => [{ id: 'telemetry', active: activeSet.has('telemetry'), category: 'core-pack', displayName: { 'zh-CN': '统计与额度' }, description: { 'zh-CN': '统计' }, bytes: 4096 }],
+    modules: () => [
+      { id: 'telemetry', active: activeSet.has('telemetry'), category: 'core-pack', displayName: { 'zh-CN': '统计与额度' }, description: { 'zh-CN': '统计' }, bytes: 4096 },
+      ...['pet-bot', 'agy-fast'].map(id => ({ id, active: activeSet.has(id), category: 'optional-pack' })),
+    ],
+    hasPluginSettings: id => id === 'pet-bot',
+    renderPluginSettings: (id, { R, h: render }) => {
+      assert.equal(id, 'pet-bot');
+      petSettingsRenders++;
+      R.useState('pet-only');
+      R.useEffect(() => {});
+      return render('div', { 'data-testid': 'fixture-pet-settings' }, 'Pet settings');
+    },
     consumeRequestedTab: () => 'quota',
     loadModules: async () => {},
     loadAccounts: async () => { loadAccountsCalls++; },
@@ -980,300 +716,45 @@ test('native-panels decouples Accounts & Quota tab and gitStatusPill from teleme
   const gitRow = findNodes(settingsTree, n => n.props?.['data-testid'] === 'agy-setting-row-gitStatusPill');
   assert.equal(gitRow.length, 1, 'gitStatusPill must stay accessible under workbench without telemetry');
 
-  // 3. EventTable errors mode deduplicates matching dashboard.errors and state.errors rows
-  hookIdx = 0; stateSlots = []; effects.length = 0;
-  const errTree = expand(h(panels.EventTable, {
-    errors: true,
-    dashboard: {
-      activeAccountEmail: 'me@example.com',
-      errors: [
-        { id: 'err-dup-id', timestampMs: 20000, error: 'Rate limit exceeded', conversationId: 'conv-1', model: 'Gemini', accountEmail: 'me@example.com' },
-        { id: 'dash-id-2', timestampMs: 30000, error: 'upstream timeout', conversationId: 'conv-1', model: 'Gemini', accountEmail: 'me@example.com' },
-        { id: 'cross-conversation-id', timestampMs: 90000, error: 'Same text in a different chat', conversationId: 'conv-2', model: 'Gemini', accountEmail: 'me@example.com' }
-      ]
-    }
-  }));
-  const tbody = findNodes(errTree, n => n.type === 'tbody')[0];
-  const rows = findNodes(tbody, n => n.type === 'tr');
-  assert.equal(rows.length, 6);
-
-  // 4. With telemetry active, Page consolidates requests/errors/quota/pricing into Overview and merges modules into Settings left rail (4 top tabs)
+  // A plugin Hook must run in its own component, both in the drawer and in search.
+  activeSet.add('pet-bot');
+  activeSet.add('agy-fast');
   activeSet.add('telemetry');
-  activeSet.add('memory-guard');
   hookIdx = 0; stateSlots = []; effects.length = 0;
-  const unifiedPage = expand(h(panels.Page));
-  assert.ok(findNodes(unifiedPage, n => n.props?.['data-testid'] === 'agy-tab-overview').length === 1);
-  for (const removedTab of ['requests', 'errors', 'quota', 'pricing', 'modules']) {
-    assert.equal(findNodes(unifiedPage, n => n.props?.['data-testid'] === `agy-tab-${removedTab}`).length, 0, `${removedTab} should merge out of top bar`);
-  }
-  assert.equal(findNodes(unifiedPage, n => n.props?.['data-testid'] === 'agy-overview-quota-hub').length, 1);
-  assert.equal(findNodes(unifiedPage, n => n.props?.['data-testid'] === 'agy-overview-subtabs').length, 1);
+  const menu = expand(h(panels.Settings));
+  const openById = (tree, id) => findNodes(tree, n => n.props?.['data-testid'] === 'agy-module-configure-' + id)[0];
+  assert.equal(openById(menu, 'agy-fast'), undefined, 'providers with no settings must not open an empty drawer');
+  openById(menu, 'pet-bot').props.onClick({ stopPropagation() {} });
+  hookIdx = 0;
+  const directDrawer = panels.Settings();
+  assert.equal(petSettingsRenders, 0, 'rendering Settings cannot execute pet Hooks');
+  const petGroup = tree => findNodes(tree, n => n.props?.key === JSON.stringify(['pet-bot', 'main']))[0];
+  const drawerGroup = petGroup(directDrawer);
+  assert.equal(typeof drawerGroup?.type, 'function');
+  assert.equal(expand(drawerGroup).props['data-testid'], 'fixture-pet-settings');
+  hookIdx = 0;
+  const opened = expand(h(panels.Settings));
+  openById(opened, 'telemetry').props.onClick({ stopPropagation() {} });
+  hookIdx = 0;
+  const switched = panels.Settings();
+  assert.equal(petGroup(switched), undefined);
+  const telemetryDrawer = findNodes(switched, n => n.props?.['data-testid'] === 'agy-module-drawer')[0];
+  assert.equal(telemetryDrawer?.props['data-module-id'], 'telemetry');
+  assert.equal(busSettingsRenders, 0, 'module bus renderers must also stay outside Settings');
+  const busGroup = findNodes(telemetryDrawer, n => n.type === drawerGroup.type && n.props?.key === JSON.stringify(['telemetry', 'bus-test']))[0];
+  assert.equal(expand(busGroup).props['data-testid'], 'fixture-bus-settings');
+  hookIdx = 0;
+  const afterSwitch = expand(h(panels.Settings));
+  findNodes(afterSwitch, n => n.props?.['data-testid'] === 'agy-module-drawer-close')[0].props.onClick();
+  findNodes(afterSwitch, n => n.props?.['data-testid'] === 'agy-settings-search')[0].props.onChange({ target: { value: 'pet' } });
+  hookIdx = 0;
+  const beforeSearch = petSettingsRenders;
+  const directSearch = panels.Settings();
+  assert.equal(petSettingsRenders, beforeSearch, 'search must not execute pet Hooks in Settings');
+  assert.equal(petGroup(directSearch)?.type, drawerGroup.type);
+  assert.equal(expand(petGroup(directSearch)).props['data-testid'], 'fixture-pet-settings');
 
   hookIdx = 0; stateSlots = []; effects.length = 0;
-  const settingsModulesView = expand(h(panels.Settings));
-  assert.equal(findNodes(settingsModulesView, n => n.props?.['data-testid'] === 'agy-settings-category-filter').length, 0);
-  assert.equal(findNodes(settingsModulesView, n => n.props?.['data-testid'] === 'agy-modules-center').length, 1);
-  assert.equal(findNodes(settingsModulesView, n => n.props?.['data-testid'] === 'agy-module-drawer').length, 0);
-  const cfgTelBtn = findNodes(settingsModulesView, n => n.props?.['data-testid'] === 'agy-module-configure-telemetry')[0];
-  assert.ok(cfgTelBtn);
-  cfgTelBtn.props.onClick({ stopPropagation() {} });
-  hookIdx = 0; effects.length = 0;
-  const settingsTelDrawer = expand(h(panels.Settings));
-  assert.equal(findNodes(settingsTelDrawer, n => n.props?.['data-testid'] === 'agy-module-drawer')[0]?.props?.['data-module-id'], 'telemetry');
-  // Clicking another module card switches the companion drawer in place without closing first
-  findNodes(settingsTelDrawer, n => n.props?.['data-testid'] === 'agy-module-configure-__system__')[0].props.onClick({ stopPropagation() {} });
-  hookIdx = 0; effects.length = 0;
-  const settingsSysDrawer = expand(h(panels.Settings));
-  assert.equal(findNodes(settingsSysDrawer, n => n.props?.['data-testid'] === 'agy-module-drawer')[0]?.props?.['data-module-id'], '__system__');
-  // Close button collapses drawer back to full-width grid
-  findNodes(settingsSysDrawer, n => n.props?.['data-testid'] === 'agy-module-drawer-close')[0].props.onClick();
-  hookIdx = 0; effects.length = 0;
-  const settingsClosedDrawer = expand(h(panels.Settings));
-  assert.equal(findNodes(settingsClosedDrawer, n => n.props?.['data-testid'] === 'agy-module-drawer').length, 0);
 
-  hookIdx = 0; stateSlots = []; effects.length = 0;
-  const inRangeDash = {
-    activeAccountEmail: 'me@example.com',
-    requests: [{ id: 'req-e1', timestampMs: 0, status: 'error', error: 'Rate limit exceeded', model: 'Gemini', accountEmail: 'me@example.com' }],
-    errors: [{ id: 'req-e1', timestampMs: 0, status: 'error', error: 'Rate limit exceeded', model: 'Gemini', accountEmail: 'me@example.com' }]
-  };
-  const ovBefore = expand(h(panels.Overview, { dashboard: inRangeDash }));
-  const errDrill = findNodes(ovBefore, n => n.props?.['data-testid'] === 'agy-overview-drill-errors')[0];
-  assert.ok(errDrill, 'Overview should expose error drill-down button when in-range errors exist');
-  errDrill.props.onClick();
-  hookIdx = 0; effects.length = 0;
-  const ovDrilled = expand(h(panels.Overview, { dashboard: inRangeDash }));
-  assert.equal(findNodes(ovDrilled, n => n.props?.['data-testid'] === 'agy-events-quick-tabs').length, 1);
-
-  hookIdx = 0; stateSlots = []; effects.length = 0;
-  const unifiedErrTable = expand(h(panels.EventTable, {
-    unified: true,
-    controlledStatus: 'error',
-    dashboard: { activeAccountEmail: 'me@example.com', requests: [], errors: [] }
-  }));
-  assert.ok(findNodes(unifiedErrTable, n => n.props?.['data-testid'] === 'agy-copy-error').length >= 1);
 });
 
-test('live-burn optional pack injects zero bytes when uninstalled, changes buildHash on install, cleans global factory on same-window uninstall, and restores/purges settings snapshots', async () => {
-  buildAllModuleSeeds(REPO_ROOT);
-  const s = makeSandbox();
-  try {
-    const settingsStore = createSettingsStore(s.dataDir);
-    const registry = makeRegistry(s, { settingsStore });
-
-    // 1. Uninstalled: 0 bytes injected for live-burn.js
-    assert.equal(registry.isActive('live-burn'), false);
-    assert.equal(existsSync(join(s.dataDir, 'modules', 'live-burn')), false);
-    const leanSrc = nativeSource('https://127.0.0.1:5000', [], {
-      activeModules: registry.activeIds(),
-      modulesCatalog: registry.listModules(),
-      resolveModuleDir: id => registry.moduleDir(id)
-    });
-    assert.equal(leanSrc.includes('client script live-burn.js failed'), false);
-    const leanHash = leanSrc.match(/__agyNativeBuildHash="([0-9a-f]+)"/)?.[1];
-    assert.ok(leanHash);
-
-    // 2. Installed: injects live-burn.js and changes buildHash
-    const resInstall = await registry.installModule('live-burn', { preferSeed: true });
-    assert.equal(resInstall.ok, true);
-    assert.equal(registry.isActive('live-burn'), true);
-    assert.equal(existsSync(join(s.dataDir, 'modules', 'live-burn', 'live-burn.js')), true);
-    const installedSrc = nativeSource('https://127.0.0.1:5000', [], {
-      activeModules: registry.activeIds(),
-      modulesCatalog: registry.listModules(),
-      resolveModuleDir: id => registry.moduleDir(id)
-    });
-    const installedHash = installedSrc.match(/__agyNativeBuildHash="([0-9a-f]+)"/)?.[1];
-    assert.ok(installedHash);
-    assert.notEqual(installedHash, leanHash);
-    assert.equal(installedSrc.includes('client script live-burn.js failed'), true);
-    assert.ok(installedSrc.length > leanSrc.length);
-
-    // 3. Same-window uninstall cleans globalThis.__agyCreateLiveBurn and keeps __agyDashboard.requestQuotaPoolKey exported
-    let disposed = false;
-    const winCtx = vm.createContext({
-      location: { origin: 'https://127.0.0.1:5000', pathname: '/' },
-      document: {
-        head: {},
-        body: {},
-        getElementById: id => (id === 'root' ? { firstElementChild: {} } : null)
-      },
-      ReactDOM: { createRoot: () => ({}) },
-      createFileRoute: () => {},
-      console: { error() {}, warn() {}, log() {} },
-      setTimeout: () => 0,
-      clearTimeout: () => {},
-      __agyPowertools: { version: 'old', buildHash: installedHash, dispose() { disposed = true; } },
-      __agyCreateLiveBurn: () => ({ dispose() {} })
-    });
-    winCtx.window = winCtx;
-    winCtx.top = winCtx;
-    vm.runInContext(leanSrc, winCtx);
-    assert.equal(disposed, true);
-    assert.equal(winCtx.__agyModuleBus.isInstalled('live-burn'), false);
-    assert.equal(Object.hasOwn(winCtx, '__agyCreateLiveBurn'), false);
-    assert.equal(winCtx.__agyCreateLiveBurn, undefined);
-    assert.equal(typeof winCtx.__agyDashboard?.requestQuotaPoolKey, 'function');
-    assert.equal(winCtx.__agyDashboard.requestQuotaPoolKey('Claude Opus 4.5'), 'claude');
-    assert.equal(winCtx.__agyDashboard.requestQuotaPoolKey('Gemini 2.5 Pro'), 'gemini');
-
-    // 4. Settings snapshot preserve/restore on uninstall (purgeData: false) and reset on purge (purgeData: true)
-    assert.equal(Object.hasOwn(DEFAULT_SETTINGS, 'liveBurnStyle'), false);
-    assert.throws(() => settingsStore.set({ liveBurnStyle: 'cyber' }), /设置选项无效/);
-    settingsStore.set({
-      liveBurnEnabled: false,
-      liveBurnMode: 'settled',
-      liveBurnMicroDecimals: false,
-      liveBurnBackgroundSync: false
-    });
-    await registry.uninstallModule('live-burn', { purgeData: false });
-    assert.equal(registry.isActive('live-burn'), false);
-    assert.equal(registry.listModules().find(m => m.id === 'live-burn').hasSavedData, true);
-
-    settingsStore.set({
-      liveBurnEnabled: true,
-      liveBurnMode: 'rolling',
-      liveBurnMicroDecimals: true,
-      liveBurnBackgroundSync: true
-    });
-    await registry.installModule('live-burn', { preferSeed: true });
-    assert.equal(settingsStore.get().liveBurnEnabled, false);
-    assert.equal(settingsStore.get().liveBurnMode, 'settled');
-    assert.equal(settingsStore.get().liveBurnMicroDecimals, false);
-    assert.equal(settingsStore.get().liveBurnBackgroundSync, false);
-
-    await registry.uninstallModule('live-burn', { purgeData: true });
-    assert.equal(registry.isActive('live-burn'), false);
-    assert.equal(registry.listModules().find(m => m.id === 'live-burn').hasSavedData, false);
-    assert.equal(settingsStore.get().liveBurnEnabled, true);
-    assert.equal(settingsStore.get().liveBurnMode, 'rolling');
-    assert.equal(settingsStore.get().liveBurnMicroDecimals, true);
-    assert.equal(settingsStore.get().liveBurnBackgroundSync, true);
-  } finally {
-    s.clean();
-  }
-});
-
-test('pet-bot optional pack bundles ui/* and all runtime scripts (excluding *.test.mjs), injects zero bytes when uninstalled, cleans global factory on uninstall, and restores/purges data', async () => {
-  buildAllModuleSeeds(REPO_ROOT);
-  const s = makeSandbox();
-  try {
-    const settingsStore = createSettingsStore(s.dataDir);
-    const registry = makeRegistry(s, { settingsStore });
-
-    assert.equal(registry.isActive('pet-bot'), false);
-    assert.equal(existsSync(join(s.dataDir, 'modules', 'pet-bot')), false);
-    const leanSrc = nativeSource('https://127.0.0.1:5000', [], {
-      activeModules: registry.activeIds(),
-      modulesCatalog: registry.listModules(),
-      resolveModuleDir: id => registry.moduleDir(id)
-    });
-    assert.equal(leanSrc.includes('client script pet-bot.js failed'), false);
-    const leanHash = leanSrc.match(/__agyNativeBuildHash="([0-9a-f]+)"/)?.[1];
-    assert.ok(leanHash);
-
-    const resInstall = await registry.installModule('pet-bot', { preferSeed: true });
-    assert.equal(resInstall.ok, true);
-    assert.equal(registry.isActive('pet-bot'), true);
-
-    const unpackedDir = join(s.dataDir, 'modules', 'pet-bot');
-    const expectedFiles = [
-      'module.json',
-      'pet-bot.js',
-      'settings.mjs',
-      'service.mjs',
-      'bridge-server.mjs',
-      'workspace-init.mjs',
-      'pacer.mjs',
-      'mcp-server.mjs',
-      'hook-runner.mjs',
-      'ui/pet-3d.html',
-      'ui/pet-3d.js',
-      'ui/chat.html',
-      'ui/chat.js',
-      'ui/notify.html',
-      'ui/notify.js',
-      'ui/shared.css'
-    ];
-    for (const rel of expectedFiles) {
-      assert.equal(existsSync(join(unpackedDir, ...rel.split('/'))), true, `Expected unpacked pet-bot file: ${rel}`);
-    }
-    for (const testFile of ['pet-core.test.mjs', 'pet-bridge.test.mjs', 'pet-ui.test.mjs']) {
-      assert.equal(existsSync(join(unpackedDir, testFile)), false, `Seed must exclude test file: ${testFile}`);
-    }
-
-    const installedSrc = nativeSource('https://127.0.0.1:5000', [], {
-      activeModules: registry.activeIds(),
-      modulesCatalog: registry.listModules(),
-      resolveModuleDir: id => registry.moduleDir(id)
-    });
-    const installedHash = installedSrc.match(/__agyNativeBuildHash="([0-9a-f]+)"/)?.[1];
-    assert.ok(installedHash);
-    assert.notEqual(installedHash, leanHash);
-    assert.equal(installedSrc.includes('client script pet-bot.js failed'), true);
-
-    // Same-window uninstall cleans globalThis.__agyCreatePetBot
-    let disposed = false;
-    const winCtx = vm.createContext({
-      location: { origin: 'https://127.0.0.1:5000', pathname: '/' },
-      document: {
-        head: {},
-        body: {},
-        getElementById: id => (id === 'root' ? { firstElementChild: {} } : null)
-      },
-      ReactDOM: { createRoot: () => ({}) },
-      createFileRoute: () => {},
-      console: { error() {}, warn() {}, log() {} },
-      setTimeout: () => 0,
-      clearTimeout: () => {},
-      __agyPowertools: { version: 'old', buildHash: installedHash, dispose() { disposed = true; } },
-      __agyCreatePetBot: () => ({ dispose() {} })
-    });
-    winCtx.window = winCtx;
-    winCtx.top = winCtx;
-    vm.runInContext(leanSrc, winCtx);
-    assert.equal(disposed, true);
-    assert.equal(winCtx.__agyModuleBus.isInstalled('pet-bot'), false);
-    assert.equal(Object.hasOwn(winCtx, '__agyCreatePetBot'), false);
-
-    // Settings snapshot preserve/restore on uninstall and full cleanup on purge
-    settingsStore.set({
-      petBotEnabled: true,
-      petVisible: false,
-      petNotifyMode: 'system',
-      petMaxProactivePerDay: 12,
-      petAllowAllOps: false
-    });
-    writeFileSync(join(s.dataDir, 'pet-bridge.json'), '{}');
-    writeFileSync(join(s.dataDir, 'pet-state.json'), '{}');
-    mkdirSync(join(s.dataDir, 'pet-workspace'), { recursive: true });
-    writeFileSync(join(s.dataDir, 'pet-workspace', 'BOT.md'), '# Mochi\n');
-
-    await registry.uninstallModule('pet-bot', { purgeData: false });
-    assert.equal(registry.isActive('pet-bot'), false);
-    assert.equal(registry.listModules().find(m => m.id === 'pet-bot').hasSavedData, true);
-    assert.equal(existsSync(join(s.dataDir, 'pet-workspace', 'BOT.md')), true);
-
-    settingsStore.set({ petBotEnabled: false, petVisible: true, petNotifyMode: 'card', petMaxProactivePerDay: 8, petAllowAllOps: true });
-    await registry.installModule('pet-bot', { preferSeed: true });
-    assert.equal(settingsStore.get().petBotEnabled, true);
-    assert.equal(settingsStore.get().petVisible, false);
-    assert.equal(settingsStore.get().petNotifyMode, 'system');
-    assert.equal(settingsStore.get().petMaxProactivePerDay, 12);
-    assert.equal(settingsStore.get().petAllowAllOps, false);
-
-    await registry.uninstallModule('pet-bot', { purgeData: true });
-    assert.equal(registry.isActive('pet-bot'), false);
-    assert.equal(registry.listModules().find(m => m.id === 'pet-bot').hasSavedData, false);
-    assert.equal(existsSync(join(s.dataDir, 'pet-bridge.json')), false);
-    assert.equal(existsSync(join(s.dataDir, 'pet-state.json')), false);
-    assert.equal(existsSync(join(s.dataDir, 'pet-workspace')), false);
-    assert.equal(settingsStore.get().petBotEnabled, false);
-    assert.equal(settingsStore.get().petVisible, true);
-    assert.equal(settingsStore.get().petNotifyMode, 'card');
-    assert.equal(settingsStore.get().petMaxProactivePerDay, 8);
-    assert.equal(settingsStore.get().petAllowAllOps, true);
-  } finally {
-    s.clean();
-  }
-});

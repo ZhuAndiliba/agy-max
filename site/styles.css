@@ -399,7 +399,7 @@ html[data-theme="dark"] .icon-moon { display: none; }
   box-shadow: var(--shadow-sm);
 }
 
-/* Workbench internal palettes mapped from packages/optics/prism-optics.js */
+/* Workbench internal palettes mapped from the optics plugin (agy-max-plugins/plugins/optics/prism-optics.js) */
 .workbench-shell {
   --wb-bg: #F5F1E6;
   --wb-sidebar: #EAE4D3;

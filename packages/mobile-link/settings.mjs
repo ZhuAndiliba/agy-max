@@ -229,3 +229,35 @@ export function normalizeMobileLinkConfig(raw = {}, base = MOBILE_LINK_DEFAULTS)
     mobileLinkDeviceName: rawName
   };
 }
+
+// Plugin API 3 descriptor registered automatically by agy-max core on plugin load.
+export const PLUGIN_SETTINGS = Object.freeze({
+  defaults: MOBILE_LINK_DEFAULTS,
+  validate(key, value) {
+    if (key === 'mobileLinkEnabled' || key === 'mobileLinkDiscoverable') return typeof value === 'boolean';
+    if (key === 'mobileLinkRelayMode') return RELAY_MODES.includes(value);
+    if (key === 'mobileLinkDirectPort') return isValidDirectPort(value);
+    if (key === 'mobileLinkRelays') return Array.isArray(value) && value.every(item => parseRelayUrl(item) !== null);
+    if (key === 'mobileLinkPublicAddress') {
+      if (typeof value !== 'string') return false;
+      const trimmed = value.trim();
+      return !trimmed || parsePublicAddress(trimmed) !== null;
+    }
+    if (key === 'mobileLinkDeviceName') return typeof value === 'string' && value.length <= 64;
+    return false;
+  },
+  coerce(key, value) {
+    if (key === 'mobileLinkRelays') {
+      const normalized = normalizeRelayList(value, DEFAULT_RELAYS);
+      return normalized.length > 0 ? normalized : [...DEFAULT_RELAYS];
+    }
+    if (key === 'mobileLinkPublicAddress') {
+      const trimmed = String(value || '').trim();
+      return trimmed ? (parsePublicAddress(trimmed)?.toString() || '') : '';
+    }
+    if (key === 'mobileLinkDeviceName') {
+      return String(value || '').replace(/[\x00-\x1f]/g, '').trim().slice(0, 64);
+    }
+    return value;
+  }
+});

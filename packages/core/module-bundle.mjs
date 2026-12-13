@@ -9,8 +9,6 @@ const VERSION_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 const MAX_MODULE_BUNDLE_BYTES = 12 * 1024 * 1024;
 
 export const sha256Hex = bytes => createHash('sha256').update(bytes).digest('hex');
-export const moduleReleaseName = (id, version) => `agy-module-${id}-v${version}.bundle.gz`;
-export const moduleSeedName = id => `agy-module-${id}.bundle.gz`;
 
 export function safeModuleRelPath(name) {
   return typeof name === 'string'
@@ -28,7 +26,7 @@ export function safeModuleRelPath(name) {
     );
 }
 
-export function collectModuleBundle(moduleDir, versionOverride = '', { repoRoot = resolve(moduleDir, '..', '..') } = {}) {
+export function collectModuleBundle(moduleDir, versionOverride = '') {
   const dir = resolve(moduleDir);
   const manifestPath = join(dir, 'module.json');
   if (!existsSync(manifestPath)) throw new Error(`Missing module.json in ${dir}`);
@@ -55,7 +53,7 @@ export function collectModuleBundle(moduleDir, versionOverride = '', { repoRoot 
     }
     if (!st.isFile()) return;
     const rel = relative(dir, curPath).replaceAll('\\', '/');
-    if (rel.endsWith('.test.mjs') || rel === '.agy-module-receipt.json') return;
+    if (rel.endsWith('.test.mjs') || rel === '.agy-module-receipt.json' || rel.startsWith('tests/')) return;
     let bytes = readFileSync(curPath);
     if (rel === 'module.json' && versionOverride && manifest.version !== versionOverride) {
       bytes = Buffer.from(JSON.stringify({ ...manifest, version: versionOverride }, null, 2) + '\n', 'utf8');
@@ -63,19 +61,6 @@ export function collectModuleBundle(moduleDir, versionOverride = '', { repoRoot 
     addBytes(rel, bytes);
   }
   visit(dir);
-
-  const declaredExtras = [
-    ...(Array.isArray(manifest.clientHelpers) ? manifest.clientHelpers : []),
-    ...(Array.isArray(manifest.inlineModuleScripts) ? manifest.inlineModuleScripts : []),
-    ...(Array.isArray(manifest.clientScripts) ? manifest.clientScripts : [])
-  ];
-  for (const extra of declaredExtras) {
-    if (seenRel.has(String(extra).toLowerCase())) continue;
-    const fallbackPath = join(resolve(repoRoot), 'lib', extra);
-    if (existsSync(fallbackPath) && lstatSync(fallbackPath).isFile() && !lstatSync(fallbackPath).isSymbolicLink()) {
-      addBytes(extra, readFileSync(fallbackPath));
-    }
-  }
 
   return validateModuleBundle({
     format: 1,

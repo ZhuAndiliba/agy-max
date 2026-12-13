@@ -607,9 +607,13 @@
     let cachedState = null;
     const activeCleanups = new Set();
 
+    const LONG_TIMEOUT_METHODS = new Set(['mobileLink.setConfig', 'mobileLink.beginPairing', 'mobileLink.restart']);
+
     async function callRpc(method, payload = {}) {
       if (disposed) return { ok: false, error: 'disposed' };
-      const res = await requestFn(method, payload);
+      const res = await (LONG_TIMEOUT_METHODS.has(method)
+        ? requestFn(method, payload, 30000)
+        : requestFn(method, payload));
       if (res && typeof res === 'object' && res.ok !== false && ('status' in res || 'enabled' in res || 'phones' in res)) {
         cachedState = res;
       }
@@ -2195,4 +2199,5 @@
   createMobileLink.buildQrSvgPath = buildQrSvgPath;
   createMobileLink.renderQrSvgString = renderQrSvgString;
   globalThis.__agyCreateMobileLink = createMobileLink;
+  globalThis.__agyModuleBus?.registerController?.(MODULE_ID, { id: 'main', create: createMobileLink });
 })();

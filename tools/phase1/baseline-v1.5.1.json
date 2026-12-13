@@ -1,0 +1,568 @@
+{
+  "baseline": "v1.5.1",
+  "commit": "4aac1ab1de672d1792a67aff9d17c95bf77027ce",
+  "node": "v24.14.0",
+  "sizes": {
+    "full": 13149819,
+    "sha256": "19dea873896c55dae3b9dfd81ae20e7714d59d36dec2fc32bb8b1c101ebb48bc",
+    "zip": 19502229,
+    "fullFiles": 216,
+    "fullRaw": 19467525,
+    "noModules": 3929239,
+    "noModulesOrFast": 3429074
+  },
+  "clean": {
+    "declared": [
+      "telemetry",
+      "chat-flow",
+      "workspace-nav",
+      "i18n",
+      "memory-guard",
+      "ssh-remote"
+    ],
+    "active": [
+      "telemetry",
+      "chat-flow",
+      "workspace-nav",
+      "i18n",
+      "memory-guard",
+      "ssh-remote"
+    ],
+    "installedBytes": 19467525,
+    "moduleBytes": 8369137
+  },
+  "stripped": {
+    "declared": [
+      "telemetry",
+      "chat-flow",
+      "workspace-nav",
+      "i18n",
+      "memory-guard",
+      "ssh-remote"
+    ],
+    "active": [],
+    "installedBytes": 4881513,
+    "moduleBytes": 0
+  },
+  "modules": [
+    {
+      "id": "telemetry",
+      "defaultInstalled": true,
+      "imports": [
+        "analytics.mjs",
+        "cache.mjs",
+        "pricing.mjs",
+        "quota.mjs",
+        "safety-log.mjs",
+        "subagents.mjs",
+        "session-parser.mjs"
+      ],
+      "bytes": 74632,
+      "decoded": 164479,
+      "settingsKeys": [
+        "overviewRange",
+        "contextRing",
+        "speedStats",
+        "tokenUnit",
+        "currency",
+        "composerIndicatorTone",
+        "composerIndicatorCompact",
+        "composerQuota",
+        "composerQuotaWindow",
+        "composerCachePill",
+        "cacheKeepAlive",
+        "cacheKeepAliveMinQuotaPercent",
+        "cacheKeepAliveMinTokens",
+        "cacheKeepAliveMaxPings",
+        "cacheKeepAliveMaxSessions",
+        "cacheHotCompactMinTokens",
+        "cacheHotCompactMaxSessions",
+        "imageCompact",
+        "imageCompactMaxEdge",
+        "imageCompactDedupRead",
+        "payloadWarnMb",
+        "autoCompactTokens",
+        "progress",
+        "overviewQuota",
+        "subagentTelemetry",
+        "timing",
+        "toolDetails",
+        "stallHintMinutes",
+        "lowQuotaAlertPercent",
+        "errorExplain"
+      ],
+      "dataFiles": [
+        "pricing.json",
+        "fx-rate.json",
+        "quota-samples.json",
+        "account-timeline.json"
+      ]
+    },
+    {
+      "id": "chat-flow",
+      "defaultInstalled": true,
+      "imports": [
+        "goals.mjs",
+        "session-parser.mjs",
+        "prism-service.mjs",
+        "database.mjs",
+        "protobuf.mjs",
+        "ssh-uninstall-credentials.mjs"
+      ],
+      "bytes": 4009082,
+      "decoded": 7242063,
+      "settingsKeys": [
+        "compact",
+        "keepTurnOutline",
+        "keepOverviewOpen",
+        "pinOverview",
+        "responseBranch",
+        "conversationMove",
+        "btwSubtree",
+        "copySessionMarkdown",
+        "messageEdit",
+        "inlineImages",
+        "goalBar",
+        "prefixLock",
+        "stageUpdates",
+        "efficientIO",
+        "pragmaticCoding",
+        "effortSlider",
+        "effortMemory",
+        "codeBlockFold",
+        "railHoverOutline",
+        "inlineStepDiff",
+        "omniViewer",
+        "linkTarget",
+        "quickContextMenu",
+        "contextLimit",
+        "longPasteMode",
+        "longPasteThreshold",
+        "docCompact",
+        "docCompactInlineChars",
+        "hdImagePaste",
+        "queueReorder",
+        "chatModeBeta",
+        "homeStudio"
+      ],
+      "dataFiles": [
+        "chat-flow-tree.json",
+        "goals.json",
+        "ai-providers.json",
+        "thinking-translate-cache.json",
+        "hd-paste",
+        "doc-compact"
+      ],
+      "withoutParser": 204318
+    },
+    {
+      "id": "workspace-nav",
+      "defaultInstalled": true,
+      "imports": [
+        "priority.mjs",
+        "transcript-search.mjs",
+        "git-status.mjs",
+        "workspace-explorer.mjs",
+        "database.mjs",
+        "launcher.mjs",
+        "ssh-remote.mjs",
+        "diagnostics.mjs",
+        "memory-booster.mjs"
+      ],
+      "bytes": 46594,
+      "decoded": 134008,
+      "settingsKeys": [
+        "auxFileTree",
+        "gitStatusPill",
+        "fileContextMenu",
+        "externalEditor",
+        "sessionSearch",
+        "sessionSearchShortcut",
+        "sidebarProjectPin",
+        "sidebarDrawerCards",
+        "sidebarProjectLimit",
+        "sidebarFocusBell",
+        "priorityWindow",
+        "priorityMaxItems",
+        "priorityVisibleRows",
+        "taskbarBadge",
+        "agyFast",
+        "upgradeGuard"
+      ],
+      "dataFiles": [
+        "priority.json",
+        "recent-workspaces.json"
+      ]
+    },
+    {
+      "id": "i18n",
+      "defaultInstalled": true,
+      "imports": [
+        "thought-translator.mjs"
+      ],
+      "bytes": 203677,
+      "decoded": 430689,
+      "settingsKeys": [
+        "language",
+        "marketplaceTranslate"
+      ],
+      "dataFiles": [
+        "marketplace-i18n-cache.json"
+      ]
+    },
+    {
+      "id": "memory-guard",
+      "defaultInstalled": true,
+      "imports": [
+        "memory-booster.mjs",
+        "launcher.mjs"
+      ],
+      "bytes": 17600,
+      "decoded": 36115,
+      "settingsKeys": [
+        "memoryOrb",
+        "memoryOrbUnit",
+        "memoryEcoCss",
+        "memoryAutoCleanConsole"
+      ],
+      "dataFiles": []
+    },
+    {
+      "id": "optics",
+      "defaultInstalled": false,
+      "imports": [],
+      "bytes": 53295,
+      "decoded": 132932,
+      "settingsKeys": [
+        "userBubbleTint",
+        "userBubblePreset",
+        "userBubbleColor",
+        "themePalette",
+        "wallpaperOpacity",
+        "wallpaperBlur",
+        "wallpaperSwatch",
+        "wallpaperFit",
+        "wallpaperPosY",
+        "lightThemePreset",
+        "accentTone",
+        "cornerStyle",
+        "codeFont",
+        "codeLigatures",
+        "fontSmoothing",
+        "ambientIntensity",
+        "sidebarCompact",
+        "sidebarNavFold",
+        "sidebarTitleMarquee",
+        "composerRestyle",
+        "placeholderStyle",
+        "logoInk",
+        "motionLevel",
+        "targetFps",
+        "contextStyle",
+        "smoothCaret",
+        "scrollBottomMotion",
+        "streamInk",
+        "convAura",
+        "prismRim",
+        "composerBeamGlow",
+        "homeRipple",
+        "mascotMode"
+      ],
+      "dataFiles": [
+        "optics-wallpaper.json"
+      ]
+    },
+    {
+      "id": "live-burn",
+      "defaultInstalled": false,
+      "imports": [
+        "database.mjs",
+        "analytics.mjs",
+        "pricing.mjs"
+      ],
+      "bytes": 71440,
+      "decoded": 195130,
+      "settingsKeys": [
+        "liveBurnEnabled",
+        "liveBurnMode",
+        "liveBurnMicroDecimals",
+        "liveBurnBackgroundSync"
+      ],
+      "dataFiles": []
+    },
+    {
+      "id": "proxy",
+      "defaultInstalled": false,
+      "imports": [
+        "proxy.mjs",
+        "launcher.mjs"
+      ],
+      "bytes": 1958,
+      "decoded": 2309,
+      "settingsKeys": [
+        "proxyEnabled",
+        "proxyUrl",
+        "proxyBypass",
+        "proxyForceHttp1"
+      ],
+      "dataFiles": []
+    },
+    {
+      "id": "ssh-remote",
+      "defaultInstalled": true,
+      "imports": [
+        "ssh-config.mjs",
+        "ssh-remote.mjs",
+        "paths.mjs",
+        "package.mjs",
+        "updates.mjs",
+        "update-manager.mjs",
+        "prism-service.mjs",
+        "credential-vault.mjs"
+      ],
+      "bytes": 152465,
+      "decoded": 352003,
+      "settingsKeys": [
+        "sshServerTabs",
+        "sshCommandPaste"
+      ],
+      "dataFiles": [
+        "ssh-tabs.json",
+        "ssh-projects",
+        "colab-hosts.json"
+      ]
+    }
+  ],
+  "references": 38,
+  "dependencies": {
+    "analytics.mjs": [
+      "telemetry",
+      "live-burn"
+    ],
+    "cache.mjs": [
+      "telemetry"
+    ],
+    "credential-vault.mjs": [
+      "ssh-remote"
+    ],
+    "database.mjs": [
+      "chat-flow",
+      "workspace-nav",
+      "live-burn"
+    ],
+    "diagnostics.mjs": [
+      "workspace-nav"
+    ],
+    "git-status.mjs": [
+      "workspace-nav"
+    ],
+    "goals.mjs": [
+      "chat-flow"
+    ],
+    "launcher.mjs": [
+      "workspace-nav",
+      "memory-guard",
+      "proxy"
+    ],
+    "memory-booster.mjs": [
+      "workspace-nav",
+      "memory-guard"
+    ],
+    "package.mjs": [
+      "ssh-remote"
+    ],
+    "paths.mjs": [
+      "ssh-remote"
+    ],
+    "pricing.mjs": [
+      "telemetry",
+      "live-burn"
+    ],
+    "priority.mjs": [
+      "workspace-nav"
+    ],
+    "prism-service.mjs": [
+      "chat-flow",
+      "ssh-remote"
+    ],
+    "protobuf.mjs": [
+      "chat-flow"
+    ],
+    "proxy.mjs": [
+      "proxy"
+    ],
+    "quota.mjs": [
+      "telemetry"
+    ],
+    "safety-log.mjs": [
+      "telemetry"
+    ],
+    "session-parser.mjs": [
+      "telemetry",
+      "chat-flow"
+    ],
+    "ssh-config.mjs": [
+      "ssh-remote"
+    ],
+    "ssh-remote.mjs": [
+      "workspace-nav",
+      "ssh-remote"
+    ],
+    "ssh-uninstall-credentials.mjs": [
+      "chat-flow"
+    ],
+    "subagents.mjs": [
+      "telemetry"
+    ],
+    "thought-translator.mjs": [
+      "i18n"
+    ],
+    "transcript-search.mjs": [
+      "workspace-nav"
+    ],
+    "update-manager.mjs": [
+      "ssh-remote"
+    ],
+    "updates.mjs": [
+      "ssh-remote"
+    ],
+    "workspace-explorer.mjs": [
+      "workspace-nav"
+    ]
+  },
+  "matrix": [
+    {
+      "ref": "v1.4.4",
+      "asset": "agy-max-v1.5.1.pkg.gz",
+      "sameAsset": false,
+      "full": "Maximum call stack size exceeded",
+      "lean": "ok",
+      "slim": "ok",
+      "removed": {
+        "scripts/ssh-mcp-server.mjs": "安装包缺少必要文件: scripts/ssh-mcp-server.mjs",
+        "scripts/ssh-boundary-hook.mjs": "安装包缺少必要文件: scripts/ssh-boundary-hook.mjs",
+        "scripts/cache-keepalive-hook.mjs": "安装包缺少必要文件: scripts/cache-keepalive-hook.mjs"
+      }
+    },
+    {
+      "ref": "v1.4.5",
+      "asset": "agy-max-v1.5.1.pkg2.gz",
+      "sameAsset": true,
+      "full": "ok",
+      "lean": "ok",
+      "slim": "ok",
+      "removed": {
+        "scripts/ssh-mcp-server.mjs": "安装包缺少必要文件: scripts/ssh-mcp-server.mjs",
+        "scripts/ssh-boundary-hook.mjs": "安装包缺少必要文件: scripts/ssh-boundary-hook.mjs",
+        "scripts/cache-keepalive-hook.mjs": "安装包缺少必要文件: scripts/cache-keepalive-hook.mjs",
+        "scripts/image-compact-hook.mjs": "安装包缺少必要文件: scripts/image-compact-hook.mjs",
+        "lib/image-compact-hook.mjs": "安装包缺少必要文件: lib/image-compact-hook.mjs"
+      }
+    },
+    {
+      "ref": "v1.4.6",
+      "asset": "agy-max-v1.5.1.pkg2.gz",
+      "sameAsset": true,
+      "full": "ok",
+      "lean": "ok",
+      "slim": "ok",
+      "removed": {
+        "scripts/ssh-mcp-server.mjs": "安装包缺少必要文件: scripts/ssh-mcp-server.mjs",
+        "scripts/ssh-boundary-hook.mjs": "安装包缺少必要文件: scripts/ssh-boundary-hook.mjs",
+        "scripts/cache-keepalive-hook.mjs": "安装包缺少必要文件: scripts/cache-keepalive-hook.mjs",
+        "scripts/image-compact-hook.mjs": "安装包缺少必要文件: scripts/image-compact-hook.mjs",
+        "lib/image-compact-hook.mjs": "安装包缺少必要文件: lib/image-compact-hook.mjs"
+      }
+    },
+    {
+      "ref": "v1.4.7",
+      "asset": "agy-max-v1.5.1.pkg2.gz",
+      "sameAsset": true,
+      "full": "ok",
+      "lean": "ok",
+      "slim": "ok",
+      "removed": {
+        "scripts/ssh-mcp-server.mjs": "安装包缺少必要文件: scripts/ssh-mcp-server.mjs",
+        "scripts/ssh-boundary-hook.mjs": "安装包缺少必要文件: scripts/ssh-boundary-hook.mjs",
+        "scripts/cache-keepalive-hook.mjs": "安装包缺少必要文件: scripts/cache-keepalive-hook.mjs",
+        "scripts/image-compact-hook.mjs": "安装包缺少必要文件: scripts/image-compact-hook.mjs",
+        "lib/image-compact-hook.mjs": "安装包缺少必要文件: lib/image-compact-hook.mjs"
+      }
+    },
+    {
+      "ref": "v1.4.8",
+      "asset": "agy-max-v1.5.1.pkg2.gz",
+      "sameAsset": true,
+      "full": "ok",
+      "lean": "ok",
+      "slim": "ok",
+      "removed": {
+        "scripts/ssh-mcp-server.mjs": "安装包缺少必要文件: scripts/ssh-mcp-server.mjs",
+        "scripts/ssh-boundary-hook.mjs": "安装包缺少必要文件: scripts/ssh-boundary-hook.mjs",
+        "scripts/cache-keepalive-hook.mjs": "安装包缺少必要文件: scripts/cache-keepalive-hook.mjs",
+        "scripts/image-compact-hook.mjs": "安装包缺少必要文件: scripts/image-compact-hook.mjs",
+        "lib/image-compact-hook.mjs": "安装包缺少必要文件: lib/image-compact-hook.mjs"
+      }
+    },
+    {
+      "ref": "v1.4.9",
+      "asset": "agy-max-v1.5.1.pkg2.gz",
+      "sameAsset": true,
+      "full": "ok",
+      "lean": "ok",
+      "slim": "ok",
+      "removed": {
+        "scripts/ssh-mcp-server.mjs": "安装包缺少必要文件: scripts/ssh-mcp-server.mjs",
+        "scripts/ssh-boundary-hook.mjs": "安装包缺少必要文件: scripts/ssh-boundary-hook.mjs",
+        "scripts/cache-keepalive-hook.mjs": "安装包缺少必要文件: scripts/cache-keepalive-hook.mjs",
+        "scripts/image-compact-hook.mjs": "安装包缺少必要文件: scripts/image-compact-hook.mjs",
+        "lib/image-compact-hook.mjs": "安装包缺少必要文件: lib/image-compact-hook.mjs"
+      }
+    },
+    {
+      "ref": "v1.4.10",
+      "asset": "agy-max-v1.5.1.pkg2.gz",
+      "sameAsset": true,
+      "full": "ok",
+      "lean": "ok",
+      "slim": "ok",
+      "removed": {
+        "scripts/ssh-mcp-server.mjs": "安装包缺少必要文件: scripts/ssh-mcp-server.mjs",
+        "scripts/ssh-boundary-hook.mjs": "安装包缺少必要文件: scripts/ssh-boundary-hook.mjs",
+        "scripts/cache-keepalive-hook.mjs": "安装包缺少必要文件: scripts/cache-keepalive-hook.mjs",
+        "scripts/image-compact-hook.mjs": "安装包缺少必要文件: scripts/image-compact-hook.mjs",
+        "lib/image-compact-hook.mjs": "安装包缺少必要文件: lib/image-compact-hook.mjs"
+      }
+    },
+    {
+      "ref": "v1.5.0",
+      "asset": "agy-max-v1.5.1.pkg2.gz",
+      "sameAsset": true,
+      "full": "ok",
+      "lean": "ok",
+      "slim": "ok",
+      "removed": {
+        "scripts/ssh-mcp-server.mjs": "安装包缺少必要文件: scripts/ssh-mcp-server.mjs",
+        "scripts/ssh-boundary-hook.mjs": "安装包缺少必要文件: scripts/ssh-boundary-hook.mjs",
+        "scripts/cache-keepalive-hook.mjs": "安装包缺少必要文件: scripts/cache-keepalive-hook.mjs",
+        "scripts/image-compact-hook.mjs": "安装包缺少必要文件: scripts/image-compact-hook.mjs",
+        "lib/image-compact-hook.mjs": "安装包缺少必要文件: lib/image-compact-hook.mjs"
+      }
+    },
+    {
+      "ref": "v1.5.1",
+      "asset": "agy-max-v1.5.1.pkg2.gz",
+      "sameAsset": true,
+      "full": "ok",
+      "lean": "ok",
+      "slim": "ok",
+      "removed": {
+        "scripts/ssh-mcp-server.mjs": "安装包缺少必要文件: scripts/ssh-mcp-server.mjs",
+        "scripts/ssh-boundary-hook.mjs": "安装包缺少必要文件: scripts/ssh-boundary-hook.mjs",
+        "scripts/cache-keepalive-hook.mjs": "安装包缺少必要文件: scripts/cache-keepalive-hook.mjs",
+        "scripts/image-compact-hook.mjs": "安装包缺少必要文件: scripts/image-compact-hook.mjs",
+        "lib/image-compact-hook.mjs": "安装包缺少必要文件: lib/image-compact-hook.mjs"
+      }
+    }
+  ]
+}

@@ -1,9 +1,15 @@
-export const CORE_API_VERSION = 1;
+// Bumped when the public plugin API changes: plugin sources moved out of the core in API 2.
+export const CORE_API_VERSION = 3;
+// API 3 added the module-bus slots, services and host hooks; plugins written for API 2 still load unchanged.
+export const MIN_PLUGIN_API_VERSION = 2;
+export const pluginApiSupported = api => Number.isInteger(api) && api >= MIN_PLUGIN_API_VERSION && api <= CORE_API_VERSION;
 
 export const MODULE_CATALOG = Object.freeze([
   Object.freeze({
     id: 'telemetry',
     order: 10,
+    // Core API 3 no longer carries the telemetry UI; older telemetry builds relied on it.
+    minVersion: '2.2.0',
     defaultInstalled: true,
     category: 'core-pack',
     displayName: Object.freeze({ 'zh-CN': '统计与额度', 'zh-TW': '統計與額度', en: 'Telemetry & Quota' }),
@@ -19,10 +25,7 @@ export const MODULE_CATALOG = Object.freeze([
       'imageCompact', 'imageCompactMaxEdge', 'imageCompactDedupRead', 'payloadWarnMb', 'autoCompactTokens',
       'progress', 'overviewQuota', 'subagentTelemetry', 'timing', 'toolDetails',
       'stallHintMinutes', 'lowQuotaAlertPercent', 'errorExplain'
-    ]),
-    clientHelpers: Object.freeze(['dashboard.mjs', 'cache.mjs', 'account-helpers.mjs']),
-    clientScripts: Object.freeze(['calendar-vendor.js']),
-    dataFiles: Object.freeze(['pricing.json', 'fx-rate.json', 'quota-samples.json', 'account-timeline.json'])
+    ])
   }),
   Object.freeze({
     id: 'chat-flow',
@@ -44,11 +47,7 @@ export const MODULE_CATALOG = Object.freeze([
       'omniViewer', 'linkTarget', 'quickContextMenu', 'contextLimit',
       'longPasteMode', 'longPasteThreshold', 'docCompact', 'docCompactInlineChars', 'hdImagePaste',
       'queueReorder', 'chatModeBeta', 'homeStudio'
-    ]),
-    clientHelpers: Object.freeze([]),
-    clientScripts: Object.freeze(['native-inline-images.js', 'prism-workbench.js', 'native-chat-tree.js', 'native-long-paste.js', 'native-hd-image-paste.js', 'native-queue-reorder.js', 'native-reply-chips.js']),
-    // Include the retired translation cache when users explicitly purge data from older installs.
-    dataFiles: Object.freeze(['chat-flow-tree.json', 'goals.json', 'ai-providers.json', 'thinking-translate-cache.json', 'hd-paste', 'doc-compact'])
+    ])
   }),
   Object.freeze({
     id: 'workspace-nav',
@@ -65,11 +64,8 @@ export const MODULE_CATALOG = Object.freeze([
       'auxFileTree', 'gitStatusPill', 'fileContextMenu', 'externalEditor',
       'sessionSearch', 'sessionSearchShortcut', 'sidebarProjectPin', 'sidebarDrawerCards',
       'sidebarProjectLimit', 'sidebarFocusBell', 'priorityWindow',
-      'priorityMaxItems', 'priorityVisibleRows', 'taskbarBadge', 'agyFast', 'upgradeGuard'
-    ]),
-    clientHelpers: Object.freeze([]),
-    clientScripts: Object.freeze(['aux-file-tree.js', 'sidebar-drawers.js']),
-    dataFiles: Object.freeze(['priority.json', 'recent-workspaces.json'])
+      'priorityMaxItems', 'priorityVisibleRows', 'taskbarBadge', 'upgradeGuard'
+    ])
   }),
   Object.freeze({
     id: 'i18n',
@@ -82,10 +78,7 @@ export const MODULE_CATALOG = Object.freeze([
       'zh-TW': '客戶端常用原生選單簡繁粵英日韓本地化、Swarm 面板漢化與外掛市場英文描述自動翻譯。',
       en: 'Multilingual UI localization, Swarm board translation, and automatic Marketplace catalog translation.'
     }),
-    settingsKeys: Object.freeze(['language', 'marketplaceTranslate']),
-    clientHelpers: Object.freeze(['zh-tw.mjs']),
-    clientScripts: Object.freeze(['ja-locale.js', 'ko-locale.js', 'native-i18n.js']),
-    dataFiles: Object.freeze(['marketplace-i18n-cache.json'])
+    settingsKeys: Object.freeze(['language', 'marketplaceTranslate'])
   }),
   Object.freeze({
     id: 'memory-guard',
@@ -100,9 +93,7 @@ export const MODULE_CATALOG = Object.freeze([
     }),
     settingsKeys: Object.freeze([
       'memoryOrb', 'memoryOrbUnit', 'memoryEcoCss', 'memoryAutoCleanConsole'
-    ]),
-    clientHelpers: Object.freeze([]),
-    clientScripts: Object.freeze(['memory-orb.js'])
+    ])
   }),
   Object.freeze({
     id: 'optics',
@@ -124,10 +115,7 @@ export const MODULE_CATALOG = Object.freeze([
       'motionLevel', 'targetFps', 'contextStyle', 'smoothCaret',
       'scrollBottomMotion', 'streamInk', 'convAura', 'prismRim', 'composerBeamGlow',
       'homeRipple', 'mascotMode'
-    ]),
-    clientHelpers: Object.freeze([]),
-    clientScripts: Object.freeze(['prism-optics.js']),
-    dataFiles: Object.freeze(['optics-wallpaper.json'])
+    ])
   }),
   Object.freeze({
     id: 'live-burn',
@@ -140,10 +128,7 @@ export const MODULE_CATALOG = Object.freeze([
       'zh-TW': '概覽 3 張核心卡片即時吐字跳動與微小數高亮，支援單筆精確結算賽博暴擊粒子與同主機背景會話亞秒同步。',
       en: 'Real-time streaming burn counters with micro-decimal digits on the 3 Overview cards, settled cyber crit particles, and sub-second background session sync.'
     }),
-    settingsKeys: Object.freeze(['liveBurnEnabled', 'liveBurnMode', 'liveBurnMicroDecimals', 'liveBurnBackgroundSync']),
-    clientHelpers: Object.freeze([]),
-    clientScripts: Object.freeze(['live-burn.js']),
-    dataFiles: Object.freeze([])
+    settingsKeys: Object.freeze(['liveBurnEnabled', 'liveBurnMode', 'liveBurnMicroDecimals', 'liveBurnBackgroundSync'])
   }),
   Object.freeze({
     id: 'pet-bot',
@@ -156,14 +141,8 @@ export const MODULE_CATALOG = Object.freeze([
       'zh-TW': '常駐桌面的像素小狗，支援隨時對話、查看已連線視窗的任務進度並及時提醒。',
       en: 'A pixel puppy on your desktop for quick chat, tracking connected windows, and timely task alerts.'
     }),
-    settingsKeys: Object.freeze([
-      'petBotEnabled', 'petVisible', 'petScale', 'petWorkspaceDir', 'petModel',
-      'petNotifyMode', 'petQuietFrom', 'petQuietTo',
-      'petMaxProactivePerDay', 'petAllowAllOps'
-    ]),
-    clientHelpers: Object.freeze([]),
-    clientScripts: Object.freeze(['pet-bot.js']),
-    dataFiles: Object.freeze(['pet-bridge.json', 'pet-state.json', 'pet-workspace'])
+    // Defines its own settings (PLUGIN_SETTINGS in its settings.mjs).
+    settingsKeys: Object.freeze([])
   }),
   Object.freeze({
     id: 'mobile-link',
@@ -176,14 +155,8 @@ export const MODULE_CATALOG = Object.freeze([
       'zh-TW': '透過 BaoCode 手機 App 掃碼或區域網路發現配對，隨時在手機端檢視與操控本機及 SSH 專案對話。',
       en: 'Pair with the BaoCode mobile app via QR code or LAN discovery to view and control local and SSH project sessions from your phone.'
     }),
-    settingsKeys: Object.freeze([
-      'mobileLinkEnabled', 'mobileLinkRelayMode', 'mobileLinkDirectPort',
-      'mobileLinkRelays', 'mobileLinkPublicAddress', 'mobileLinkDiscoverable',
-      'mobileLinkDeviceName'
-    ]),
-    clientHelpers: Object.freeze([]),
-    clientScripts: Object.freeze(['mobile-link.js']),
-    dataFiles: Object.freeze(['mobile-link.json', 'mobile-uploads', 'mobile-downloads-tmp'])
+    // Defines its own settings (PLUGIN_SETTINGS in its settings.mjs).
+    settingsKeys: Object.freeze([])
   }),
   Object.freeze({
     id: 'proxy',
@@ -196,26 +169,33 @@ export const MODULE_CATALOG = Object.freeze([
       'zh-TW': 'Antigravity 2.39+ 在 macOS/Windows 已自動讀取系統代理；僅需單獨指定代理、使用 Linux/舊版，或用連通性探測與 HTTP/1.1 防 EOF 斷連時安裝。',
       en: 'Antigravity 2.39+ reads the macOS/Windows system proxy automatically. Install only for a per-app proxy, Linux/older versions, connectivity checks, or HTTP/1.1 anti-EOF fallback.'
     }),
-    settingsKeys: Object.freeze(['proxyEnabled', 'proxyUrl', 'proxyBypass', 'proxyForceHttp1']),
-    clientHelpers: Object.freeze([]),
-    clientScripts: Object.freeze([])
+    settingsKeys: Object.freeze(['proxyEnabled', 'proxyUrl', 'proxyBypass', 'proxyForceHttp1'])
   }),
   Object.freeze({
     id: 'ssh-remote',
     order: 80,
-    defaultInstalled: true,
-    category: 'core-pack',
+    defaultInstalled: false,
+    category: 'optional-pack',
     displayName: Object.freeze({ 'zh-CN': '顶栏服务器标签页', 'zh-TW': '頂欄伺服器分頁', en: 'Top-Bar SSH Server Tabs' }),
     description: Object.freeze({
       'zh-CN': '在顶栏展示本机与多台 SSH 服务器标签页，同坐标无感秒切原生窗口、关闭标签后台续跑，并支持粘贴 SSH 命令快速连接。',
       'zh-TW': '在頂欄展示本機與多台 SSH 伺服器分頁，同座標無感秒切原生視窗、關閉分頁背景續跑，並支援貼上 SSH 命令快速連線。',
       en: 'Top-bar tabs for local and native SSH windows with same-bounds switching, background continuation on close, and SSH paste.'
     }),
-    settingsKeys: Object.freeze(['sshServerTabs', 'sshCommandPaste']),
-    inlineModuleScripts: Object.freeze(['native-ssh-paste.mjs']),
-    clientHelpers: Object.freeze([]),
-    clientScripts: Object.freeze(['native-ssh-tabs.js']),
-    dataFiles: Object.freeze(['ssh-tabs.json', 'ssh-projects', 'colab-hosts.json'])
+    settingsKeys: Object.freeze(['sshServerTabs', 'sshCommandPaste'])
+  }),
+  Object.freeze({
+    id: 'agy-fast',
+    order: 90,
+    defaultInstalled: false,
+    category: 'optional-pack',
+    displayName: Object.freeze({ 'zh-CN': 'agy-fast 托管版', 'zh-TW': 'agy-fast 託管版', en: 'Managed agy-fast' }),
+    description: Object.freeze({
+      'zh-CN': '由 Max 代为安装和更新 agy-fast 加速工具。你自己安装的 agy-fast 和个人规则不受影响，卸载只撤掉托管的副本。',
+      'zh-TW': '由 Max 代為安裝和更新 agy-fast 加速工具。你自己安裝的 agy-fast 和個人規則不受影響，解除安裝只撤掉託管的副本。',
+      en: 'Max installs and updates the agy-fast accelerator for you. Your own agy-fast install and local rules stay untouched; uninstalling removes only the managed copy.'
+    }),
+    settingsKeys: Object.freeze(['agyFast'])
   })
 ]);
 
@@ -223,6 +203,19 @@ export const MODULE_BY_ID = new Map(MODULE_CATALOG.map(entry => [entry.id, entry
 export const ALL_MODULE_IDS = Object.freeze(MODULE_CATALOG.map(entry => entry.id));
 export const DEFAULT_MODULE_IDS = Object.freeze(MODULE_CATALOG.filter(entry => entry.defaultInstalled).map(entry => entry.id));
 export const OPTIONAL_MODULE_IDS = Object.freeze(MODULE_CATALOG.filter(entry => !entry.defaultInstalled).map(entry => entry.id));
+
+// Checks module.json of an installed copy against this core: the plugin API generation and the optional core version range.
+export function pluginCompatibilityError(manifest, coreVersion) {
+  if (!manifest || typeof manifest !== 'object') return '插件缺少 module.json';
+  if (manifest.coreApi > CORE_API_VERSION) return `插件需要核心接口 ${manifest.coreApi}，当前核心只支持到 ${CORE_API_VERSION}，请先更新 Antigravity Max`;
+  if (!pluginApiSupported(manifest.coreApi)) {
+    return `插件为旧版接口（${manifest.coreApi ?? 1}），需要更新到适配 Max 核心接口 ${CORE_API_VERSION} 的版本`;
+  }
+  const minVersion = MODULE_BY_ID.get(manifest.id)?.minVersion;
+  if (minVersion && !coreRangeSatisfied(`>=${minVersion}`, manifest.version)) return `插件 ${manifest.id} ${manifest.version || ''} 过旧，当前核心需要 ${minVersion} 或更新的版本`;
+  if (!coreRangeSatisfied(manifest.coreRange, coreVersion)) return `插件要求核心版本 ${manifest.coreRange}，当前核心为 ${coreVersion}，请先更新 Antigravity Max`;
+  return '';
+}
 
 export function isKnownModuleId(id) {
   return typeof id === 'string' && MODULE_BY_ID.has(id);

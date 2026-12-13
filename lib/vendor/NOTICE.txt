@@ -1,12 +1,8 @@
-1. HextaUI DateRangeCalendar interaction adapted from:
-   https://github.com/preetsuthar17/hextaui/blob/48accfd4200d5cc914156c38b0a858318228191f/components/ui/date-picker.tsx
-   Copyright (c) 2026 Preet Suthar, MIT. See HextaUI-LICENSE.txt.
-   The calendar uses react-day-picker 10.0.2 and date-fns (licenses included in this folder).
+1. The date-range calendar (HextaUI DateRangeCalendar interaction, react-day-picker 10.0.2, date-fns) now ships with the
+   telemetry plugin in the agy-max-plugins repository, together with its licenses.
 
-2. Bundled agy-fast accelerator plugin (lib/vendor/agy-fast):
-   https://github.com/INK-Q/agy-fast
-   Copyright (c) 2026 agy-fast contributors (inkwhite / INK-Q), MIT License.
-   See lib/vendor/agy-fast/LICENSE for the full license text.
+2. agy-fast accelerator plugin (https://github.com/INK-Q/agy-fast, MIT License, Copyright (c) 2026 agy-fast contributors):
+   no longer bundled with the core. The Managed agy-fast plugin in the agy-max-plugins repository ships it with its license.
 
 3. Upstream foundation & specification acknowledgments:
    - macOS Keychain JXA writer (lib/mac-keychain.mjs) copied verbatim from WhiteBr1ck/agy-powertools v2.16.10 lib/credential-vault.mjs (issue #75 fix, MIT License).

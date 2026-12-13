@@ -130,7 +130,9 @@ if (isMain()) {
           syncIntegrations: true
         });
         registry.syncIntegrations();
-        syncBundledAgyFast({ home: paths.home, enabled: Boolean(next.enabled && next.agyFast && registry.isActive('workspace-nav')) });
+        // Only the agy-fast plugin manages agy-fast; without it, a user's own install is left alone.
+        const agyFastDir = registry.moduleDir('agy-fast');
+        if (agyFastDir) syncBundledAgyFast({ home: paths.home, enabled: Boolean(next.enabled && next.agyFast !== false), vendorDir: join(agyFastDir, 'vendor', 'agy-fast') });
       } catch {}
       void stop.check?.();
       const health = await stop.health();

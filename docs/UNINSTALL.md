@@ -68,7 +68,7 @@ cd "$HOME" && sh "$HOME/.gemini/config/plugins/agy-max/uninstall.sh"
 | 位置 | 作用 | 默认卸载后的状态 |
 | --- | --- | --- |
 | `~/.gemini/config/plugins/agy-max/` | 插件主程序与内置脚本 | 已整个删除 |
-| `~/.gemini/config/plugins/agy-fast/` | 内置加速组件 | 若由本插件托管则自动删除；若你原本独立装过 `agy-fast` 则自动恢复你的原版 |
+| `~/.gemini/config/plugins/agy-fast/` | 托管的加速组件（来自 agy-fast 托管版插件） | 若由本插件托管则自动删除；若你原本独立装过 `agy-fast` 则自动恢复你的原版 |
 | `~/.gemini/config/config.json` | 客户端插件配置 | 已移除 `plugins["agy-max"]` 与 `sidecars["agy-max*"]`，其他插件原样保留（修改前自动备份在 `~/.gemini/antigravity/backups/`） |
 | `~/.gemini/config/hooks.json` | 客户端 Hook 配置 | 已移除 `agy-max-telemetry`、`agy-max-ssh-boundary`、`agy-max/cache-keepalive`、`agy-max/image-compact` |
 | `~/.gemini/antigravity/sidecar_data/agy-max/` | 后台伴生进程运行目录 | 已整个删除 |

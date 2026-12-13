@@ -1,0 +1,86 @@
+[
+  {
+    "ref": "v1.4.5",
+    "scenario": "files-only",
+    "finalVersion": "1.5.1",
+    "rolledBack": false,
+    "settingsPreserved": true,
+    "selectionPreserved": true,
+    "added": [],
+    "missing": [],
+    "oldModuleVersions": [
+      "1.4.5"
+    ],
+    "warnings": 0
+  },
+  {
+    "ref": "v1.4.5",
+    "scenario": "startup-failure",
+    "finalVersion": "1.4.5",
+    "rolledBack": true,
+    "settingsPreserved": true,
+    "selectionPreserved": true,
+    "added": [],
+    "missing": [],
+    "oldModuleVersions": [
+      "1.4.5"
+    ],
+    "warnings": 0
+  },
+  {
+    "ref": "v1.4.10",
+    "scenario": "files-only",
+    "finalVersion": "1.5.1",
+    "rolledBack": false,
+    "settingsPreserved": true,
+    "selectionPreserved": true,
+    "added": [],
+    "missing": [],
+    "oldModuleVersions": [
+      "1.4.10"
+    ],
+    "warnings": 0
+  },
+  {
+    "ref": "v1.4.10",
+    "scenario": "startup-failure",
+    "finalVersion": "1.4.10",
+    "rolledBack": true,
+    "settingsPreserved": true,
+    "selectionPreserved": true,
+    "added": [],
+    "missing": [],
+    "oldModuleVersions": [
+      "1.4.10"
+    ],
+    "warnings": 0
+  },
+  {
+    "ref": "v1.5.0",
+    "scenario": "files-only",
+    "finalVersion": "1.5.1",
+    "rolledBack": false,
+    "settingsPreserved": true,
+    "selectionPreserved": true,
+    "added": [],
+    "missing": [],
+    "oldModuleVersions": [
+      "1.5.0"
+    ],
+    "warnings": 0
+  },
+  {
+    "ref": "v1.5.0",
+    "scenario": "startup-failure",
+    "finalVersion": "1.5.0",
+    "rolledBack": true,
+    "settingsPreserved": true,
+    "selectionPreserved": true,
+    "added": [],
+    "missing": [],
+    "oldModuleVersions": [
+      "1.5.0"
+    ],
+    "warnings": 0
+  }
+]

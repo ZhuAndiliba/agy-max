@@ -2,7 +2,7 @@
   <img src="assets/logo.svg" width="72" height="72" alt="Antigravity Max Logo" />
   <h1>Antigravity Max (<code>agy-max</code>)</h1>
   <p><strong>Antigravity 2.0 满血原生全能工作台增强插件（已全面适配最新版 Antigravity 2.35.1+）</strong></p>
-  <p>按需模块化（1 核心 + 9 模块，装你要的） / 默认内置 <code>agy-fast</code> 加速引擎（可随时关闭） / 原生辅助侧栏文件结构 / 类 Codex 全套工作流与 PowerSlider / 双环额度与 53 周看板 / 多语言汉化 / 可选：高定与自定义壁纸主题和免 TUN 代理</p>
+  <p>轻量核心 + 独立插件仓（11 个插件，装你要的） / 可选 <code>agy-fast</code> 托管版加速引擎 / 原生辅助侧栏文件结构 / 类 Codex 全套工作流与 PowerSlider / 双环额度与 53 周看板 / 多语言汉化 / 可选：高定与自定义壁纸主题和免 TUN 代理</p>
   <!-- plugin-badges:start -->
   <p>
     <a href="https://github.com/wangbingnan136/agy-max/releases"><img src="https://img.shields.io/github/v/release/wangbingnan136/agy-max?label=Release&color=4f46e5" height="20" alt="Release" /></a>
@@ -28,7 +28,7 @@
   </p>
 </div>
 
-v1.5.1 适配 Antigravity 最新版 **2.40.0**：2.40 把本机窗口从 https 换成了 http，1.5.0 因此认不出窗口、插件无法启动（#140），本版已修复，并用 2.39.0 与 2.40.0 官方安装包逐项核对原生组件与界面钩子；同时新增可选模块「更牛逼的消耗量」（感谢 @ZhuAndiliba），修复 2.40 上 Omni 内置预览被拦截，编辑或回滚后的统计、导出与搜索只保留当前分支，并加固冷启动重开与安装、更新锁。[完整 v1.5.1 发布说明](docs/releases/v1.5.1.md#中文)
+v1.5.3 把「统计与额度」的全部界面和窗口端行为从核心搬进插件：核心只保留通用的接入位置，界面和功能保持不变；插件接口升到 3 并兼容 2，升级后统计插件会在后台自动换成 2.2.0。[完整 v1.5.3 发布说明](docs/releases/v1.5.3.md#中文)
 
 Colab SSH 主机：把 Colab 当作临时 GPU 主机，使用 Google Drive 保存工作目录、检查点与结果，默认手动关机。[使用说明与换机恢复](docs/colab-workspace.md)。
 
@@ -60,7 +60,7 @@ Colab SSH 主机：把 Colab 当作临时 GPU 主机，使用 Google Drive 保�
 | --- | --- | --- |
 | **[WhiteBr1ck/agy-powertools](https://github.com/WhiteBr1ck/agy-powertools)** | **核心底座衍生**：本机 CDP 零侵入调试挂载、本地 SQLite/JSONL 会话遥测与 53 周看板、多语言汉化底座、会话分支与原位编辑、系统凭据库多账号切换、免 TUN 独立代理及 WSL2 桥接 | MIT License（安装 `agy-max` 时自动停用旧版并无损继承原有设置与账号） |
 | **[RMvdesi/obsidian-prism](https://github.com/RMvdesi/obsidian-prism)** | **交互与光学规格借鉴**：深浅光学配色体系、场景一键预设、水波试管上下文指示器、推理档位滑杆、长代码折叠、行内步骤 Diff、会话文件夹与桌宠理念 | 基于公开功能规格独立净室重实现（详见 [docs/PRISM_COMPATIBILITY.md](docs/PRISM_COMPATIBILITY.md)） |
-| **[INK-Q/agy-fast](https://github.com/INK-Q/agy-fast)** | **默认内置加速套件**：内置打包 `batch_search`、`apply_edits`、`quick_outline`、`read_slices`、`run_checks` 与 `SessionStart` 启动快照，大幅减少 Agent 工具往返轮次与 Token 消耗 | MIT License（默认自动部署启用，可在 **Antigravity Max -> 设置 -> 会话增强** 随时一键关闭） |
+| **[INK-Q/agy-fast](https://github.com/INK-Q/agy-fast)** | **默认内置加速套件**：内置打包 `batch_search`、`apply_edits`、`quick_outline`、`read_slices`、`run_checks` 与 `SessionStart` 启动快照，大幅减少 Agent 工具往返轮次与 Token 消耗 | MIT License（安装「agy-fast 托管版」插件后部署，可在设置里随时一键关闭） |
 | **[imhanjie/agy-theme-pure](https://github.com/imhanjie/agy-theme-pure)** | **原生质感与细节借鉴**：CDP `Fetch` `/main.js` 内存微补丁与系统右键菜单白名单汉化、`Codex` / `Claude Code` `light-dark()` 双模配色与字体平滑、`contextWindowUsage.tokenGroups` 分项账单、12 秒纯冷启动礼貌重开、官方设置入口及 SQLite WAL `immutable=1` 只读兜底 | MIT License |
 | **[baocode-dev/baocode](https://github.com/baocode-dev/baocode)** | **对话交互设计借鉴**：`/btw` 侧边对话子会话树（子对话缩进挂在主对话下方）、输入框行内图片胶囊（带编号、悬停预览、图号与模型对照）等多处对话交互 | GPL-3.0（只参考交互设计，在 Antigravity 客户端内独立实现） |
 
@@ -92,9 +92,10 @@ Colab SSH 主机：把 Colab 当作临时 GPU 主机，使用 Google Drive 保�
 
 ### 通用底座
 
-- **按需模块化（1 个核心 + 9 个模块）**：所有模块共用一个轻量核心和一条调试连接。安装时优先从 GitHub Release 下载并做 SHA-256 校验，断网时自动改用安装包里自带的离线副本；卸载时可选保留配置（下次装回自动恢复）或彻底清除，彻底清除会一并删掉系统钥匙串里该模块保存的SSH 密码与 AI 供应商密钥。从 v1.4.x 升级会自动保留你正在用的可选模块。开发者把独立子包放到 `~/.gemini/config/plugins/agy-<模块名>` 即可优先以本地开发模式挂载。
+- **轻量核心 + 独立插件仓（11 个插件）**：核心安装包不再附带任何插件，插件放在独立的 [agy-max-plugins](https://github.com/wangbingnan136/agy-max-plugins) 仓库各自发版。新装只有核心，在「模块」页可一键安装推荐组合（统计与额度、对话增强、工作区导航、多语言、内存守护）或逐个选装；安装前校验发布签名，每个版本装进独立目录，更新失败自动回到上一版。断网时可导入离线包（单个插件或整套离线合集）。卸载时先停掉插件再删文件，可选保留配置（装回自动恢复）或彻底清除；清理没完成的项会标为「待清理」并可重试。老用户升级后，已装插件会自动换成适配新核心的版本。开发者需要显式挂载本地目录才会加载开发版。
 - **全面适配最新版 Antigravity（`2.35.1+`，已适配最新 `2.40.0`）**：深度适配最新客户端的侧栏项目置顶、路由加载时序与右侧原生辅助侧栏（`sidePanelV2`）架构，消除新版客户端冷启动白屏与组件挂载异常；带 Windows + WSL2（NAT / Mirrored）兼容代码。
-- **默认内置 `agy-fast` 极速引擎（可随时关闭）**：无需单独安装，装好 `Antigravity Max` 即自动部署并启用内置 `agy-fast`（提供并发批量搜索、符号大纲、多文件原子修改与启动快照）；不想使用时可在「设置 -> 会话增强 -> 内置 agy-fast 加速引擎」一键关闭，保留用户自定义 `*.local.md` 规则不丢失。
+- **桌面宠物（可选插件）**：一只像素小狗，可以随时和它对话，它会盯着已连接窗口的任务进度并按设置的免打扰时段提醒你；它的记忆和笔记保存在自己的工作区里，卸载插件不会删除。
+- **`agy-fast` 托管版（可选插件）**：安装「agy-fast 托管版」插件后自动部署并启用 `agy-fast`（并发批量搜索、符号大纲、多文件原子修改与启动快照），可在设置里一键关闭，保留自定义 `*.local.md` 规则；卸载这个插件只撤掉托管的副本，你自己装的 `agy-fast` 不受影响。
 - **应用内一键更新**：「设置 -> 版本更新」里检查更新、阅读发布说明并一键自动更新（GitHub API 限流时自动回退 Release Atom 源），安装包经 SHA-256 校验，启动失败自动回滚旧版。
 
 ### 默认模块
@@ -168,7 +169,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
 
 ## 配置说明
 
-所有选项都在 **Antigravity Max -> 设置** 里实时生效并自动保存（支持分类筛选、场景预设、**内置 `agy-fast` 一键开关**、脱敏 JSON 导出导入以及底部恢复默认设置）。设置页只显示已安装模块的选项；想用的功能找不到时，先去 **模块** 页把对应模块装上。
+所有选项都在 **Antigravity Max -> 设置** 里实时生效并自动保存（支持分类筛选、场景预设、**托管 `agy-fast` 一键开关**、脱敏 JSON 导出导入以及底部恢复默认设置）。设置页只显示已安装模块的选项；想用的功能找不到时，先去 **模块** 页把对应模块装上。
 
 <details>
 <summary><strong>展开查看常用环境变量与数据目录</strong></summary>
@@ -178,17 +179,34 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
 | `ANTIGRAVITY_USER_DATA_DIR` | 使用独立客户端配置目录时指定自定义用户数据目录 |
 | `ANTIGRAVITY_CDP_PORT_FILE` | 显式指定 `DevToolsActivePort` 绝对路径（兼容 `AGY_BROWSER_ACTIVE_PORT_FILE`） |
 | `~/.gemini/config/plugins/agy-max/` | 主插件程序、工作台与内置套件目录 |
-| `~/.gemini/config/plugins/agy-fast/` | 内置 `agy-fast` 加速引擎挂载目录（关闭开关后自动停用卸载） |
+| `~/.gemini/config/plugins/agy-fast/` | 托管 `agy-fast` 加速引擎挂载目录（关闭开关或卸载托管版插件后自动停用移除） |
 | `~/.gemini/antigravity/plugin_data/agy-max/` | 个人设置、目标记录、账号元数据、配额采样和参考单价缓存目录 |
-| `~/.gemini/antigravity/plugin_data/agy-max/modules/` | 已安装模块的程序文件；安装清单为同级的 `modules-manifest.json` |
+| `~/.gemini/antigravity/plugin_data/agy-max/modules/` | 已安装插件，每个插件一个目录，按版本分子目录并保留已校验的安装包；安装清单为同级的 `modules-manifest.json` |
 | `~/.gemini/antigravity/plugin_data/agy-max/module_data/` | 卸载模块时保留的配置快照，重新安装时自动恢复 |
-| `~/.gemini/config/plugins/agy-<模块名>/` | 本地开发模式：放入独立模块子包后优先于已安装版本挂载 |
+| `~/.gemini/antigravity/plugin_data/agy-max/plugin-catalog.json` | 最近一次校验通过的插件发布目录（含签名），用于检查更新 |
 
 </details>
 
 ---
 
 ## 更新日志
+
+### v1.5.3
+
+- **统计插件接管自己的界面** 概览看板、额度与价格页、统计设置、输入框下方的上下文/缓存/速度/额度/卡住提示，以及缓存保温、自动压缩、报错解释等行为都从核心移进插件；界面和功能保持不变，已在真实窗口逐项截图核对。
+- **插件接口 3（兼容 2）** 新增对话面板插槽、按名字提供的服务和宿主事件钩子；插件目录可为不同核心接口各列一版，核心自动挑能运行的最新版。
+- **升级** v1.4.5 至 v1.5.2 可在应用内直接升级；重开后统计插件在后台自动换成 2.2.0，v1.5.2 仍可使用统计 2.0.0。
+
+[完整 v1.5.3 发布说明](docs/releases/v1.5.3.md#中文)
+
+### v1.5.2
+
+- **核心与插件拆仓** 核心更新包从 13.15 MB 降到 3.39 MB，不再附带模块源码、离线副本和 agy-fast 本体；插件在 [agy-max-plugins](https://github.com/wangbingnan136/agy-max-plugins) 单独签名发布，安装前校验签名、摘要和接口版本，只提示适配当前核心的版本。新装只有核心，可一键安装推荐组合；断网可导入离线包或离线合集。v1.4.5 至 v1.5.1 的应用内更新器都能校验通过本版，升级后已装插件在后台自动换新。
+- **装卸更干净** 每个插件版本装进自己的目录，加载失败自动回退上一版；卸载先停后删，清理失败标为「待清理」并可重试；彻底清除保留其他插件仍在用的数据；保存设置时保留核心不认识的设置项。
+- **新增可选插件「桌面宠物」** 像素小狗，可随时对话、关注已连接窗口的任务进度并在免打扰时段之外提醒；记忆和笔记保存在自己的工作区，普通卸载不删除。
+- **其他** agy-fast 托管版独立成插件，不再随导航默认安装；SSH 远端会收到本机已装插件的签名包。
+
+[完整 v1.5.2 发布说明](docs/releases/v1.5.2.md#中文)
 
 ### v1.5.1
 

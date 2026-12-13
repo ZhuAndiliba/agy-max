@@ -1,6 +1,6 @@
-import test from 'node:test';
+import test, {mock} from 'node:test';
 import assert from 'node:assert/strict';
-import fs, {mkdtempSync,writeFileSync,rmSync} from 'node:fs';
+import fs, {existsSync,mkdtempSync,writeFileSync,rmSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {createServer} from 'node:http';
 import {spawn} from 'node:child_process';
@@ -12,6 +12,19 @@ import vm from 'node:vm';
 import {startNativeIntegration,declaredNativeNames,ensureLoopbackNoProxyEnv,isSwarmTarget,nativeSource,swarmI18nSource} from '../lib/native-host.mjs';
 import {createSettingsStore, DEFAULT_SETTINGS} from '../lib/settings.mjs';
 import {createModuleRegistry} from '../packages/core/module-registry.mjs';
+import {fakeGithub,makeSigner,pluginBundle,release} from './helpers/plugin-fixtures.mjs';
+
+// A stand-in i18n plugin: Swarm localization only needs its window script.
+function i18nFixture(dir) {
+  const pluginDir = join(dir, 'i18n-plugin');
+  fs.mkdirSync(pluginDir, { recursive: true });
+  writeFileSync(join(pluginDir, 'module.json'), JSON.stringify({ id: 'i18n', version: '2.0.0', coreApi: 2 }));
+  writeFileSync(join(pluginDir, 'native-i18n.js'), 'globalThis.__agyLocalization={apply(){},dispose(){}};');
+  return {
+    ensureInitialized() { return { installed: ['i18n'] }; }, syncIntegrations() {}, activeIds: () => ['i18n'], isActive: id => id === 'i18n',
+    moduleDir: id => id === 'i18n' ? pluginDir : '', moduleManifest: () => null, listModules: () => []
+  };
+}
 
 test('same window reattaches after an updater changes the origin or debug endpoint',async()=>{
   const directory=mkdtempSync(join(tmpdir(),'agy-recovery-')),portFile=join(directory,'port');
@@ -132,11 +145,12 @@ test('isSwarmTarget and startNativeIntegration localize Swarm plugin iframes and
   assert.equal(isSwarmTarget({ type: 'iframe', url: 'plugin://swarm--swarm_board-123/index.html' }), true);
   assert.equal(isSwarmTarget({ type: 'page', url: 'plugin://swarm--swarm_board-123/index.html' }), false);
   assert.equal(isSwarmTarget({ type: 'iframe', url: 'https://127.0.0.1:5000/c/a' }), false);
-  const src = swarmI18nSource({ enabled: true, language: 'zh-TW' });
+  const dir = mkdtempSync(join(tmpdir(), 'agy-swarm-i18n-'));
+  const fixture = i18nFixture(dir);
+  const src = swarmI18nSource({ enabled: true, language: 'zh-TW' }, { resolveModuleDir: id => fixture.moduleDir(id) });
   assert.doesNotThrow(() => new Function(src));
   assert.ok(src.includes('"language":"zh-TW"'));
 
-  const dir = mkdtempSync(join(tmpdir(), 'agy-swarm-i18n-'));
   const portFile = join(dir, 'port');
   writeFileSync(portFile, '12345\n');
   const originalFetch = globalThis.fetch;
@@ -152,6 +166,7 @@ test('isSwarmTarget and startNativeIntegration localize Swarm plugin iframes and
     stop = startNativeIntegration({
       portFile,
       dataDir: join(dir, 'data'),
+      moduleRegistryOverride: fixture,
       parseSessionData: () => ({}),
       onStatus: () => {},
       connect: async () => ({
@@ -194,6 +209,8 @@ test('native-host unpacks isolated RPC envelopes without id/method collision and
     stop = startNativeIntegration({
       portFile,
       dataDir: join(dir, 'data'),
+      // `state` is answered while chat-flow is active; no plugin code is needed for that.
+      moduleRegistryOverride: { ensureInitialized: () => ({ installed: ['chat-flow'] }), syncIntegrations() {}, activeIds: () => ['chat-flow'], isActive: id => id === 'chat-flow', moduleDir: () => '', moduleManifest: () => null, listModules: () => [] },
       parseSessionData: id => { parseCalls.push(id); return { conversationId: id, requests: [], turns: [] }; },
       onStatus: () => {},
       discover: async () => [],
@@ -296,12 +313,25 @@ test('module RPC replies finish before recovery can reload, and chat-flow state 
   const root = mkdtempSync(join(tmpdir(), 'agy-module-rpc-'));
   const portFile = join(root, 'port');
   const settings = createSettingsStore(root);
-  settings.set({ contextRing: false });
   writeFileSync(portFile, '12345\n');
+  const signer = makeSigner();
+  // Stand-in plugins: chat-flow keeps a goal per conversation and reports it through the state hook.
+  const chatFlow = pluginBundle(signer, 'chat-flow', '2.0.0', { 'service.mjs': `
+const goals = new Map();
+export async function registerModule(bus) {
+  bus.registerRpc('chat-flow', 'goal.save', req => { goals.set(req.conversationId, { activeAfterStepIndex: req.currentStepIndex }); return { ok: true }; });
+  bus.on('state.enrich', 'chat-flow', (state, { conversationId }) => ({ ...state, goal: goals.get(conversationId) || null }));
+  bus.onUnload('chat-flow', () => goals.clear());
+}` });
+  const others = ['telemetry', 'optics'].map(id => ({ id, version: '2.0.0', bytes: pluginBundle(signer, id, '2.0.0', {}) }));
+  const { fetcher } = fakeGithub({ release: release(signer, [...others, { id: 'chat-flow', version: '2.0.0', bytes: chatFlow }]) });
   const registry = createModuleRegistry({
     home: root, pluginRoot: resolve('.'), installedPluginDir: join(root, 'plugin'), dataDir: root,
-    settingsStore: settings, defaultSettings: DEFAULT_SETTINGS, syncIntegrations: false
+    settingsStore: settings, defaultSettings: DEFAULT_SETTINGS, syncIntegrations: false,
+    pluginsUrl: 'https://github.com/test/agy-max-plugins', fetcher, trustedKeys: signer.keys
   });
+  await registry.installMany(['telemetry', 'chat-flow']);
+  settings.set({ contextRing: false });
   const origin = 'https://127.0.0.1:5005';
   const target = { id: 'hub', type: 'page', title: 'Antigravity', url: `${origin}/c/test`, webSocketDebuggerUrl: 'ws://127.0.0.1:12345/devtools/page/hub' };
   const originalFetch = globalThis.fetch;
@@ -352,7 +382,7 @@ test('module RPC replies finish before recovery can reload, and chat-flow state 
     await stop.check();
     assert.deepEqual(events, []);
 
-    await rpc(2, 'modules.install', { id: 'optics', preferSeed: true });
+    await rpc(2, 'modules.install', { id: 'optics' });
     assert.equal(replies.get(2).ok, true);
     assert.deepEqual(events, ['reply 2']);
     gate.resolve();
@@ -418,7 +448,7 @@ test('native build hash includes helpers and bindings while ignoring window data
       return String(file).endsWith(changedFile) ? data + '\n// changed fixture' : data;
     };
     syncBuiltinESMExports();
-    for (changedFile of ['native-bindings.js', 'zh-tw.mjs', 'prism-workbench.js', 'logo.svg']) {
+    for (changedFile of ['native-bindings.js', 'client-bus.js', 'native-ui.js', 'logo.svg']) {
       assert.notEqual(hash(origin), initial, changedFile);
     }
   } finally {
@@ -692,5 +722,137 @@ test('a failed 2.39+ unwrap reload keeps the diagnostic and is retried later', a
     await stop?.();
     globalThis.fetch = originalFetch;
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a plugin update that fails to start rolls back, and uninstall stops the plugin before its own uninstall step', { timeout: 10000 }, async () => {
+  const root = mkdtempSync(join(tmpdir(), 'agy-plugin-rollback-'));
+  const portFile = join(root, 'port');
+  writeFileSync(portFile, '12345\n');
+  const signer = makeSigner();
+  const service = (version, broken = false) => `
+export async function registerModule(bus) {
+  ${broken ? "throw new Error('broken build');" : ''}
+  bus.registerRpc('optics', 'optics.version', () => ({ version: ${JSON.stringify(version)} }));
+  bus.onUnload('optics', () => { globalThis.__agyTestOpticsUnloads = (globalThis.__agyTestOpticsUnloads || 0) + 1; });
+}
+export async function uninstallModule() { globalThis.__agyTestOpticsUninstallSaw = globalThis.__agyTestOpticsUnloads || 0; }`;
+  const settingsFile = { 'settings.mjs': 'export const PLUGIN_SETTINGS = { defaults: { opticsTestKnob: true } };' };
+  const gh = { release: release(signer, [{ id: 'optics', version: '2.0.0', bytes: pluginBundle(signer, 'optics', '2.0.0', { 'service.mjs': service('2.0.0'), ...settingsFile }, { manifest: { settingsSchema: './settings.mjs' } }) }]) };
+  const { fetcher } = fakeGithub(gh);
+  let stop;
+  const registry = createModuleRegistry({
+    home: root, pluginRoot: resolve('.'), installedPluginDir: join(root, 'plugin'), dataDir: root,
+    settingsStore: createSettingsStore(root), defaultSettings: DEFAULT_SETTINGS, syncIntegrations: false,
+    pluginsUrl: 'https://github.com/test/agy-max-plugins', fetcher, trustedKeys: signer.keys,
+    stopModule: (id, options) => stop.stopModule(id, options)
+  });
+  await registry.installModule('optics');
+  const goodDir = registry.moduleDir('optics');
+  gh.release = release(signer, [{ id: 'optics', version: '2.1.0', bytes: pluginBundle(signer, 'optics', '2.1.0', { 'service.mjs': service('2.1.0', true) }) }], { publishedAt: '2026-12-14T00:00:00.000Z' });
+  await registry.updateModule('optics');
+  assert.notEqual(registry.moduleDir('optics'), goodDir);
+
+  const origin = 'https://127.0.0.1:5007';
+  const target = { id: 'hub', type: 'page', title: 'Antigravity', url: `${origin}/c/test`, webSocketDebuggerUrl: 'ws://127.0.0.1:12345/devtools/page/hub' };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => ({ json: async () => [target] });
+  const replies = new Map();
+  let emit;
+  try {
+    stop = startNativeIntegration({
+      portFile, dataDir: root, moduleRegistryOverride: registry, discover: async () => [], onStatus() {},
+      parseSessionData: conversationId => ({ conversationId, requests: [], turns: [] }),
+      connect: async () => ({
+        onEvent(fn) { emit = fn; }, socket: { addEventListener() {}, close() {} },
+        async send(method, params) {
+          if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'frame' } } };
+          if (method === 'Page.addScriptToEvaluateOnNewDocument') return { identifier: 'script' };
+          if (method === 'Runtime.callFunctionOn') {
+            const [id, payload] = params.arguments.map(arg => arg.value);
+            replies.set(id, JSON.parse(payload));
+            return { result: { value: true } };
+          }
+          if (method === 'Runtime.evaluate' && params.expression === 'globalThis') return { result: { objectId: 'win' } };
+          return { result: { value: true } };
+        }
+      })
+    });
+    await stop.ready;
+    await emit({ method: 'Runtime.executionContextCreated', params: { context: { id: 7, origin, auxData: { isDefault: true, frameId: 'frame' } } } });
+    const rpc = (id, method, payload = {}) => emit({ method: 'Runtime.bindingCalled', params: {
+      name: '__agyPowertoolsHost', executionContextId: 7, payload: JSON.stringify({ id, method, payload })
+    } });
+    await rpc(1, 'optics.version');
+    assert.equal(replies.get(1).version, '2.0.0');
+    assert.equal(registry.moduleDir('optics'), goodDir);
+    assert.equal(createSettingsStore(root).get().opticsTestKnob, true, 'the loaded plugin brought its own setting');
+
+    globalThis.__agyTestOpticsUnloads = 0;
+    await rpc(2, 'modules.uninstall', { id: 'optics' });
+    assert.equal(replies.get(2).ok, true);
+    assert.equal(globalThis.__agyTestOpticsUninstallSaw, 1, 'the service was unloaded before its uninstall step ran');
+    assert.equal(existsSync(join(root, 'modules', 'optics')), false);
+    await rpc(3, 'optics.version');
+    assert.match(replies.get(3).error, /不支持/);
+    assert.equal(Object.hasOwn(createSettingsStore(root).get(), 'opticsTestKnob'), false, 'and took it away on uninstall');
+  } finally {
+    await stop?.();
+    globalThis.fetch = originalFetch;
+    delete globalThis.__agyTestOpticsUnloads;
+    delete globalThis.__agyTestOpticsUninstallSaw;
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a background plugin repair that fails is retried after ten minutes, and not again once it succeeds', { timeout: 10000 }, async () => {
+  const root = mkdtempSync(join(tmpdir(), 'agy-plugin-repair-retry-'));
+  const portFile = join(root, 'port');
+  writeFileSync(portFile, '12345\n');
+  const origin = 'https://127.0.0.1:5008';
+  const target = { id: 'hub', type: 'page', title: 'Antigravity', url: `${origin}/c/test`, webSocketDebuggerUrl: 'ws://127.0.0.1:12345/devtools/page/hub' };
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => ({ json: async () => [target] });
+  mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const outcomes = [[{ id: 'chat-flow', ok: false, error: 'This operation was aborted' }], [{ id: 'chat-flow', ok: true }]];
+  let repairs = 0, emit, stop;
+  const registry = {
+    ensureInitialized: () => ({ installed: [] }), syncIntegrations() {}, activeIds: () => [], isActive: () => false,
+    moduleDir: () => '', moduleManifest: () => null, listModules: () => [],
+    repairSelected: async () => outcomes[repairs++] || []
+  };
+  const settle = () => new Promise(r => setImmediate(r));
+  try {
+    stop = startNativeIntegration({
+      portFile, dataDir: root, moduleRegistryOverride: registry, discover: async () => [], onStatus() {},
+      parseSessionData: conversationId => ({ conversationId, requests: [], turns: [] }),
+      connect: async () => ({
+        onEvent(fn) { emit = fn; }, socket: { addEventListener() {}, close() {} },
+        async send(method, params) {
+          if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'frame' } } };
+          if (method === 'Page.addScriptToEvaluateOnNewDocument') return { identifier: 'script' };
+          if (method === 'Runtime.evaluate' && params.expression === 'globalThis') return { result: { objectId: 'win' } };
+          return { result: { value: true } };
+        }
+      })
+    });
+    await stop.ready;
+    await emit({ method: 'Runtime.executionContextCreated', params: { context: { id: 7, origin, auxData: { isDefault: true, frameId: 'frame' } } } });
+    const rpc = id => emit({ method: 'Runtime.bindingCalled', params: { name: '__agyPowertoolsHost', executionContextId: 7, payload: JSON.stringify({ id, method: 'modules.list', payload: {} }) } });
+    await settle();
+    assert.equal(repairs, 1);
+    await rpc(1); await settle();
+    assert.equal(repairs, 1, 'no retry right away');
+    mock.timers.tick(10 * 60 * 1000 + 1);
+    await rpc(2); await settle();
+    assert.equal(repairs, 2, 'retried after ten minutes');
+    mock.timers.tick(60 * 60 * 1000);
+    await rpc(3); await settle();
+    assert.equal(repairs, 2, 'nothing left to repair');
+  } finally {
+    mock.timers.reset();
+    await stop?.();
+    globalThis.fetch = originalFetch;
+    rmSync(root, { recursive: true, force: true });
   }
 });

@@ -537,7 +537,8 @@ test('non-ASCII Chinese home directory completes install, update handoff, copyTr
     atomicJson(paths.config, { plugins: { other: { enabled: true } } });
     await installPlugin({ bundle: older, home, stop });
     assert.equal(JSON.parse(readFileSync(join(paths.installed, 'plugin.json'), 'utf8')).version, older.version);
-    assert.equal(existsSync(join(paths.root, 'config', 'plugins', 'agy-fast', 'plugin.json')), true);
+    // The managed agy-fast now comes with its own plugin, so the core install alone does not deploy it.
+    assert.equal(existsSync(join(paths.root, 'config', 'plugins', 'agy-fast', 'plugin.json')), false);
 
     const bytes = encodePackage(newer), name = releaseName(newer.version);
     let captured;
