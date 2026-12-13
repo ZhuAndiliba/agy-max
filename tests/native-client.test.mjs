@@ -1950,3 +1950,85 @@ test('syncMcpServers optionally invokes refreshMcpServers and normalizes numeric
   assert.deepEqual(refreshArgs, [{}, { serverName: 'gemini-api_gemini-api-docs', shallow: false }]);
   adapter.dispose();
 });
+
+test('pluginPrimitives exposes frozen core handles and createConversation binds projectEnvConfig with fallback', async () => {
+  const startCalls = [];
+  const annCalls = [];
+  let failFirstEnvConfig = false;
+  const svc = {
+    forkConversation: async () => ({}),
+    startCascade: async (req) => {
+      startCalls.push(req);
+      if (failFirstEnvConfig && req.projectEnvConfig) {
+        failFirstEnvConfig = false;
+        throw new Error('legacy server rejects projectEnvConfig');
+      }
+      return { cascadeId: req.cascadeId, projectEnvInfo: { workspaceUris: ['file:///tmp/alpha'] } };
+    },
+    updateConversationAnnotations: async (req) => {
+      annCalls.push(req);
+      return {};
+    }
+  };
+  const fakeStore = {
+    getState: () => ({
+      sidebarProjects: {
+        projects: [{ id: 'proj-alpha', name: 'alpha', folderUris: ['file:///tmp/alpha'] }]
+      }
+    }),
+    dispatch: () => {}
+  };
+  const rootEl = {
+    '__reactFiber$1': {
+      tag: 10,
+      memoizedProps: { value: svc },
+      return: { tag: 10, memoizedProps: { value: { store: fakeStore } }, return: null }
+    }
+  };
+  const pecSchema = { typeName: 'exa.language_server_pb.ProjectEnvironmentConfig', fields: [] };
+  const context = vm.createContext({
+    document: { querySelector: () => rootEl, querySelectorAll: () => [] },
+    __agyNativeBindings: { I: { CascadeConfigSchema: {}, ProjectEnvironmentConfigSchema: pecSchema } },
+    I: { CascadeConfigSchema: {}, ProjectEnvironmentConfigSchema: pecSchema },
+    tc: (_, v) => v,
+    Wb: (schema, v) => ({ ...v, __schema: schema?.typeName || '' })
+  });
+  vm.runInContext(readFileSync(new URL('../lib/native-client.js', import.meta.url), 'utf8'), context);
+  const adapter = context.__agyNativeAdapter;
+
+  // 1. Frozen pluginPrimitives with all 14 general handles and exception-safe hook bypass
+  assert.ok(adapter.pluginPrimitives && Object.isFrozen(adapter.pluginPrimitives));
+  for (const key of [
+    'getService', 'getRequestTemplate', 'resolveBaseCascadeConfig', 'withHookBypass',
+    'isBtwConversation', 'getContextLimit', 'installRequestOverrides', 'resolveAgentProvider',
+    'persistedSidebarValue', 'buildTailContextChunk', 'hydrateMedia',
+    'queuedCardState', 'removeQueuedEntry', 'queueReorderBusy'
+  ]) {
+    assert.equal(key in adapter.pluginPrimitives, true, `missing pluginPrimitives.${key}`);
+  }
+  assert.equal(adapter.pluginPrimitives.getService(), svc);
+  await assert.rejects(() => adapter.pluginPrimitives.withHookBypass('cid-err', async () => { throw new Error('boom'); }), /boom/);
+  assert.equal(await adapter.pluginPrimitives.withHookBypass('cid-ok', async () => 'done'), 'done');
+
+  // 2. folderUri reverse-maps to project UUID and sends projectEnvConfig
+  const created = await adapter.conversations.create({ folderUri: 'file:///tmp/alpha', title: 'Hello' });
+  assert.equal(created.ok, true);
+  assert.equal(created.projectId, 'proj-alpha');
+  assert.equal(startCalls[0].projectEnvConfig?.projectId, 'proj-alpha');
+  assert.equal(startCalls[0].projectEnvConfig?.__schema, 'exa.language_server_pb.ProjectEnvironmentConfig');
+  assert.equal(annCalls.length, 1);
+
+  // 3. Sentinel projectIds (outside-of-project / standalone) strip projectId cleanly
+  const loose = await adapter.conversations.create({ projectId: 'outside-of-project' });
+  assert.equal(loose.projectId, '');
+  assert.equal(startCalls[1].projectEnvConfig, undefined);
+
+  // 4. Fallback to workspaceUris if server rejects projectEnvConfig
+  failFirstEnvConfig = true;
+  const fallback = await adapter.conversations.create({ projectId: 'proj-alpha' });
+  assert.equal(fallback.ok, true);
+  assert.equal(fallback.projectId, 'proj-alpha');
+  assert.deepEqual(JSON.parse(JSON.stringify(startCalls[startCalls.length - 1].workspaceUris)), ['file:///tmp/alpha']);
+
+  adapter.dispose();
+});

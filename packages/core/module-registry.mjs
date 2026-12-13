@@ -492,6 +492,12 @@ export function createModuleRegistry({
     if (existsSync(join(moduleDataRoot, id, 'settings.snapshot.json'))) return true;
     if (id === 'chat-flow' && hasNonEmptyArrayInJson(join(resolvedDataDir, 'ai-providers.json'), 'providers')) return true;
     if (id === 'ssh-remote' && hasSavedSshProjects()) return true;
+    if (id === 'mobile-link') {
+      return existsSync(join(resolvedDataDir, 'mobile-link.json'))
+        || directoryByteSize(join(resolvedDataDir, 'mobile-uploads')) > 0
+        || directoryByteSize(join(resolvedDataDir, 'mobile-downloads-tmp')) > 0
+        || directoryByteSize(join(moduleDataRoot, id)) > 0;
+    }
     return false;
   }
 

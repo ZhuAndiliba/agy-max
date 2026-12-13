@@ -8,10 +8,10 @@ import { DEFAULT_SETTINGS } from '../../lib/settings.mjs';
 import { PUBLIC_CORE_MODULES } from './plugin-resolver.mjs';
 import { TRUSTED_PLUGIN_KEYS, bundleSigningPayload, verifySignature } from './plugin-trust.mjs';
 
-test('core catalog lists 11 plugins, 5 recommended, with settings keys the core knows and no overlap', () => {
-  assert.equal(ALL_MODULE_IDS.length, 11);
+test('core catalog lists 12 plugins, 5 recommended, with settings keys the core knows and no overlap', () => {
+  assert.equal(ALL_MODULE_IDS.length, 12);
   assert.deepEqual(DEFAULT_MODULE_IDS, ['telemetry', 'chat-flow', 'workspace-nav', 'i18n', 'memory-guard']);
-  assert.deepEqual(OPTIONAL_MODULE_IDS, ['optics', 'live-burn', 'pet-bot', 'proxy', 'ssh-remote', 'agy-fast']);
+  assert.deepEqual(OPTIONAL_MODULE_IDS, ['optics', 'live-burn', 'pet-bot', 'mobile-link', 'proxy', 'ssh-remote', 'agy-fast']);
   const seenKeys = new Set();
   for (const meta of MODULE_CATALOG) {
     for (const k of meta.settingsKeys) {
